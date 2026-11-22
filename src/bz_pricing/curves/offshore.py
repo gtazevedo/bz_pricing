@@ -12,6 +12,11 @@ from bz_pricing.core.curves import (
     SimpleCurve,
     SvenssonCurve,
 )
+from bz_pricing.core.discount import (
+    df_from_zero_rate,
+    resolve_day_count_basis,
+    zero_rate_from_df,
+)
 from bz_pricing.core.interpolators import (
     Interpolator,
     Linear360Interpolator,
@@ -19,27 +24,6 @@ from bz_pricing.core.interpolators import (
     LogLinearDiscountInterpolator,
     MonotoneConvexInterpolator,
 )
-
-
-def resolve_day_count_basis(convention: Union[str, float, int]) -> float:
-    """Resolve a base numérica anual associada a uma convenção de contagem de dias."""
-    if isinstance(convention, (int, float)):
-        val = float(convention)
-        if val <= 0.0:
-            raise ValueError("day_count_basis deve ser positivo.")
-        return val
-    conv = str(convention).strip().upper()
-    if conv in ("ACT/360", "DC/360", "MONEY_MARKET_360"):
-        return 360.0
-    if conv in ("ACT/365", "ACT/365F", "ACT/365_FIXED", "DC/365"):
-        return 365.0
-    if conv in ("ACT/ACT", "ACT/ACT_ISDA", "ACT/ACT_ICMA"):
-        return 365.25
-    if conv in ("BUS/252", "DU/252"):
-        return 252.0
-    if conv in ("30/360", "THIRTY_360"):
-        return 360.0
-    raise ValueError(f"Convenção de contagem de dias não suportada: {convention}")
 
 
 def make_offshore_interpolator(
@@ -85,35 +69,11 @@ def make_offshore_interpolator(
 
 
 def _df_from_zero_rate(rate: float, dc: float, basis: float, compounding: str, freq: int = 1) -> float:
-    tau = float(dc) / float(basis)
-    if tau <= 0.0:
-        return 1.0
-    comp = str(compounding).strip().lower()
-    if comp in ("continuous", "cont"):
-        return math.exp(-float(rate) * tau)
-    if comp in ("simple", "simple_linear", "linear"):
-        return 1.0 / (1.0 + float(rate) * tau)
-    if comp in ("exponential", "exponential_b3", "exp_252", "b3"):
-        return (1.0 + float(rate)) ** (-tau)
-    k = float(max(1, int(freq)))
-    return (1.0 + float(rate) / k) ** (-k * tau)
+    return float(df_from_zero_rate(float(rate), float(dc), float(basis), compounding, int(freq)))
 
 
 def _zero_rate_from_df(df: float, dc: float, basis: float, compounding: str, freq: int = 1) -> float:
-    if df <= 0.0:
-        raise ValueError("Fator de desconto deve ser estritamente positivo.")
-    tau = float(dc) / float(basis)
-    if tau <= 1e-12:
-        return 0.0
-    comp = str(compounding).strip().lower()
-    if comp in ("continuous", "cont"):
-        return -math.log(df) / tau
-    if comp in ("simple", "simple_linear", "linear"):
-        return (1.0 / df - 1.0) / tau
-    if comp in ("exponential", "exponential_b3", "exp_252", "b3"):
-        return df ** (-1.0 / tau) - 1.0
-    k = float(max(1, int(freq)))
-    return k * (df ** (-1.0 / (k * tau)) - 1.0)
+    return float(zero_rate_from_df(float(df), float(dc), float(basis), compounding, int(freq)))
 
 
 def _normalize_dc_and_rates(

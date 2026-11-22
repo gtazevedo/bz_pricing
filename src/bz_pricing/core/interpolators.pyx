@@ -12,6 +12,12 @@ from bz_pricing.core.conventions cimport (
     COMPOUND_ANNUAL,
     CONTINUOUS,
 )
+from bz_pricing.core.discount cimport (
+    coerce_compounding as _coerce_compounding,
+    compounding_name,
+    ln_df_to_rate_c as _ln_df_to_rate,
+    rate_to_ln_df_c as _rate_to_ln_df,
+)
 from bz_pricing.core.interpolators cimport ExtrapolationType, EXTRAP_FLAT, EXTRAP_FLAT_FORWARD, EXTRAP_LINEAR
 
 
@@ -253,56 +259,6 @@ cdef class FlatForward252LogInterpolator(Interpolator):
         return exp(ln_forward * 252.0 / t) - 1.0
 
 
-cdef inline int _coerce_compounding(object compounding) except -1:
-    if isinstance(compounding, int):
-        return <int>compounding
-    cdef str c = str(compounding).strip().lower()
-    if c in ("continuous", "cont"):
-        return CONTINUOUS
-    if c in ("simple", "simple_linear", "linear"):
-        return SIMPLE_LINEAR
-    if c in ("exponential", "exponential_b3", "exp_252", "b3"):
-        return EXPONENTIAL_B3
-    if c in ("compounded", "compound", "compound_annual", "annual", "semiannual"):
-        return COMPOUND_ANNUAL
-    raise ValueError(f"Regime de capitalização inválido: {compounding}")
-
-
-cdef inline double _rate_to_ln_df(double rate, double tau, int compounding, int freq) noexcept nogil:
-    if tau <= 0.0:
-        return 0.0
-    cdef double k
-    if compounding == CONTINUOUS:
-        return -rate * tau
-    if compounding == SIMPLE_LINEAR:
-        if 1.0 + rate * tau <= 1e-12:
-            return -rate * tau
-        return -log(1.0 + rate * tau)
-    if compounding == EXPONENTIAL_B3:
-        if 1.0 + rate <= 1e-12:
-            return -rate * tau
-        return -tau * log(1.0 + rate)
-    k = <double>(freq if freq > 0 else 1)
-    if 1.0 + rate / k <= 1e-12:
-        return -rate * tau
-    return -(k * tau) * log(1.0 + rate / k)
-
-
-cdef inline double _ln_df_to_rate(double ln_df, double tau, int compounding, int freq) noexcept nogil:
-    if tau <= 1e-12:
-        return 0.0
-    cdef double df, k
-    if compounding == CONTINUOUS:
-        return -ln_df / tau
-    if compounding == SIMPLE_LINEAR:
-        df = exp(ln_df)
-        return (1.0 / df - 1.0) / tau
-    if compounding == EXPONENTIAL_B3:
-        return exp(-ln_df / tau) - 1.0
-    k = <double>(freq if freq > 0 else 1)
-    return k * (exp(-ln_df / (k * tau)) - 1.0)
-
-
 cdef class LogLinearDiscountInterpolator(Interpolator):
     """Interpolação log-linear nos fatores de desconto (taxa a termo constante por partes)."""
 
@@ -327,13 +283,7 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
 
     @property
     def compounding(self):
-        if self._compounding == EXPONENTIAL_B3:
-            return "exponential"
-        if self._compounding == SIMPLE_LINEAR:
-            return "simple"
-        if self._compounding == COMPOUND_ANNUAL:
-            return "compound"
-        return "continuous"
+        return compounding_name(self._compounding)
 
     @property
     def freq(self):
@@ -469,13 +419,7 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
 
     @property
     def compounding(self):
-        if self._compounding == EXPONENTIAL_B3:
-            return "exponential"
-        if self._compounding == SIMPLE_LINEAR:
-            return "simple"
-        if self._compounding == COMPOUND_ANNUAL:
-            return "compound"
-        return "continuous"
+        return compounding_name(self._compounding)
 
     @property
     def freq(self):
@@ -710,13 +654,7 @@ cdef class MonotoneConvexInterpolator(Interpolator):
 
     @property
     def compounding(self):
-        if self._compounding == EXPONENTIAL_B3:
-            return "exponential"
-        if self._compounding == SIMPLE_LINEAR:
-            return "simple"
-        if self._compounding == COMPOUND_ANNUAL:
-            return "compound"
-        return "continuous"
+        return compounding_name(self._compounding)
 
     @property
     def freq(self):

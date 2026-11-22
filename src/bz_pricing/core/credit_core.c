@@ -2024,9 +2024,155 @@ typedef npy_clongdouble __pyx_t_5numpy_clongdouble_t;
  * cdef inline object PyArray_MultiIterNew1(a):
 */
 typedef npy_cdouble __pyx_t_5numpy_complex_t;
-struct __pyx_opt_args_10bz_pricing_4core_11credit_core_risky_bond_pv;
 
-/* "bz_pricing/core/credit_core.pyx":213
+/* "bz_pricing/core/conventions.pxd":3
+ * # cython: language_level=3
+ * 
+ * cdef enum DayCountConvention:             # <<<<<<<<<<<<<<
+ *     BUS_252 = 0     # B3 / ANBIMA
+ *     ACT_360 = 1     # US Money Market / SOFR
+*/
+enum __pyx_t_10bz_pricing_4core_11conventions_DayCountConvention {
+  __pyx_e_10bz_pricing_4core_11conventions_BUS_252 = 0,
+  __pyx_e_10bz_pricing_4core_11conventions_ACT_360 = 1,
+  __pyx_e_10bz_pricing_4core_11conventions_ACT_365 = 2,
+  __pyx_e_10bz_pricing_4core_11conventions_THIRTY_360 = 3,
+  __pyx_e_10bz_pricing_4core_11conventions_ACT_ACT = 4,
+  __pyx_e_10bz_pricing_4core_11conventions_BUS_252_COLOMBIA = 5,
+  __pyx_e_10bz_pricing_4core_11conventions_BUS_252_MEXICO = 6
+};
+
+/* "bz_pricing/core/conventions.pxd":13
+ *     BUS_252_MEXICO = 6
+ * 
+ * cdef enum CompoundingType:             # <<<<<<<<<<<<<<
+ *     EXPONENTIAL_B3 = 0  # (1 + r)^(DU/252)
+ *     SIMPLE_LINEAR = 1   # 1 + r * (DC/360)
+*/
+enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType {
+  __pyx_e_10bz_pricing_4core_11conventions_EXPONENTIAL_B3 = 0,
+  __pyx_e_10bz_pricing_4core_11conventions_SIMPLE_LINEAR = 1,
+  __pyx_e_10bz_pricing_4core_11conventions_COMPOUND_ANNUAL = 2,
+  __pyx_e_10bz_pricing_4core_11conventions_CONTINUOUS = 3
+};
+struct __pyx_opt_args_10bz_pricing_4core_8discount_compounding_factor;
+struct __pyx_opt_args_10bz_pricing_4core_8discount_discount_factor;
+struct __pyx_opt_args_10bz_pricing_4core_8discount_df_from_zero_rate;
+struct __pyx_opt_args_10bz_pricing_4core_8discount_zero_rate_from_df;
+struct __pyx_opt_args_10bz_pricing_4core_8discount_evaluate_cashflows_rates;
+struct __pyx_opt_args_10bz_pricing_4core_8discount_evaluate_cashflows_flat_rate;
+
+/* "bz_pricing/core/discount.pxd":33
+ * cdef double convexity_weight_c(double tau, double rate, int compounding, int freq) noexcept nogil
+ * 
+ * cpdef double compounding_factor(             # <<<<<<<<<<<<<<
+ *     double rate,
+ *     double tau,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_8discount_compounding_factor {
+  int __pyx_n;
+  PyObject *compounding;
+  int freq;
+  int trunc_decimals;
+};
+
+/* "bz_pricing/core/discount.pxd":41
+ * ) except *
+ * 
+ * cpdef double discount_factor(             # <<<<<<<<<<<<<<
+ *     double rate,
+ *     double tau,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_8discount_discount_factor {
+  int __pyx_n;
+  PyObject *compounding;
+  int freq;
+  int trunc_decimals;
+};
+
+/* "bz_pricing/core/discount.pxd":49
+ * ) except *
+ * 
+ * cpdef double df_from_zero_rate(             # <<<<<<<<<<<<<<
+ *     double rate,
+ *     double t,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_8discount_df_from_zero_rate {
+  int __pyx_n;
+  PyObject *compounding;
+  int freq;
+};
+
+/* "bz_pricing/core/discount.pxd":57
+ * ) except *
+ * 
+ * cpdef double zero_rate_from_df(             # <<<<<<<<<<<<<<
+ *     double df,
+ *     double t,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_8discount_zero_rate_from_df {
+  int __pyx_n;
+  PyObject *compounding;
+  int freq;
+};
+
+/* "bz_pricing/core/discount.pxd":65
+ * ) except *
+ * 
+ * cpdef tuple evaluate_cashflows_rates(             # <<<<<<<<<<<<<<
+ *     double[:] times,
+ *     double[:] cashflows,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_8discount_evaluate_cashflows_rates {
+  int __pyx_n;
+  double day_count_basis;
+  int compounding;
+  int freq;
+  int df_trunc_decimals;
+  int flow_precision_decimals;
+  int flow_is_trunc;
+  int pv_precision_decimals;
+  int pv_is_trunc;
+  int collect_details;
+};
+
+/* "bz_pricing/core/discount.pxd":80
+ * )
+ * 
+ * cpdef tuple evaluate_cashflows_flat_rate(             # <<<<<<<<<<<<<<
+ *     double[:] times,
+ *     double[:] cashflows,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_8discount_evaluate_cashflows_flat_rate {
+  int __pyx_n;
+  double day_count_basis;
+  int compounding;
+  int freq;
+  int df_trunc_decimals;
+  int flow_precision_decimals;
+  int flow_is_trunc;
+  int pv_precision_decimals;
+  int pv_is_trunc;
+};
+struct __pyx_opt_args_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv;
+struct __pyx_opt_args_10bz_pricing_4core_11credit_core_risky_bond_pv;
+struct __pyx_opt_args_10bz_pricing_4core_11credit_core_compute_custom_credit_flows;
+
+/* "bz_pricing/core/credit_core.pyx":167
+ * 
+ * 
+ * cpdef double evaluate_gross_up_pv(             # <<<<<<<<<<<<<<
+ *     int[:] du_arr,
+ *     double[:] flows_arr,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv {
+  int __pyx_n;
+  double day_count_basis;
+  int compounding;
+  int freq;
+};
+
+/* "bz_pricing/core/credit_core.pyx":225
  * 
  * 
  * cpdef tuple risky_bond_pv(             # <<<<<<<<<<<<<<
@@ -2038,6 +2184,21 @@ struct __pyx_opt_args_10bz_pricing_4core_11credit_core_risky_bond_pv {
   double recovery_rate;
   double principal;
   __Pyx_memviewslice outstanding_notionals;
+};
+
+/* "bz_pricing/core/credit_core.pyx":266
+ * 
+ * 
+ * cpdef tuple compute_custom_credit_flows(             # <<<<<<<<<<<<<<
+ *     int[:] du_arr,
+ *     double[:] fluxo_arr,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_11credit_core_compute_custom_credit_flows {
+  int __pyx_n;
+  double day_count_basis;
+  int compounding;
+  int freq;
+  int df_trunc_decimals;
 };
 
 /* "View.MemoryView":128
@@ -3156,6 +3317,9 @@ enum __Pyx_ImportType_CheckSize_3_3_0 {
 static PyTypeObject *__Pyx_ImportType_3_3_0(PyObject* module, const char *module_name, const char *class_name, size_t size, size_t alignment, enum __Pyx_ImportType_CheckSize_3_3_0 check_size);
 #endif
 
+/* FunctionImport.proto */
+static int __Pyx_ImportFunction_3_3_0(PyObject *module, const char *funcname, void (**f)(void), const char *sig);
+
 /* dict_setdefault.proto (used by FetchCommonType) */
 static CYTHON_INLINE PyObject *__Pyx_PyDict_SetDefault(PyObject *d, PyObject *key, PyObject *default_value);
 
@@ -3513,6 +3677,19 @@ __pyx_memoryview_copy_new_contig(const __Pyx_memviewslice *from_mvs,
                                  Py_ssize_t sizeof_dtype, int contig_flag,
                                  int dtype_is_object);
 
+/* CIntFromPy.proto */
+static CYTHON_INLINE int __Pyx_PyLong_As_int(PyObject *);
+
+/* PyObjectVectorcallMethodKwds.proto (used by CIntToPy) */
+#if CYTHON_VECTORCALL
+#define __Pyx_Object_VectorcallMethodKwds PyObject_VectorcallMethod
+#else
+static PyObject *__Pyx_Object_VectorcallMethodKwds(PyObject *name, PyObject *const *args, size_t nargsf, PyObject *kwnames);
+#endif
+
+/* CIntToPy.proto */
+static CYTHON_INLINE PyObject* __Pyx_PyLong_From_enum____pyx_t_10bz_pricing_4core_11conventions_CompoundingType(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType value);
+
 /* PyObjectCallMethod1.proto (used by UpdateUnpickledDict) */
 static CYTHON_INLINE PyObject* __Pyx_PyObject_CallMethod1(PyObject* obj, PyObject* method_name, PyObject* arg);
 
@@ -3526,17 +3703,7 @@ static void __Pyx_RaiseUnpickleChecksumError(long checksum, long checksum1, long
 static CYTHON_INLINE int __Pyx_CheckUnpickleChecksum(long checksum, long checksum1, long checksum2, long checksum3, const char *members);
 
 /* CIntFromPy.proto */
-static CYTHON_INLINE int __Pyx_PyLong_As_int(PyObject *);
-
-/* CIntFromPy.proto */
 static CYTHON_INLINE long __Pyx_PyLong_As_long(PyObject *);
-
-/* PyObjectVectorcallMethodKwds.proto (used by CIntToPy) */
-#if CYTHON_VECTORCALL
-#define __Pyx_Object_VectorcallMethodKwds PyObject_VectorcallMethod
-#else
-static PyObject *__Pyx_Object_VectorcallMethodKwds(PyObject *name, PyObject *const *args, size_t nargsf, PyObject *kwnames);
-#endif
 
 /* CIntToPy.proto */
 static CYTHON_INLINE PyObject* __Pyx_PyLong_From_int(int value);
@@ -3659,6 +3826,13 @@ static CYTHON_INLINE char *__pyx_f_5numpy_7ndarray_4data___get__(PyArrayObject *
 
 /* Module declarations from "numpy" */
 
+/* Module declarations from "bz_pricing.core.conventions" */
+
+/* Module declarations from "bz_pricing.core.discount" */
+static double (*__pyx_f_10bz_pricing_4core_8discount_compounding_factor_c)(double, double, int, int, int); /*proto*/
+static double (*__pyx_f_10bz_pricing_4core_8discount_modified_duration_weight_c)(double, double, int, int); /*proto*/
+static double (*__pyx_f_10bz_pricing_4core_8discount_convexity_weight_c)(double, double, int, int); /*proto*/
+
 /* Module declarations from "bz_pricing.core.credit_core" */
 static PyObject *__pyx_collections_abc_Sequence = 0;
 static PyObject *generic = 0;
@@ -3670,10 +3844,10 @@ static int __pyx_memoryview_thread_locks_used;
 static PyThread_type_lock __pyx_memoryview_thread_locks[8];
 static CYTHON_INLINE double __pyx_f_10bz_pricing_4core_11credit_core__min_d(double, double); /*proto*/
 static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflows(__Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, double, double, double, double, double, int, int, int, int, int __pyx_skip_dispatch); /*proto*/
-static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Pyx_memviewslice, __Pyx_memviewslice, double, int __pyx_skip_dispatch); /*proto*/
+static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Pyx_memviewslice, __Pyx_memviewslice, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv *__pyx_optional_args); /*proto*/
 static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piecewise(double, __Pyx_memviewslice, __Pyx_memviewslice, int __pyx_skip_dispatch); /*proto*/
 static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_11credit_core_risky_bond_pv *__pyx_optional_args); /*proto*/
-static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_flows(__Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, double, int __pyx_skip_dispatch); /*proto*/
+static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_flows(__Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_11credit_core_compute_custom_credit_flows *__pyx_optional_args); /*proto*/
 static int __pyx_array_allocate_buffer(struct __pyx_array_obj *); /*proto*/
 static struct __pyx_array_obj *__pyx_array_new(PyObject *, Py_ssize_t, char *, char const *, char *); /*proto*/
 static PyObject *__pyx_memoryview_new(PyObject *, int, int, __Pyx_TypeInfo const *); /*proto*/
@@ -3785,10 +3959,10 @@ static PyObject *__pyx_pf___pyx_memoryviewslice___reduce_cython__(CYTHON_UNUSED 
 static PyObject *__pyx_pf___pyx_memoryviewslice_2__setstate_cython__(CYTHON_UNUSED struct __pyx_memoryviewslice_obj *__pyx_v_self, CYTHON_UNUSED PyObject *__pyx_v___pyx_state); /* proto */
 static PyObject *__pyx_pf_15View_dot_MemoryView___pyx_unpickle_Enum(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v___pyx_type, long __pyx_v___pyx_checksum, PyObject *__pyx_v___pyx_state); /* proto */
 static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_compute_credit_cashflows(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_desc, __Pyx_memviewslice __pyx_v_yf_period, __Pyx_memviewslice __pyx_v_perc, __Pyx_memviewslice __pyx_v_event_code, __Pyx_memviewslice __pyx_v_r_desc_arr, __Pyx_memviewslice __pyx_v_r_di_arr, double __pyx_v_vna, double __pyx_v_fator_acruado_di, double __pyx_v_coupon_rate, double __pyx_v_multiplicador_di, double __pyx_v_value_scale, int __pyx_v_is_cricra, int __pyx_v_is_di, int __pyx_v_is_pct_di, int __pyx_v_amortizacao_sobre_vne); /* proto */
-static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_2evaluate_gross_up_pv(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_flows_arr, double __pyx_v_rate); /* proto */
+static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_2evaluate_gross_up_pv(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_flows_arr, double __pyx_v_rate, double __pyx_v_day_count_basis, int __pyx_v_compounding, int __pyx_v_freq); /* proto */
 static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_4survival_probability_piecewise(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_t, __Pyx_memviewslice __pyx_v_t_nodes, __Pyx_memviewslice __pyx_v_lambda_nodes); /* proto */
 static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_6risky_bond_pv(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_cf_vals, __Pyx_memviewslice __pyx_v_df_rf, __Pyx_memviewslice __pyx_v_q_cf, double __pyx_v_recovery_rate, double __pyx_v_principal, __Pyx_memviewslice __pyx_v_outstanding_notionals); /* proto */
-static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_fluxo_arr, __Pyx_memviewslice __pyx_v_r_desc_arr, double __pyx_v_value_scale); /* proto */
+static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_fluxo_arr, __Pyx_memviewslice __pyx_v_r_desc_arr, double __pyx_v_value_scale, double __pyx_v_day_count_basis, int __pyx_v_compounding, int __pyx_v_freq, int __pyx_v_df_trunc_decimals); /* proto */
 static PyObject *__pyx_tp_new__initialisation_array(PyObject *o, 
 #if CYTHON_VECTORCALL_TPNEW
     PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames
@@ -3937,12 +4111,14 @@ namespace {
     __Pyx_CachedCFunction __pyx_umethod_PyDict_Type_items;
     __Pyx_CachedCFunction __pyx_umethod_PyDict_Type_pop;
     __Pyx_CachedCFunction __pyx_umethod_PyDict_Type_values;
-    __Pyx_memviewslice __pyx_k__5;
+    int __pyx_k__5;
+    __Pyx_memviewslice __pyx_k__6;
+    int __pyx_k__7;
     PyObject *__pyx_slice[1];
     PyObject *__pyx_tuple[3];
     PyObject *__pyx_codeobj_tab[5];
-    PyObject *__pyx_string_tab[140];
-    PyObject *__pyx_number_tab[5];
+    PyObject *__pyx_string_tab[145];
+    PyObject *__pyx_number_tab[8];
 /* #### Code section: module_state_contents ### */
 /* PyFrozenDict.module_state_decls */
 #if CYTHON_COMPILING_IN_LIMITED_API
@@ -4058,84 +4234,92 @@ static __pyx_mstatetype * const __pyx_mstate_global = &__pyx_mstate_global_stati
 #define __pyx_n_u_c __pyx_string_tab[64]
 #define __pyx_n_u_cf_vals __pyx_string_tab[65]
 #define __pyx_n_u_cline_in_traceback __pyx_string_tab[66]
-#define __pyx_n_u_compute_credit_cashflows __pyx_string_tab[67]
-#define __pyx_n_u_compute_custom_credit_flows __pyx_string_tab[68]
-#define __pyx_n_u_count __pyx_string_tab[69]
-#define __pyx_n_u_coupon_rate __pyx_string_tab[70]
-#define __pyx_n_u_df_rf __pyx_string_tab[71]
-#define __pyx_n_u_dtype __pyx_string_tab[72]
-#define __pyx_n_u_dtype_is_object __pyx_string_tab[73]
-#define __pyx_n_u_du_arr __pyx_string_tab[74]
-#define __pyx_n_u_du_desc __pyx_string_tab[75]
-#define __pyx_n_u_encode __pyx_string_tab[76]
-#define __pyx_n_u_enumerate __pyx_string_tab[77]
-#define __pyx_n_u_error __pyx_string_tab[78]
-#define __pyx_n_u_evaluate_gross_up_pv __pyx_string_tab[79]
-#define __pyx_n_u_event_code __pyx_string_tab[80]
-#define __pyx_n_u_fator_acruado_di __pyx_string_tab[81]
-#define __pyx_n_u_flags __pyx_string_tab[82]
-#define __pyx_n_u_float64 __pyx_string_tab[83]
-#define __pyx_n_u_flows_arr __pyx_string_tab[84]
-#define __pyx_n_u_fluxo_arr __pyx_string_tab[85]
-#define __pyx_n_u_format __pyx_string_tab[86]
-#define __pyx_n_u_fortran __pyx_string_tab[87]
-#define __pyx_n_u_id __pyx_string_tab[88]
-#define __pyx_n_u_index __pyx_string_tab[89]
-#define __pyx_n_u_is_cricra __pyx_string_tab[90]
-#define __pyx_n_u_is_di __pyx_string_tab[91]
-#define __pyx_n_u_is_pct_di __pyx_string_tab[92]
-#define __pyx_n_u_items __pyx_string_tab[93]
-#define __pyx_n_u_itemsize __pyx_string_tab[94]
-#define __pyx_n_u_lambda_nodes __pyx_string_tab[95]
-#define __pyx_n_u_memview __pyx_string_tab[96]
-#define __pyx_n_u_mode __pyx_string_tab[97]
-#define __pyx_n_u_multiplicador_di __pyx_string_tab[98]
-#define __pyx_n_u_name __pyx_string_tab[99]
-#define __pyx_n_u_ndim __pyx_string_tab[100]
-#define __pyx_n_u_np __pyx_string_tab[101]
-#define __pyx_n_u_numpy __pyx_string_tab[102]
-#define __pyx_n_u_obj __pyx_string_tab[103]
-#define __pyx_n_u_outstanding_notionals __pyx_string_tab[104]
-#define __pyx_n_u_pack __pyx_string_tab[105]
-#define __pyx_n_u_perc __pyx_string_tab[106]
-#define __pyx_n_u_pop __pyx_string_tab[107]
-#define __pyx_n_u_principal __pyx_string_tab[108]
-#define __pyx_n_u_q_cf __pyx_string_tab[109]
-#define __pyx_n_u_r_desc_arr __pyx_string_tab[110]
-#define __pyx_n_u_r_di_arr __pyx_string_tab[111]
-#define __pyx_n_u_rate __pyx_string_tab[112]
-#define __pyx_n_u_recovery_rate __pyx_string_tab[113]
-#define __pyx_n_u_register __pyx_string_tab[114]
-#define __pyx_n_u_risky_bond_pv __pyx_string_tab[115]
-#define __pyx_n_u_setdefault __pyx_string_tab[116]
-#define __pyx_n_u_shape __pyx_string_tab[117]
-#define __pyx_n_u_size __pyx_string_tab[118]
-#define __pyx_n_u_start __pyx_string_tab[119]
-#define __pyx_n_u_step __pyx_string_tab[120]
-#define __pyx_n_u_stop __pyx_string_tab[121]
-#define __pyx_n_u_struct __pyx_string_tab[122]
-#define __pyx_n_u_survival_probability_piecewise __pyx_string_tab[123]
-#define __pyx_n_u_t __pyx_string_tab[124]
-#define __pyx_n_u_t_nodes __pyx_string_tab[125]
-#define __pyx_n_u_unpack __pyx_string_tab[126]
-#define __pyx_n_u_update __pyx_string_tab[127]
-#define __pyx_n_u_value_scale __pyx_string_tab[128]
-#define __pyx_n_u_values __pyx_string_tab[129]
-#define __pyx_n_u_vna __pyx_string_tab[130]
-#define __pyx_n_u_x __pyx_string_tab[131]
-#define __pyx_n_u_yf_period __pyx_string_tab[132]
-#define __pyx_n_u_zeros __pyx_string_tab[133]
-#define __pyx_n_b_O __pyx_string_tab[134]
-#define __pyx_kp_b_iso88591_vQa_5WA_E_aq_T_e1A_WAS_was_HBa __pyx_string_tab[135]
-#define __pyx_kp_b_iso88591_fAQ_Q_U_1_iq_2S_RvV1Cr_1 __pyx_string_tab[136]
-#define __pyx_kp_b_iso88591_fAQ_32V1CvRq_32V1CvRq_A_1_E_aq __pyx_string_tab[137]
-#define __pyx_kp_b_iso88591_r_A_q_vQa_r_A_q_1_U_1_l_1_4r_2S __pyx_string_tab[138]
-#define __pyx_kp_b_iso88591_0_vQa_2V1CvRq_6b_as_F_3fBa_32V1 __pyx_string_tab[139]
+#define __pyx_n_u_compounding __pyx_string_tab[67]
+#define __pyx_n_u_compute_credit_cashflows __pyx_string_tab[68]
+#define __pyx_n_u_compute_custom_credit_flows __pyx_string_tab[69]
+#define __pyx_n_u_count __pyx_string_tab[70]
+#define __pyx_n_u_coupon_rate __pyx_string_tab[71]
+#define __pyx_n_u_day_count_basis __pyx_string_tab[72]
+#define __pyx_n_u_df_rf __pyx_string_tab[73]
+#define __pyx_n_u_df_trunc_decimals __pyx_string_tab[74]
+#define __pyx_n_u_dtype __pyx_string_tab[75]
+#define __pyx_n_u_dtype_is_object __pyx_string_tab[76]
+#define __pyx_n_u_du_arr __pyx_string_tab[77]
+#define __pyx_n_u_du_desc __pyx_string_tab[78]
+#define __pyx_n_u_encode __pyx_string_tab[79]
+#define __pyx_n_u_enumerate __pyx_string_tab[80]
+#define __pyx_n_u_error __pyx_string_tab[81]
+#define __pyx_n_u_evaluate_gross_up_pv __pyx_string_tab[82]
+#define __pyx_n_u_event_code __pyx_string_tab[83]
+#define __pyx_n_u_fator_acruado_di __pyx_string_tab[84]
+#define __pyx_n_u_flags __pyx_string_tab[85]
+#define __pyx_n_u_float64 __pyx_string_tab[86]
+#define __pyx_n_u_flows_arr __pyx_string_tab[87]
+#define __pyx_n_u_fluxo_arr __pyx_string_tab[88]
+#define __pyx_n_u_format __pyx_string_tab[89]
+#define __pyx_n_u_fortran __pyx_string_tab[90]
+#define __pyx_n_u_freq __pyx_string_tab[91]
+#define __pyx_n_u_id __pyx_string_tab[92]
+#define __pyx_n_u_index __pyx_string_tab[93]
+#define __pyx_n_u_is_cricra __pyx_string_tab[94]
+#define __pyx_n_u_is_di __pyx_string_tab[95]
+#define __pyx_n_u_is_pct_di __pyx_string_tab[96]
+#define __pyx_n_u_items __pyx_string_tab[97]
+#define __pyx_n_u_itemsize __pyx_string_tab[98]
+#define __pyx_n_u_lambda_nodes __pyx_string_tab[99]
+#define __pyx_n_u_memview __pyx_string_tab[100]
+#define __pyx_n_u_mode __pyx_string_tab[101]
+#define __pyx_n_u_multiplicador_di __pyx_string_tab[102]
+#define __pyx_n_u_name __pyx_string_tab[103]
+#define __pyx_n_u_ndim __pyx_string_tab[104]
+#define __pyx_n_u_np __pyx_string_tab[105]
+#define __pyx_n_u_numpy __pyx_string_tab[106]
+#define __pyx_n_u_obj __pyx_string_tab[107]
+#define __pyx_n_u_outstanding_notionals __pyx_string_tab[108]
+#define __pyx_n_u_pack __pyx_string_tab[109]
+#define __pyx_n_u_perc __pyx_string_tab[110]
+#define __pyx_n_u_pop __pyx_string_tab[111]
+#define __pyx_n_u_principal __pyx_string_tab[112]
+#define __pyx_n_u_q_cf __pyx_string_tab[113]
+#define __pyx_n_u_r_desc_arr __pyx_string_tab[114]
+#define __pyx_n_u_r_di_arr __pyx_string_tab[115]
+#define __pyx_n_u_rate __pyx_string_tab[116]
+#define __pyx_n_u_recovery_rate __pyx_string_tab[117]
+#define __pyx_n_u_register __pyx_string_tab[118]
+#define __pyx_n_u_risky_bond_pv __pyx_string_tab[119]
+#define __pyx_n_u_setdefault __pyx_string_tab[120]
+#define __pyx_n_u_shape __pyx_string_tab[121]
+#define __pyx_n_u_size __pyx_string_tab[122]
+#define __pyx_n_u_start __pyx_string_tab[123]
+#define __pyx_n_u_step __pyx_string_tab[124]
+#define __pyx_n_u_stop __pyx_string_tab[125]
+#define __pyx_n_u_struct __pyx_string_tab[126]
+#define __pyx_n_u_survival_probability_piecewise __pyx_string_tab[127]
+#define __pyx_n_u_t __pyx_string_tab[128]
+#define __pyx_n_u_t_nodes __pyx_string_tab[129]
+#define __pyx_n_u_unpack __pyx_string_tab[130]
+#define __pyx_n_u_update __pyx_string_tab[131]
+#define __pyx_n_u_value_scale __pyx_string_tab[132]
+#define __pyx_n_u_values __pyx_string_tab[133]
+#define __pyx_n_u_vna __pyx_string_tab[134]
+#define __pyx_n_u_x __pyx_string_tab[135]
+#define __pyx_n_u_yf_period __pyx_string_tab[136]
+#define __pyx_n_u_zeros __pyx_string_tab[137]
+#define __pyx_n_b_O __pyx_string_tab[138]
+#define __pyx_kp_b_double_double_double_int_int_dou __pyx_string_tab[139]
+#define __pyx_kp_b_iso88591_vQa_5WA_E_aq_T_e1A_WAS_was_HBa __pyx_string_tab[140]
+#define __pyx_kp_b_iso88591_fAQ_Q_U_1_QfF_3b8I_V_iq_2Q_1 __pyx_string_tab[141]
+#define __pyx_kp_b_iso88591_fAQ_32V1CvRq_32V1CvRq_A_1_E_aq __pyx_string_tab[142]
+#define __pyx_kp_b_iso88591_r_A_q_vQa_r_A_q_1_U_1_l_1_4r_2S __pyx_string_tab[143]
+#define __pyx_kp_b_iso88591_0_vQa_2V1CvRq_6b_as_F_3fBa_32V1 __pyx_string_tab[144]
 #define __pyx_float_0_40 __pyx_number_tab[0]
-#define __pyx_float_1000_0 __pyx_number_tab[1]
-#define __pyx_int_0 __pyx_number_tab[2]
-#define __pyx_int_neg_1 __pyx_number_tab[3]
-#define __pyx_int_136983863 __pyx_number_tab[4]
+#define __pyx_float_252_0 __pyx_number_tab[1]
+#define __pyx_float_1000_0 __pyx_number_tab[2]
+#define __pyx_int_0 __pyx_number_tab[3]
+#define __pyx_int_neg_1 __pyx_number_tab[4]
+#define __pyx_int_1 __pyx_number_tab[5]
+#define __pyx_int_14 __pyx_number_tab[6]
+#define __pyx_int_136983863 __pyx_number_tab[7]
 /* #### Code section: module_state_clear ### */
 #if CYTHON_USE_MODULE_STATE
 static CYTHON_SMALL_CODE int __pyx_m_clear(PyObject *m) {
@@ -4177,12 +4361,12 @@ static CYTHON_SMALL_CODE int __pyx_m_clear(PyObject *m) {
   Py_CLEAR(clear_module_state->__pyx_umethod_PyDict_Type_items.method);
   Py_CLEAR(clear_module_state->__pyx_umethod_PyDict_Type_pop.method);
   Py_CLEAR(clear_module_state->__pyx_umethod_PyDict_Type_values.method);
-  __PYX_XCLEAR_MEMVIEW(&clear_module_state->__pyx_k__5, 1);; clear_module_state->__pyx_k__5.memview = NULL; clear_module_state->__pyx_k__5.data = NULL;
+  __PYX_XCLEAR_MEMVIEW(&clear_module_state->__pyx_k__6, 1);; clear_module_state->__pyx_k__6.memview = NULL; clear_module_state->__pyx_k__6.data = NULL;
   for (int i=0; i<1; ++i) { Py_CLEAR(clear_module_state->__pyx_slice[i]); }
   for (int i=0; i<3; ++i) { Py_CLEAR(clear_module_state->__pyx_tuple[i]); }
   for (int i=0; i<5; ++i) { Py_CLEAR(clear_module_state->__pyx_codeobj_tab[i]); }
-  for (int i=0; i<140; ++i) { Py_CLEAR(clear_module_state->__pyx_string_tab[i]); }
-  for (int i=0; i<5; ++i) { Py_CLEAR(clear_module_state->__pyx_number_tab[i]); }
+  for (int i=0; i<145; ++i) { Py_CLEAR(clear_module_state->__pyx_string_tab[i]); }
+  for (int i=0; i<8; ++i) { Py_CLEAR(clear_module_state->__pyx_number_tab[i]); }
 /* #### Code section: module_state_clear_contents ### */
 /* CommonTypesMetaclass.module_state_clear */
 Py_CLEAR(clear_module_state->__pyx_CommonTypesMetaclassType);
@@ -4232,12 +4416,12 @@ static CYTHON_SMALL_CODE int __pyx_m_traverse(PyObject *m, visitproc visit, void
   Py_VISIT(traverse_module_state->__pyx_umethod_PyDict_Type_items.method);
   Py_VISIT(traverse_module_state->__pyx_umethod_PyDict_Type_pop.method);
   Py_VISIT(traverse_module_state->__pyx_umethod_PyDict_Type_values.method);
-  Py_VISIT(traverse_module_state->__pyx_k__5->memview);
+  Py_VISIT(traverse_module_state->__pyx_k__6->memview);
   for (int i=0; i<1; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_slice[i]); }
   for (int i=0; i<3; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_tuple[i]); }
   for (int i=0; i<5; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_codeobj_tab[i]); }
-  for (int i=0; i<140; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_string_tab[i]); }
-  for (int i=0; i<5; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_number_tab[i]); }
+  for (int i=0; i<145; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_string_tab[i]); }
+  for (int i=0; i<8; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_number_tab[i]); }
 /* #### Code section: module_state_traverse_contents ### */
 /* CommonTypesMetaclass.module_state_traverse */
 Py_VISIT(traverse_module_state->__pyx_CommonTypesMetaclassType);
@@ -19835,7 +20019,7 @@ static CYTHON_INLINE NPY_DATETIMEUNIT __pyx_f_5numpy_get_datetime64_unit(PyObjec
   return __pyx_r;
 }
 
-/* "bz_pricing/core/credit_core.pyx":11
+/* "bz_pricing/core/credit_core.pyx":18
  * 
  * 
  * cdef inline double _min_d(double a, double b) noexcept nogil:             # <<<<<<<<<<<<<<
@@ -19848,7 +20032,7 @@ static CYTHON_INLINE double __pyx_f_10bz_pricing_4core_11credit_core__min_d(doub
   double __pyx_t_1;
   int __pyx_t_2;
 
-  /* "bz_pricing/core/credit_core.pyx":12
+  /* "bz_pricing/core/credit_core.pyx":19
  * 
  * cdef inline double _min_d(double a, double b) noexcept nogil:
  *     return a if a < b else b             # <<<<<<<<<<<<<<
@@ -19870,7 +20054,7 @@ static CYTHON_INLINE double __pyx_f_10bz_pricing_4core_11credit_core__min_d(doub
   }
   goto __pyx_L0;
 
-  /* "bz_pricing/core/credit_core.pyx":11
+  /* "bz_pricing/core/credit_core.pyx":18
  * 
  * 
  * cdef inline double _min_d(double a, double b) noexcept nogil:             # <<<<<<<<<<<<<<
@@ -19883,7 +20067,7 @@ static CYTHON_INLINE double __pyx_f_10bz_pricing_4core_11credit_core__min_d(doub
   return __pyx_r;
 }
 
-/* "bz_pricing/core/credit_core.pyx":15
+/* "bz_pricing/core/credit_core.pyx":22
  * 
  * 
  * cpdef tuple compute_credit_cashflows(             # <<<<<<<<<<<<<<
@@ -19993,7 +20177,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
   __pyx_pybuffernd_out_pv.data = NULL;
   __pyx_pybuffernd_out_pv.rcbuffer = &__pyx_pybuffer_out_pv;
 
-  /* "bz_pricing/core/credit_core.pyx":39
+  /* "bz_pricing/core/credit_core.pyx":46
  *     Retorna (taxa_cupom_arr, fluxo_arr, taxa_desc_arr, df_arr, pv_arr, metrics_tuple).
  *     """
  *     cdef Py_ssize_t n = du_desc.shape[0]             # <<<<<<<<<<<<<<
@@ -20002,7 +20186,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   __pyx_v_n = (__pyx_v_du_desc.shape[0]);
 
-  /* "bz_pricing/core/credit_core.pyx":40
+  /* "bz_pricing/core/credit_core.pyx":47
  *     """
  *     cdef Py_ssize_t n = du_desc.shape[0]
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_cupom = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
@@ -20010,16 +20194,16 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_desc = np.zeros(n, dtype=np.float64)
 */
   __pyx_t_2 = NULL;
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 47, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 47, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 47, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 47, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 47, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
   __pyx_t_7 = 1;
@@ -20038,13 +20222,13 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     PyObject *__pyx_callargs[3] = {__pyx_t_2, __pyx_t_3, __pyx_t_6};
     #if CYTHON_VECTORCALL
     __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
-    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 40, __pyx_L1_error)
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 47, __pyx_L1_error)
     __Pyx_INCREF(__pyx_t_5);
     #else
     {
       PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
       __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
-      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 40, __pyx_L1_error)
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 47, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_5);
     }
     #endif
@@ -20054,22 +20238,22 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
     __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
     __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 40, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 47, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 40, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 47, __pyx_L1_error)
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_taxa_cupom.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out_taxa_cupom = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_taxa_cupom.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 40, __pyx_L1_error)
+      __PYX_ERR(0, 47, __pyx_L1_error)
     } else {__pyx_pybuffernd_out_taxa_cupom.diminfo[0].strides = __pyx_pybuffernd_out_taxa_cupom.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_taxa_cupom.diminfo[0].shape = __pyx_pybuffernd_out_taxa_cupom.rcbuffer->pybuffer.shape[0];
     }
   }
   __pyx_v_out_taxa_cupom = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":41
+  /* "bz_pricing/core/credit_core.pyx":48
  *     cdef Py_ssize_t n = du_desc.shape[0]
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_cupom = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_fluxo = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
@@ -20077,16 +20261,16 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
  *     cdef np.ndarray[np.float64_t, ndim=1] out_df = np.zeros(n, dtype=np.float64)
 */
   __pyx_t_4 = NULL;
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 41, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 48, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 41, __pyx_L1_error)
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 48, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 41, __pyx_L1_error)
+  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 48, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 41, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 48, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 41, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 48, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __pyx_t_7 = 1;
@@ -20105,13 +20289,13 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     PyObject *__pyx_callargs[3] = {__pyx_t_4, __pyx_t_5, __pyx_t_2};
     #if CYTHON_VECTORCALL
     __pyx_t_3 = __pyx_mstate_global->__pyx_tuple[2];
-    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 41, __pyx_L1_error)
+    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 48, __pyx_L1_error)
     __Pyx_INCREF(__pyx_t_3);
     #else
     {
       PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
       __pyx_t_3 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
-      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 41, __pyx_L1_error)
+      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 48, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_3);
     }
     #endif
@@ -20121,22 +20305,22 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 41, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 48, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 41, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 48, __pyx_L1_error)
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_fluxo.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out_fluxo = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_fluxo.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 41, __pyx_L1_error)
+      __PYX_ERR(0, 48, __pyx_L1_error)
     } else {__pyx_pybuffernd_out_fluxo.diminfo[0].strides = __pyx_pybuffernd_out_fluxo.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_fluxo.diminfo[0].shape = __pyx_pybuffernd_out_fluxo.rcbuffer->pybuffer.shape[0];
     }
   }
   __pyx_v_out_fluxo = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":42
+  /* "bz_pricing/core/credit_core.pyx":49
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_cupom = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_fluxo = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_desc = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
@@ -20144,16 +20328,16 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
  *     cdef np.ndarray[np.float64_t, ndim=1] out_pv = np.zeros(n, dtype=np.float64)
 */
   __pyx_t_6 = NULL;
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 49, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 49, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 49, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 49, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 49, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
   __pyx_t_7 = 1;
@@ -20172,13 +20356,13 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     PyObject *__pyx_callargs[3] = {__pyx_t_6, __pyx_t_3, __pyx_t_4};
     #if CYTHON_VECTORCALL
     __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
-    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 42, __pyx_L1_error)
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 49, __pyx_L1_error)
     __Pyx_INCREF(__pyx_t_5);
     #else
     {
       PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
       __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
-      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 42, __pyx_L1_error)
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 49, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_5);
     }
     #endif
@@ -20188,22 +20372,22 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
     __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 42, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 49, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 42, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 49, __pyx_L1_error)
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_taxa_desc.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out_taxa_desc = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_taxa_desc.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 42, __pyx_L1_error)
+      __PYX_ERR(0, 49, __pyx_L1_error)
     } else {__pyx_pybuffernd_out_taxa_desc.diminfo[0].strides = __pyx_pybuffernd_out_taxa_desc.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_taxa_desc.diminfo[0].shape = __pyx_pybuffernd_out_taxa_desc.rcbuffer->pybuffer.shape[0];
     }
   }
   __pyx_v_out_taxa_desc = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":43
+  /* "bz_pricing/core/credit_core.pyx":50
  *     cdef np.ndarray[np.float64_t, ndim=1] out_fluxo = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_desc = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_df = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
@@ -20211,16 +20395,16 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
  * 
 */
   __pyx_t_2 = NULL;
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 50, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 50, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 50, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 50, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 50, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __pyx_t_7 = 1;
@@ -20239,13 +20423,13 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     PyObject *__pyx_callargs[3] = {__pyx_t_2, __pyx_t_5, __pyx_t_6};
     #if CYTHON_VECTORCALL
     __pyx_t_3 = __pyx_mstate_global->__pyx_tuple[2];
-    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 43, __pyx_L1_error)
+    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 50, __pyx_L1_error)
     __Pyx_INCREF(__pyx_t_3);
     #else
     {
       PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
       __pyx_t_3 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
-      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 43, __pyx_L1_error)
+      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 50, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_3);
     }
     #endif
@@ -20255,22 +20439,22 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
     __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 43, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 50, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 43, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 50, __pyx_L1_error)
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_df.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out_df = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_df.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 43, __pyx_L1_error)
+      __PYX_ERR(0, 50, __pyx_L1_error)
     } else {__pyx_pybuffernd_out_df.diminfo[0].strides = __pyx_pybuffernd_out_df.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_df.diminfo[0].shape = __pyx_pybuffernd_out_df.rcbuffer->pybuffer.shape[0];
     }
   }
   __pyx_v_out_df = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":44
+  /* "bz_pricing/core/credit_core.pyx":51
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_desc = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_df = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_pv = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
@@ -20278,16 +20462,16 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
  *     cdef Py_ssize_t i
 */
   __pyx_t_4 = NULL;
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 44, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 51, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 44, __pyx_L1_error)
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 51, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 44, __pyx_L1_error)
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 51, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 44, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 51, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 44, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 51, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
   __pyx_t_7 = 1;
@@ -20306,13 +20490,13 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     PyObject *__pyx_callargs[3] = {__pyx_t_4, __pyx_t_3, __pyx_t_2};
     #if CYTHON_VECTORCALL
     __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
-    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 44, __pyx_L1_error)
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 51, __pyx_L1_error)
     __Pyx_INCREF(__pyx_t_5);
     #else
     {
       PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
       __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
-      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 44, __pyx_L1_error)
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 51, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_5);
     }
     #endif
@@ -20322,22 +20506,22 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
     __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 44, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 51, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 44, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 51, __pyx_L1_error)
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_pv.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out_pv = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 44, __pyx_L1_error)
+      __PYX_ERR(0, 51, __pyx_L1_error)
     } else {__pyx_pybuffernd_out_pv.diminfo[0].strides = __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_pv.diminfo[0].shape = __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.shape[0];
     }
   }
   __pyx_v_out_pv = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":47
+  /* "bz_pricing/core/credit_core.pyx":54
  * 
  *     cdef Py_ssize_t i
  *     cdef int du, du_p, prev_du_di = 0, ev             # <<<<<<<<<<<<<<
@@ -20346,7 +20530,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   __pyx_v_prev_du_di = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":49
+  /* "bz_pricing/core/credit_core.pyx":56
  *     cdef int du, du_p, prev_du_di = 0, ev
  *     cdef double r_desc, r_di, f_di_acum, di_d, df_val, taxa_desc_eff
  *     cdef double prev_f_di = 1.0, saldo_vna = vna             # <<<<<<<<<<<<<<
@@ -20356,7 +20540,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
   __pyx_v_prev_f_di = 1.0;
   __pyx_v_saldo_vna = __pyx_v_vna;
 
-  /* "bz_pricing/core/credit_core.pyx":53
+  /* "bz_pricing/core/credit_core.pyx":60
  *     cdef double f_di_p, f_spr_rem, f_spr_p
  *     cdef double valor_fluxo, pv_val, base_amort, p_val
  *     cdef double total_pv = 0.0, sum_du_pv = 0.0, sum_t_pv = 0.0             # <<<<<<<<<<<<<<
@@ -20367,7 +20551,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
   __pyx_v_sum_du_pv = 0.0;
   __pyx_v_sum_t_pv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":54
+  /* "bz_pricing/core/credit_core.pyx":61
  *     cdef double valor_fluxo, pv_val, base_amort, p_val
  *     cdef double total_pv = 0.0, sum_du_pv = 0.0, sum_t_pv = 0.0
  *     cdef double sum_dmod_pv = 0.0, sum_conv_pv = 0.0, t_ano             # <<<<<<<<<<<<<<
@@ -20377,7 +20561,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
   __pyx_v_sum_dmod_pv = 0.0;
   __pyx_v_sum_conv_pv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":56
+  /* "bz_pricing/core/credit_core.pyx":63
  *     cdef double sum_dmod_pv = 0.0, sum_conv_pv = 0.0, t_ano
  * 
  *     with nogil:             # <<<<<<<<<<<<<<
@@ -20390,7 +20574,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
       __Pyx_FastGIL_Remember();
       /*try:*/ {
 
-        /* "bz_pricing/core/credit_core.pyx":57
+        /* "bz_pricing/core/credit_core.pyx":64
  * 
  *     with nogil:
  *         for i in range(n):             # <<<<<<<<<<<<<<
@@ -20404,7 +20588,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
         for (__pyx_t_10 = 0; __pyx_t_10 < __pyx_t_9; __pyx_t_10+=1) {
           __pyx_v_i = __pyx_t_10;
 
-          /* "bz_pricing/core/credit_core.pyx":58
+          /* "bz_pricing/core/credit_core.pyx":65
  *     with nogil:
  *         for i in range(n):
  *             du = du_desc[i]             # <<<<<<<<<<<<<<
@@ -20414,7 +20598,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           __pyx_v_du = (*((int *) ( /* dim=0 */ (__pyx_v_du_desc.data + __pyx_t_11 * __pyx_v_du_desc.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":59
+          /* "bz_pricing/core/credit_core.pyx":66
  *         for i in range(n):
  *             du = du_desc[i]
  *             ev = event_code[i]             # <<<<<<<<<<<<<<
@@ -20424,7 +20608,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           __pyx_v_ev = (*((int *) ( /* dim=0 */ (__pyx_v_event_code.data + __pyx_t_11 * __pyx_v_event_code.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":60
+          /* "bz_pricing/core/credit_core.pyx":67
  *             du = du_desc[i]
  *             ev = event_code[i]
  *             p_val = perc[i]             # <<<<<<<<<<<<<<
@@ -20434,7 +20618,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           __pyx_v_p_val = (*((double *) ( /* dim=0 */ (__pyx_v_perc.data + __pyx_t_11 * __pyx_v_perc.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":61
+          /* "bz_pricing/core/credit_core.pyx":68
  *             ev = event_code[i]
  *             p_val = perc[i]
  *             r_desc = r_desc_arr[i]             # <<<<<<<<<<<<<<
@@ -20444,7 +20628,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           __pyx_v_r_desc = (*((double *) ( /* dim=0 */ (__pyx_v_r_desc_arr.data + __pyx_t_11 * __pyx_v_r_desc_arr.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":63
+          /* "bz_pricing/core/credit_core.pyx":70
  *             r_desc = r_desc_arr[i]
  * 
  *             if is_di:             # <<<<<<<<<<<<<<
@@ -20453,7 +20637,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
           if (__pyx_v_is_di) {
 
-            /* "bz_pricing/core/credit_core.pyx":64
+            /* "bz_pricing/core/credit_core.pyx":71
  * 
  *             if is_di:
  *                 r_di = r_di_arr[i]             # <<<<<<<<<<<<<<
@@ -20463,7 +20647,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
             __pyx_t_11 = __pyx_v_i;
             __pyx_v_r_di = (*((double *) ( /* dim=0 */ (__pyx_v_r_di_arr.data + __pyx_t_11 * __pyx_v_r_di_arr.strides[0]) )));
 
-            /* "bz_pricing/core/credit_core.pyx":65
+            /* "bz_pricing/core/credit_core.pyx":72
  *             if is_di:
  *                 r_di = r_di_arr[i]
  *                 f_di_acum = pow(1.0 + r_di, du / 252.0)             # <<<<<<<<<<<<<<
@@ -20472,7 +20656,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
             __pyx_v_f_di_acum = pow((1.0 + __pyx_v_r_di), (((double)__pyx_v_du) / 252.0));
 
-            /* "bz_pricing/core/credit_core.pyx":66
+            /* "bz_pricing/core/credit_core.pyx":73
  *                 r_di = r_di_arr[i]
  *                 f_di_acum = pow(1.0 + r_di, du / 252.0)
  *                 if is_pct_di:             # <<<<<<<<<<<<<<
@@ -20481,7 +20665,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
             if (__pyx_v_is_pct_di) {
 
-              /* "bz_pricing/core/credit_core.pyx":67
+              /* "bz_pricing/core/credit_core.pyx":74
  *                 f_di_acum = pow(1.0 + r_di, du / 252.0)
  *                 if is_pct_di:
  *                     di_d = pow(1.0 + r_di, 1.0 / 252.0) - 1.0             # <<<<<<<<<<<<<<
@@ -20490,7 +20674,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               __pyx_v_di_d = (pow((1.0 + __pyx_v_r_di), (1.0 / 252.0)) - 1.0);
 
-              /* "bz_pricing/core/credit_core.pyx":68
+              /* "bz_pricing/core/credit_core.pyx":75
  *                 if is_pct_di:
  *                     di_d = pow(1.0 + r_di, 1.0 / 252.0) - 1.0
  *                     df_val = trunc(pow(1.0 + di_d * r_desc, du) * 1e14) / 1e14             # <<<<<<<<<<<<<<
@@ -20499,7 +20683,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               __pyx_v_df_val = (trunc((pow((1.0 + (__pyx_v_di_d * __pyx_v_r_desc)), __pyx_v_du) * 1e14)) / 1e14);
 
-              /* "bz_pricing/core/credit_core.pyx":66
+              /* "bz_pricing/core/credit_core.pyx":73
  *                 r_di = r_di_arr[i]
  *                 f_di_acum = pow(1.0 + r_di, du / 252.0)
  *                 if is_pct_di:             # <<<<<<<<<<<<<<
@@ -20509,7 +20693,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
               goto __pyx_L9;
             }
 
-            /* "bz_pricing/core/credit_core.pyx":70
+            /* "bz_pricing/core/credit_core.pyx":77
  *                     df_val = trunc(pow(1.0 + di_d * r_desc, du) * 1e14) / 1e14
  *                 else:
  *                     df_val = trunc((f_di_acum * pow(1.0 + r_desc, du / 252.0)) * 1e14) / 1e14             # <<<<<<<<<<<<<<
@@ -20521,7 +20705,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
             }
             __pyx_L9:;
 
-            /* "bz_pricing/core/credit_core.pyx":71
+            /* "bz_pricing/core/credit_core.pyx":78
  *                 else:
  *                     df_val = trunc((f_di_acum * pow(1.0 + r_desc, du / 252.0)) * 1e14) / 1e14
  *                 if du > 0:             # <<<<<<<<<<<<<<
@@ -20533,7 +20717,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
             if (__pyx_t_12) {
 
 
-              /* "bz_pricing/core/credit_core.pyx":72
+              /* "bz_pricing/core/credit_core.pyx":79
  *                     df_val = trunc((f_di_acum * pow(1.0 + r_desc, du / 252.0)) * 1e14) / 1e14
  *                 if du > 0:
  *                     taxa_desc_eff = pow(df_val, 252.0 / du) - 1.0             # <<<<<<<<<<<<<<
@@ -20542,7 +20726,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               __pyx_v_taxa_desc_eff = (pow(__pyx_v_df_val, (252.0 / ((double)__pyx_v_du))) - 1.0);
 
-              /* "bz_pricing/core/credit_core.pyx":71
+              /* "bz_pricing/core/credit_core.pyx":78
  *                 else:
  *                     df_val = trunc((f_di_acum * pow(1.0 + r_desc, du / 252.0)) * 1e14) / 1e14
  *                 if du > 0:             # <<<<<<<<<<<<<<
@@ -20552,19 +20736,19 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
               goto __pyx_L10;
             }
 
-            /* "bz_pricing/core/credit_core.pyx":74
+            /* "bz_pricing/core/credit_core.pyx":81
  *                     taxa_desc_eff = pow(df_val, 252.0 / du) - 1.0
  *                 else:
  *                     taxa_desc_eff = 0.0             # <<<<<<<<<<<<<<
  *             else:
- *                 df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14
+ *                 df_val = compounding_factor_c(r_desc, du / 252.0, EXPONENTIAL_B3, 1, 14)
 */
             /*else*/ {
               __pyx_v_taxa_desc_eff = 0.0;
             }
             __pyx_L10:;
 
-            /* "bz_pricing/core/credit_core.pyx":63
+            /* "bz_pricing/core/credit_core.pyx":70
  *             r_desc = r_desc_arr[i]
  * 
  *             if is_di:             # <<<<<<<<<<<<<<
@@ -20574,19 +20758,19 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
             goto __pyx_L8;
           }
 
-          /* "bz_pricing/core/credit_core.pyx":76
+          /* "bz_pricing/core/credit_core.pyx":83
  *                     taxa_desc_eff = 0.0
  *             else:
- *                 df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14             # <<<<<<<<<<<<<<
+ *                 df_val = compounding_factor_c(r_desc, du / 252.0, EXPONENTIAL_B3, 1, 14)             # <<<<<<<<<<<<<<
  *                 taxa_desc_eff = r_desc
  * 
 */
           /*else*/ {
-            __pyx_v_df_val = (trunc((pow((1.0 + __pyx_v_r_desc), (((double)__pyx_v_du) / 252.0)) * 1e14)) / 1e14);
+            __pyx_v_df_val = __pyx_f_10bz_pricing_4core_8discount_compounding_factor_c(__pyx_v_r_desc, (((double)__pyx_v_du) / 252.0), __pyx_e_10bz_pricing_4core_11conventions_EXPONENTIAL_B3, 1, 14);
 
-            /* "bz_pricing/core/credit_core.pyx":77
+            /* "bz_pricing/core/credit_core.pyx":84
  *             else:
- *                 df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14
+ *                 df_val = compounding_factor_c(r_desc, du / 252.0, EXPONENTIAL_B3, 1, 14)
  *                 taxa_desc_eff = r_desc             # <<<<<<<<<<<<<<
  * 
  *             if ev == 0:
@@ -20595,7 +20779,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           }
           __pyx_L8:;
 
-          /* "bz_pricing/core/credit_core.pyx":79
+          /* "bz_pricing/core/credit_core.pyx":86
  *                 taxa_desc_eff = r_desc
  * 
  *             if ev == 0:             # <<<<<<<<<<<<<<
@@ -20607,7 +20791,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           if (__pyx_t_12) {
 
 
-            /* "bz_pricing/core/credit_core.pyx":80
+            /* "bz_pricing/core/credit_core.pyx":87
  * 
  *             if ev == 0:
  *                 if is_di:             # <<<<<<<<<<<<<<
@@ -20616,7 +20800,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
             if (__pyx_v_is_di) {
 
-              /* "bz_pricing/core/credit_core.pyx":81
+              /* "bz_pricing/core/credit_core.pyx":88
  *             if ev == 0:
  *                 if is_di:
  *                     if is_pct_di:             # <<<<<<<<<<<<<<
@@ -20625,7 +20809,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               if (__pyx_v_is_pct_di) {
 
-                /* "bz_pricing/core/credit_core.pyx":82
+                /* "bz_pricing/core/credit_core.pyx":89
  *                 if is_di:
  *                     if is_pct_di:
  *                         f_pct_acum = pow(1.0 + di_d * multiplicador_di, du)             # <<<<<<<<<<<<<<
@@ -20634,7 +20818,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                 __pyx_v_f_pct_acum = pow((1.0 + (__pyx_v_di_d * __pyx_v_multiplicador_di)), __pyx_v_du);
 
-                /* "bz_pricing/core/credit_core.pyx":83
+                /* "bz_pricing/core/credit_core.pyx":90
  *                     if is_pct_di:
  *                         f_pct_acum = pow(1.0 + di_d * multiplicador_di, du)
  *                         if prev_du_di == 0:             # <<<<<<<<<<<<<<
@@ -20646,7 +20830,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                 if (__pyx_t_12) {
 
 
-                  /* "bz_pricing/core/credit_core.pyx":84
+                  /* "bz_pricing/core/credit_core.pyx":91
  *                         f_pct_acum = pow(1.0 + di_d * multiplicador_di, du)
  *                         if prev_du_di == 0:
  *                             f_cupom = (fator_acruado_di * f_pct_acum) - 1.0             # <<<<<<<<<<<<<<
@@ -20655,7 +20839,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                   __pyx_v_f_cupom = ((__pyx_v_fator_acruado_di * __pyx_v_f_pct_acum) - 1.0);
 
-                  /* "bz_pricing/core/credit_core.pyx":83
+                  /* "bz_pricing/core/credit_core.pyx":90
  *                     if is_pct_di:
  *                         f_pct_acum = pow(1.0 + di_d * multiplicador_di, du)
  *                         if prev_du_di == 0:             # <<<<<<<<<<<<<<
@@ -20665,7 +20849,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                   goto __pyx_L14;
                 }
 
-                /* "bz_pricing/core/credit_core.pyx":86
+                /* "bz_pricing/core/credit_core.pyx":93
  *                             f_cupom = (fator_acruado_di * f_pct_acum) - 1.0
  *                         else:
  *                             f_cupom = (f_pct_acum / prev_f_di) - 1.0             # <<<<<<<<<<<<<<
@@ -20677,7 +20861,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                 }
                 __pyx_L14:;
 
-                /* "bz_pricing/core/credit_core.pyx":87
+                /* "bz_pricing/core/credit_core.pyx":94
  *                         else:
  *                             f_cupom = (f_pct_acum / prev_f_di) - 1.0
  *                         r_cupom = multiplicador_di             # <<<<<<<<<<<<<<
@@ -20686,7 +20870,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                 __pyx_v_r_cupom = __pyx_v_multiplicador_di;
 
-                /* "bz_pricing/core/credit_core.pyx":88
+                /* "bz_pricing/core/credit_core.pyx":95
  *                             f_cupom = (f_pct_acum / prev_f_di) - 1.0
  *                         r_cupom = multiplicador_di
  *                         prev_du_di = du             # <<<<<<<<<<<<<<
@@ -20695,7 +20879,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                 __pyx_v_prev_du_di = __pyx_v_du;
 
-                /* "bz_pricing/core/credit_core.pyx":89
+                /* "bz_pricing/core/credit_core.pyx":96
  *                         r_cupom = multiplicador_di
  *                         prev_du_di = du
  *                         prev_f_di = f_pct_acum             # <<<<<<<<<<<<<<
@@ -20704,7 +20888,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                 __pyx_v_prev_f_di = __pyx_v_f_pct_acum;
 
-                /* "bz_pricing/core/credit_core.pyx":81
+                /* "bz_pricing/core/credit_core.pyx":88
  *             if ev == 0:
  *                 if is_di:
  *                     if is_pct_di:             # <<<<<<<<<<<<<<
@@ -20714,7 +20898,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                 goto __pyx_L13;
               }
 
-              /* "bz_pricing/core/credit_core.pyx":91
+              /* "bz_pricing/core/credit_core.pyx":98
  *                         prev_f_di = f_pct_acum
  *                     else:
  *                         r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate             # <<<<<<<<<<<<<<
@@ -20734,7 +20918,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 
                 __pyx_v_r_cupom = __pyx_t_13;
 
-                /* "bz_pricing/core/credit_core.pyx":92
+                /* "bz_pricing/core/credit_core.pyx":99
  *                     else:
  *                         r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
  *                         if prev_du_di == 0:             # <<<<<<<<<<<<<<
@@ -20746,7 +20930,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                 if (__pyx_t_12) {
 
 
-                  /* "bz_pricing/core/credit_core.pyx":93
+                  /* "bz_pricing/core/credit_core.pyx":100
  *                         r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
  *                         if prev_du_di == 0:
  *                             f_spr_rem = pow(1.0 + r_cupom, du / 252.0)             # <<<<<<<<<<<<<<
@@ -20755,7 +20939,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                   __pyx_v_f_spr_rem = pow((1.0 + __pyx_v_r_cupom), (((double)__pyx_v_du) / 252.0));
 
-                  /* "bz_pricing/core/credit_core.pyx":94
+                  /* "bz_pricing/core/credit_core.pyx":101
  *                         if prev_du_di == 0:
  *                             f_spr_rem = pow(1.0 + r_cupom, du / 252.0)
  *                             f_cupom = (fator_acruado_di * f_di_acum * f_spr_rem) - 1.0             # <<<<<<<<<<<<<<
@@ -20764,7 +20948,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                   __pyx_v_f_cupom = (((__pyx_v_fator_acruado_di * __pyx_v_f_di_acum) * __pyx_v_f_spr_rem) - 1.0);
 
-                  /* "bz_pricing/core/credit_core.pyx":92
+                  /* "bz_pricing/core/credit_core.pyx":99
  *                     else:
  *                         r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
  *                         if prev_du_di == 0:             # <<<<<<<<<<<<<<
@@ -20774,7 +20958,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                   goto __pyx_L15;
                 }
 
-                /* "bz_pricing/core/credit_core.pyx":96
+                /* "bz_pricing/core/credit_core.pyx":103
  *                             f_cupom = (fator_acruado_di * f_di_acum * f_spr_rem) - 1.0
  *                         else:
  *                             du_p = du - prev_du_di             # <<<<<<<<<<<<<<
@@ -20784,7 +20968,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                 /*else*/ {
                   __pyx_v_du_p = (__pyx_v_du - __pyx_v_prev_du_di);
 
-                  /* "bz_pricing/core/credit_core.pyx":97
+                  /* "bz_pricing/core/credit_core.pyx":104
  *                         else:
  *                             du_p = du - prev_du_di
  *                             f_di_p = f_di_acum / prev_f_di             # <<<<<<<<<<<<<<
@@ -20793,7 +20977,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                   __pyx_v_f_di_p = (__pyx_v_f_di_acum / __pyx_v_prev_f_di);
 
-                  /* "bz_pricing/core/credit_core.pyx":98
+                  /* "bz_pricing/core/credit_core.pyx":105
  *                             du_p = du - prev_du_di
  *                             f_di_p = f_di_acum / prev_f_di
  *                             f_spr_p = pow(1.0 + r_cupom, du_p / 252.0)             # <<<<<<<<<<<<<<
@@ -20802,7 +20986,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                   __pyx_v_f_spr_p = pow((1.0 + __pyx_v_r_cupom), (((double)__pyx_v_du_p) / 252.0));
 
-                  /* "bz_pricing/core/credit_core.pyx":99
+                  /* "bz_pricing/core/credit_core.pyx":106
  *                             f_di_p = f_di_acum / prev_f_di
  *                             f_spr_p = pow(1.0 + r_cupom, du_p / 252.0)
  *                             f_cupom = (f_di_p * f_spr_p) - 1.0             # <<<<<<<<<<<<<<
@@ -20813,7 +20997,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                 }
                 __pyx_L15:;
 
-                /* "bz_pricing/core/credit_core.pyx":100
+                /* "bz_pricing/core/credit_core.pyx":107
  *                             f_spr_p = pow(1.0 + r_cupom, du_p / 252.0)
  *                             f_cupom = (f_di_p * f_spr_p) - 1.0
  *                         prev_du_di = du             # <<<<<<<<<<<<<<
@@ -20822,7 +21006,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                 __pyx_v_prev_du_di = __pyx_v_du;
 
-                /* "bz_pricing/core/credit_core.pyx":101
+                /* "bz_pricing/core/credit_core.pyx":108
  *                             f_cupom = (f_di_p * f_spr_p) - 1.0
  *                         prev_du_di = du
  *                         prev_f_di = f_di_acum             # <<<<<<<<<<<<<<
@@ -20833,7 +21017,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
               }
               __pyx_L13:;
 
-              /* "bz_pricing/core/credit_core.pyx":80
+              /* "bz_pricing/core/credit_core.pyx":87
  * 
  *             if ev == 0:
  *                 if is_di:             # <<<<<<<<<<<<<<
@@ -20843,7 +21027,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
               goto __pyx_L12;
             }
 
-            /* "bz_pricing/core/credit_core.pyx":103
+            /* "bz_pricing/core/credit_core.pyx":110
  *                         prev_f_di = f_di_acum
  *                 else:
  *                     r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate             # <<<<<<<<<<<<<<
@@ -20863,7 +21047,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 
               __pyx_v_r_cupom = __pyx_t_13;
 
-              /* "bz_pricing/core/credit_core.pyx":104
+              /* "bz_pricing/core/credit_core.pyx":111
  *                 else:
  *                     r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
  *                     f_cupom_raw = pow(1.0 + r_cupom, yf_period[i]) - 1.0             # <<<<<<<<<<<<<<
@@ -20873,7 +21057,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
               __pyx_t_11 = __pyx_v_i;
               __pyx_v_f_cupom_raw = (pow((1.0 + __pyx_v_r_cupom), (*((double *) ( /* dim=0 */ (__pyx_v_yf_period.data + __pyx_t_11 * __pyx_v_yf_period.strides[0]) )))) - 1.0);
 
-              /* "bz_pricing/core/credit_core.pyx":105
+              /* "bz_pricing/core/credit_core.pyx":112
  *                     r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
  *                     f_cupom_raw = pow(1.0 + r_cupom, yf_period[i]) - 1.0
  *                     if is_cricra:             # <<<<<<<<<<<<<<
@@ -20882,7 +21066,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               if (__pyx_v_is_cricra) {
 
-                /* "bz_pricing/core/credit_core.pyx":106
+                /* "bz_pricing/core/credit_core.pyx":113
  *                     f_cupom_raw = pow(1.0 + r_cupom, yf_period[i]) - 1.0
  *                     if is_cricra:
  *                         f_cupom = round(f_cupom_raw * 1e9) / 1e9             # <<<<<<<<<<<<<<
@@ -20891,7 +21075,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
                 __pyx_v_f_cupom = (round((__pyx_v_f_cupom_raw * 1e9)) / 1e9);
 
-                /* "bz_pricing/core/credit_core.pyx":105
+                /* "bz_pricing/core/credit_core.pyx":112
  *                     r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
  *                     f_cupom_raw = pow(1.0 + r_cupom, yf_period[i]) - 1.0
  *                     if is_cricra:             # <<<<<<<<<<<<<<
@@ -20901,7 +21085,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
                 goto __pyx_L16;
               }
 
-              /* "bz_pricing/core/credit_core.pyx":108
+              /* "bz_pricing/core/credit_core.pyx":115
  *                         f_cupom = round(f_cupom_raw * 1e9) / 1e9
  *                     else:
  *                         f_cupom = trunc(f_cupom_raw * 1e9) / 1e9             # <<<<<<<<<<<<<<
@@ -20915,7 +21099,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
             }
             __pyx_L12:;
 
-            /* "bz_pricing/core/credit_core.pyx":110
+            /* "bz_pricing/core/credit_core.pyx":117
  *                         f_cupom = trunc(f_cupom_raw * 1e9) / 1e9
  * 
  *                 valor_fluxo = trunc((saldo_vna * f_cupom) * value_scale) / value_scale             # <<<<<<<<<<<<<<
@@ -20924,7 +21108,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
             __pyx_v_valor_fluxo = (trunc(((__pyx_v_saldo_vna * __pyx_v_f_cupom) * __pyx_v_value_scale)) / __pyx_v_value_scale);
 
-            /* "bz_pricing/core/credit_core.pyx":79
+            /* "bz_pricing/core/credit_core.pyx":86
  *                 taxa_desc_eff = r_desc
  * 
  *             if ev == 0:             # <<<<<<<<<<<<<<
@@ -20934,7 +21118,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
             goto __pyx_L11;
           }
 
-          /* "bz_pricing/core/credit_core.pyx":112
+          /* "bz_pricing/core/credit_core.pyx":119
  *                 valor_fluxo = trunc((saldo_vna * f_cupom) * value_scale) / value_scale
  *             else:
  *                 r_cupom = 0.0             # <<<<<<<<<<<<<<
@@ -20944,7 +21128,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           /*else*/ {
             __pyx_v_r_cupom = 0.0;
 
-            /* "bz_pricing/core/credit_core.pyx":113
+            /* "bz_pricing/core/credit_core.pyx":120
  *             else:
  *                 r_cupom = 0.0
  *                 if ev == 2 or p_val <= 0.0 or ((not amortizacao_sobre_vne) and p_val >= 100.0):             # <<<<<<<<<<<<<<
@@ -20990,7 +21174,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
             if (__pyx_t_12) {
 
 
-              /* "bz_pricing/core/credit_core.pyx":114
+              /* "bz_pricing/core/credit_core.pyx":121
  *                 r_cupom = 0.0
  *                 if ev == 2 or p_val <= 0.0 or ((not amortizacao_sobre_vne) and p_val >= 100.0):
  *                     valor_fluxo = trunc(saldo_vna * value_scale) / value_scale             # <<<<<<<<<<<<<<
@@ -20999,7 +21183,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               __pyx_v_valor_fluxo = (trunc((__pyx_v_saldo_vna * __pyx_v_value_scale)) / __pyx_v_value_scale);
 
-              /* "bz_pricing/core/credit_core.pyx":115
+              /* "bz_pricing/core/credit_core.pyx":122
  *                 if ev == 2 or p_val <= 0.0 or ((not amortizacao_sobre_vne) and p_val >= 100.0):
  *                     valor_fluxo = trunc(saldo_vna * value_scale) / value_scale
  *                     saldo_vna = 0.0             # <<<<<<<<<<<<<<
@@ -21008,7 +21192,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               __pyx_v_saldo_vna = 0.0;
 
-              /* "bz_pricing/core/credit_core.pyx":113
+              /* "bz_pricing/core/credit_core.pyx":120
  *             else:
  *                 r_cupom = 0.0
  *                 if ev == 2 or p_val <= 0.0 or ((not amortizacao_sobre_vne) and p_val >= 100.0):             # <<<<<<<<<<<<<<
@@ -21018,7 +21202,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
               goto __pyx_L17;
             }
 
-            /* "bz_pricing/core/credit_core.pyx":117
+            /* "bz_pricing/core/credit_core.pyx":124
  *                     saldo_vna = 0.0
  *                 else:
  *                     base_amort = vna if amortizacao_sobre_vne else saldo_vna             # <<<<<<<<<<<<<<
@@ -21035,7 +21219,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
               }
               __pyx_v_base_amort = __pyx_t_13;
 
-              /* "bz_pricing/core/credit_core.pyx":118
+              /* "bz_pricing/core/credit_core.pyx":125
  *                 else:
  *                     base_amort = vna if amortizacao_sobre_vne else saldo_vna
  *                     valor_fluxo = _min_d(saldo_vna, trunc((base_amort * (p_val / 100.0)) * value_scale) / value_scale)             # <<<<<<<<<<<<<<
@@ -21044,7 +21228,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
               __pyx_v_valor_fluxo = __pyx_f_10bz_pricing_4core_11credit_core__min_d(__pyx_v_saldo_vna, (trunc(((__pyx_v_base_amort * (__pyx_v_p_val / 100.0)) * __pyx_v_value_scale)) / __pyx_v_value_scale));
 
-              /* "bz_pricing/core/credit_core.pyx":119
+              /* "bz_pricing/core/credit_core.pyx":126
  *                     base_amort = vna if amortizacao_sobre_vne else saldo_vna
  *                     valor_fluxo = _min_d(saldo_vna, trunc((base_amort * (p_val / 100.0)) * value_scale) / value_scale)
  *                     saldo_vna -= valor_fluxo             # <<<<<<<<<<<<<<
@@ -21057,7 +21241,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           }
           __pyx_L11:;
 
-          /* "bz_pricing/core/credit_core.pyx":121
+          /* "bz_pricing/core/credit_core.pyx":128
  *                     saldo_vna -= valor_fluxo
  * 
  *             pv_val = valor_fluxo / df_val             # <<<<<<<<<<<<<<
@@ -21066,7 +21250,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
           __pyx_v_pv_val = (__pyx_v_valor_fluxo / __pyx_v_df_val);
 
-          /* "bz_pricing/core/credit_core.pyx":123
+          /* "bz_pricing/core/credit_core.pyx":130
  *             pv_val = valor_fluxo / df_val
  * 
  *             out_taxa_cupom[i] = r_cupom             # <<<<<<<<<<<<<<
@@ -21076,7 +21260,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           *__Pyx_BufPtrStrided1d(__pyx_t_5numpy_float64_t *, __pyx_pybuffernd_out_taxa_cupom.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out_taxa_cupom.diminfo[0].strides) = __pyx_v_r_cupom;
 
-          /* "bz_pricing/core/credit_core.pyx":124
+          /* "bz_pricing/core/credit_core.pyx":131
  * 
  *             out_taxa_cupom[i] = r_cupom
  *             out_fluxo[i] = valor_fluxo             # <<<<<<<<<<<<<<
@@ -21086,7 +21270,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           *__Pyx_BufPtrStrided1d(__pyx_t_5numpy_float64_t *, __pyx_pybuffernd_out_fluxo.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out_fluxo.diminfo[0].strides) = __pyx_v_valor_fluxo;
 
-          /* "bz_pricing/core/credit_core.pyx":125
+          /* "bz_pricing/core/credit_core.pyx":132
  *             out_taxa_cupom[i] = r_cupom
  *             out_fluxo[i] = valor_fluxo
  *             out_taxa_desc[i] = taxa_desc_eff             # <<<<<<<<<<<<<<
@@ -21096,7 +21280,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           *__Pyx_BufPtrStrided1d(__pyx_t_5numpy_float64_t *, __pyx_pybuffernd_out_taxa_desc.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out_taxa_desc.diminfo[0].strides) = __pyx_v_taxa_desc_eff;
 
-          /* "bz_pricing/core/credit_core.pyx":126
+          /* "bz_pricing/core/credit_core.pyx":133
  *             out_fluxo[i] = valor_fluxo
  *             out_taxa_desc[i] = taxa_desc_eff
  *             out_df[i] = df_val             # <<<<<<<<<<<<<<
@@ -21106,7 +21290,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           *__Pyx_BufPtrStrided1d(__pyx_t_5numpy_float64_t *, __pyx_pybuffernd_out_df.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out_df.diminfo[0].strides) = __pyx_v_df_val;
 
-          /* "bz_pricing/core/credit_core.pyx":127
+          /* "bz_pricing/core/credit_core.pyx":134
  *             out_taxa_desc[i] = taxa_desc_eff
  *             out_df[i] = df_val
  *             out_pv[i] = pv_val             # <<<<<<<<<<<<<<
@@ -21116,7 +21300,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
           __pyx_t_11 = __pyx_v_i;
           *__Pyx_BufPtrStrided1d(__pyx_t_5numpy_float64_t *, __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out_pv.diminfo[0].strides) = __pyx_v_pv_val;
 
-          /* "bz_pricing/core/credit_core.pyx":129
+          /* "bz_pricing/core/credit_core.pyx":136
  *             out_pv[i] = pv_val
  * 
  *             total_pv += pv_val             # <<<<<<<<<<<<<<
@@ -21125,7 +21309,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
           __pyx_v_total_pv = (__pyx_v_total_pv + __pyx_v_pv_val);
 
-          /* "bz_pricing/core/credit_core.pyx":130
+          /* "bz_pricing/core/credit_core.pyx":137
  * 
  *             total_pv += pv_val
  *             t_ano = du / 252.0             # <<<<<<<<<<<<<<
@@ -21134,7 +21318,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
           __pyx_v_t_ano = (((double)__pyx_v_du) / 252.0);
 
-          /* "bz_pricing/core/credit_core.pyx":131
+          /* "bz_pricing/core/credit_core.pyx":138
  *             total_pv += pv_val
  *             t_ano = du / 252.0
  *             sum_du_pv += du * pv_val             # <<<<<<<<<<<<<<
@@ -21143,7 +21327,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
           __pyx_v_sum_du_pv = (__pyx_v_sum_du_pv + (__pyx_v_du * __pyx_v_pv_val));
 
-          /* "bz_pricing/core/credit_core.pyx":132
+          /* "bz_pricing/core/credit_core.pyx":139
  *             t_ano = du / 252.0
  *             sum_du_pv += du * pv_val
  *             sum_t_pv += t_ano * pv_val             # <<<<<<<<<<<<<<
@@ -21152,7 +21336,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
           __pyx_v_sum_t_pv = (__pyx_v_sum_t_pv + (__pyx_v_t_ano * __pyx_v_pv_val));
 
-          /* "bz_pricing/core/credit_core.pyx":133
+          /* "bz_pricing/core/credit_core.pyx":140
  *             sum_du_pv += du * pv_val
  *             sum_t_pv += t_ano * pv_val
  *             sum_dmod_pv += (t_ano / (1.0 + taxa_desc_eff)) * pv_val             # <<<<<<<<<<<<<<
@@ -21161,7 +21345,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
           __pyx_v_sum_dmod_pv = (__pyx_v_sum_dmod_pv + ((__pyx_v_t_ano / (1.0 + __pyx_v_taxa_desc_eff)) * __pyx_v_pv_val));
 
-          /* "bz_pricing/core/credit_core.pyx":134
+          /* "bz_pricing/core/credit_core.pyx":141
  *             sum_t_pv += t_ano * pv_val
  *             sum_dmod_pv += (t_ano / (1.0 + taxa_desc_eff)) * pv_val
  *             sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + taxa_desc_eff) * (1.0 + taxa_desc_eff))) * pv_val             # <<<<<<<<<<<<<<
@@ -21173,7 +21357,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 
       }
 
-      /* "bz_pricing/core/credit_core.pyx":56
+      /* "bz_pricing/core/credit_core.pyx":63
  *     cdef double sum_dmod_pv = 0.0, sum_conv_pv = 0.0, t_ano
  * 
  *     with nogil:             # <<<<<<<<<<<<<<
@@ -21190,7 +21374,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
       }
   }
 
-  /* "bz_pricing/core/credit_core.pyx":136
+  /* "bz_pricing/core/credit_core.pyx":143
  *             sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + taxa_desc_eff) * (1.0 + taxa_desc_eff))) * pv_val
  * 
  *     cdef double pu = vna if n == 0 else (trunc(total_pv * value_scale) / value_scale)             # <<<<<<<<<<<<<<
@@ -21209,7 +21393,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 
   __pyx_v_pu = __pyx_t_13;
 
-  /* "bz_pricing/core/credit_core.pyx":137
+  /* "bz_pricing/core/credit_core.pyx":144
  * 
  *     cdef double pu = vna if n == 0 else (trunc(total_pv * value_scale) / value_scale)
  *     cdef double dur_du = 0.0             # <<<<<<<<<<<<<<
@@ -21218,7 +21402,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   __pyx_v_dur_du = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":138
+  /* "bz_pricing/core/credit_core.pyx":145
  *     cdef double pu = vna if n == 0 else (trunc(total_pv * value_scale) / value_scale)
  *     cdef double dur_du = 0.0
  *     cdef double dur_anos = 0.0             # <<<<<<<<<<<<<<
@@ -21227,7 +21411,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   __pyx_v_dur_anos = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":139
+  /* "bz_pricing/core/credit_core.pyx":146
  *     cdef double dur_du = 0.0
  *     cdef double dur_anos = 0.0
  *     cdef double d_mod = 0.0             # <<<<<<<<<<<<<<
@@ -21236,7 +21420,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   __pyx_v_d_mod = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":140
+  /* "bz_pricing/core/credit_core.pyx":147
  *     cdef double dur_anos = 0.0
  *     cdef double d_mod = 0.0
  *     cdef double dv01 = 0.0             # <<<<<<<<<<<<<<
@@ -21245,7 +21429,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   __pyx_v_dv01 = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":141
+  /* "bz_pricing/core/credit_core.pyx":148
  *     cdef double d_mod = 0.0
  *     cdef double dv01 = 0.0
  *     cdef double conv = 0.0             # <<<<<<<<<<<<<<
@@ -21254,7 +21438,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   __pyx_v_conv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":143
+  /* "bz_pricing/core/credit_core.pyx":150
  *     cdef double conv = 0.0
  * 
  *     if total_pv > 0.0:             # <<<<<<<<<<<<<<
@@ -21266,7 +21450,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
   if (__pyx_t_12) {
 
 
-    /* "bz_pricing/core/credit_core.pyx":144
+    /* "bz_pricing/core/credit_core.pyx":151
  * 
  *     if total_pv > 0.0:
  *         dur_du = trunc((sum_du_pv / total_pv) * 100.0) / 100.0             # <<<<<<<<<<<<<<
@@ -21275,7 +21459,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
     __pyx_v_dur_du = (trunc(((__pyx_v_sum_du_pv / __pyx_v_total_pv) * 100.0)) / 100.0);
 
-    /* "bz_pricing/core/credit_core.pyx":145
+    /* "bz_pricing/core/credit_core.pyx":152
  *     if total_pv > 0.0:
  *         dur_du = trunc((sum_du_pv / total_pv) * 100.0) / 100.0
  *         dur_anos = sum_t_pv / total_pv             # <<<<<<<<<<<<<<
@@ -21284,7 +21468,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
     __pyx_v_dur_anos = (__pyx_v_sum_t_pv / __pyx_v_total_pv);
 
-    /* "bz_pricing/core/credit_core.pyx":146
+    /* "bz_pricing/core/credit_core.pyx":153
  *         dur_du = trunc((sum_du_pv / total_pv) * 100.0) / 100.0
  *         dur_anos = sum_t_pv / total_pv
  *         d_mod = sum_dmod_pv / total_pv             # <<<<<<<<<<<<<<
@@ -21293,7 +21477,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
     __pyx_v_d_mod = (__pyx_v_sum_dmod_pv / __pyx_v_total_pv);
 
-    /* "bz_pricing/core/credit_core.pyx":147
+    /* "bz_pricing/core/credit_core.pyx":154
  *         dur_anos = sum_t_pv / total_pv
  *         d_mod = sum_dmod_pv / total_pv
  *         dv01 = pu * d_mod * 0.0001             # <<<<<<<<<<<<<<
@@ -21302,7 +21486,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
     __pyx_v_dv01 = ((__pyx_v_pu * __pyx_v_d_mod) * 0.0001);
 
-    /* "bz_pricing/core/credit_core.pyx":148
+    /* "bz_pricing/core/credit_core.pyx":155
  *         d_mod = sum_dmod_pv / total_pv
  *         dv01 = pu * d_mod * 0.0001
  *         conv = sum_conv_pv / total_pv             # <<<<<<<<<<<<<<
@@ -21311,7 +21495,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
     __pyx_v_conv = (__pyx_v_sum_conv_pv / __pyx_v_total_pv);
 
-    /* "bz_pricing/core/credit_core.pyx":143
+    /* "bz_pricing/core/credit_core.pyx":150
  *     cdef double conv = 0.0
  * 
  *     if total_pv > 0.0:             # <<<<<<<<<<<<<<
@@ -21320,39 +21504,39 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
 */
   }
 
-  /* "bz_pricing/core/credit_core.pyx":156
+  /* "bz_pricing/core/credit_core.pyx":163
  *         out_df,
  *         out_pv,
  *         (pu, dur_du, dur_anos, d_mod, dv01, conv),             # <<<<<<<<<<<<<<
  *     )
  * 
 */
-  __pyx_t_1 = PyFloat_FromDouble(__pyx_v_pu); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 156, __pyx_L1_error)
+  __pyx_t_1 = PyFloat_FromDouble(__pyx_v_pu); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 163, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_6 = PyFloat_FromDouble(__pyx_v_dur_du); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 156, __pyx_L1_error)
+  __pyx_t_6 = PyFloat_FromDouble(__pyx_v_dur_du); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 163, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
-  __pyx_t_5 = PyFloat_FromDouble(__pyx_v_dur_anos); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 156, __pyx_L1_error)
+  __pyx_t_5 = PyFloat_FromDouble(__pyx_v_dur_anos); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 163, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_2 = PyFloat_FromDouble(__pyx_v_d_mod); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 156, __pyx_L1_error)
+  __pyx_t_2 = PyFloat_FromDouble(__pyx_v_d_mod); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 163, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = PyFloat_FromDouble(__pyx_v_dv01); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 156, __pyx_L1_error)
+  __pyx_t_3 = PyFloat_FromDouble(__pyx_v_dv01); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 163, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_4 = PyFloat_FromDouble(__pyx_v_conv); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 156, __pyx_L1_error)
+  __pyx_t_4 = PyFloat_FromDouble(__pyx_v_conv); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 163, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
-  __pyx_t_15 = PyTuple_New(6); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 156, __pyx_L1_error)
+  __pyx_t_15 = PyTuple_New(6); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 163, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_15);
   __Pyx_GIVEREF(__pyx_t_1);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 0, __pyx_t_1) != (0)) __PYX_ERR(0, 156, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 0, __pyx_t_1) != (0)) __PYX_ERR(0, 163, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_6);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 1, __pyx_t_6) != (0)) __PYX_ERR(0, 156, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 1, __pyx_t_6) != (0)) __PYX_ERR(0, 163, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_5);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 2, __pyx_t_5) != (0)) __PYX_ERR(0, 156, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 2, __pyx_t_5) != (0)) __PYX_ERR(0, 163, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_2);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 3, __pyx_t_2) != (0)) __PYX_ERR(0, 156, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 3, __pyx_t_2) != (0)) __PYX_ERR(0, 163, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_3);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 4, __pyx_t_3) != (0)) __PYX_ERR(0, 156, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 4, __pyx_t_3) != (0)) __PYX_ERR(0, 163, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_4);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 5, __pyx_t_4) != (0)) __PYX_ERR(0, 156, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_15, 5, __pyx_t_4) != (0)) __PYX_ERR(0, 163, __pyx_L1_error);
   __pyx_t_1 = 0;
   __pyx_t_6 = 0;
   __pyx_t_5 = 0;
@@ -21360,32 +21544,32 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
   __pyx_t_3 = 0;
   __pyx_t_4 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":151
+  /* "bz_pricing/core/credit_core.pyx":158
  * 
  *     return (
  *         out_taxa_cupom,             # <<<<<<<<<<<<<<
  *         out_fluxo,
  *         out_taxa_desc,
 */
-  __pyx_t_4 = PyTuple_New(6); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 151, __pyx_L1_error)
+  __pyx_t_4 = PyTuple_New(6); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 158, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_INCREF((PyObject *)__pyx_v_out_taxa_cupom);
   __Pyx_GIVEREF((PyObject *)__pyx_v_out_taxa_cupom);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 0, ((PyObject *)__pyx_v_out_taxa_cupom)) != (0)) __PYX_ERR(0, 151, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 0, ((PyObject *)__pyx_v_out_taxa_cupom)) != (0)) __PYX_ERR(0, 158, __pyx_L1_error);
   __Pyx_INCREF((PyObject *)__pyx_v_out_fluxo);
   __Pyx_GIVEREF((PyObject *)__pyx_v_out_fluxo);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 1, ((PyObject *)__pyx_v_out_fluxo)) != (0)) __PYX_ERR(0, 151, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 1, ((PyObject *)__pyx_v_out_fluxo)) != (0)) __PYX_ERR(0, 158, __pyx_L1_error);
   __Pyx_INCREF((PyObject *)__pyx_v_out_taxa_desc);
   __Pyx_GIVEREF((PyObject *)__pyx_v_out_taxa_desc);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 2, ((PyObject *)__pyx_v_out_taxa_desc)) != (0)) __PYX_ERR(0, 151, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 2, ((PyObject *)__pyx_v_out_taxa_desc)) != (0)) __PYX_ERR(0, 158, __pyx_L1_error);
   __Pyx_INCREF((PyObject *)__pyx_v_out_df);
   __Pyx_GIVEREF((PyObject *)__pyx_v_out_df);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 3, ((PyObject *)__pyx_v_out_df)) != (0)) __PYX_ERR(0, 151, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 3, ((PyObject *)__pyx_v_out_df)) != (0)) __PYX_ERR(0, 158, __pyx_L1_error);
   __Pyx_INCREF((PyObject *)__pyx_v_out_pv);
   __Pyx_GIVEREF((PyObject *)__pyx_v_out_pv);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 4, ((PyObject *)__pyx_v_out_pv)) != (0)) __PYX_ERR(0, 151, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 4, ((PyObject *)__pyx_v_out_pv)) != (0)) __PYX_ERR(0, 158, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_15);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 5, __pyx_t_15) != (0)) __PYX_ERR(0, 151, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 5, __pyx_t_15) != (0)) __PYX_ERR(0, 158, __pyx_L1_error);
   __pyx_t_15 = 0;
   {
     PyObject *__pyx_temp;
@@ -21398,7 +21582,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflo
   __pyx_t_4 = 0;
   goto __pyx_L0;
 
-  /* "bz_pricing/core/credit_core.pyx":15
+  /* "bz_pricing/core/credit_core.pyx":22
  * 
  * 
  * cpdef tuple compute_credit_cashflows(             # <<<<<<<<<<<<<<
@@ -21546,130 +21730,130 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   {
     PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_du_desc,&__pyx_mstate_global->__pyx_n_u_yf_period,&__pyx_mstate_global->__pyx_n_u_perc,&__pyx_mstate_global->__pyx_n_u_event_code,&__pyx_mstate_global->__pyx_n_u_r_desc_arr,&__pyx_mstate_global->__pyx_n_u_r_di_arr,&__pyx_mstate_global->__pyx_n_u_vna,&__pyx_mstate_global->__pyx_n_u_fator_acruado_di,&__pyx_mstate_global->__pyx_n_u_coupon_rate,&__pyx_mstate_global->__pyx_n_u_multiplicador_di,&__pyx_mstate_global->__pyx_n_u_value_scale,&__pyx_mstate_global->__pyx_n_u_is_cricra,&__pyx_mstate_global->__pyx_n_u_is_di,&__pyx_mstate_global->__pyx_n_u_is_pct_di,&__pyx_mstate_global->__pyx_n_u_amortizacao_sobre_vne,0};
     const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
-    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 15, __pyx_L3_error)
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 22, __pyx_L3_error)
     if (__pyx_kwds_len > 0) {
       switch (__pyx_nargs) {
         case 15:
         values[14] = __Pyx_ArgRef_FASTCALL(__pyx_args, 14);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[14])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[14])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case 14:
         values[13] = __Pyx_ArgRef_FASTCALL(__pyx_args, 13);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[13])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[13])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case 13:
         values[12] = __Pyx_ArgRef_FASTCALL(__pyx_args, 12);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[12])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[12])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case 12:
         values[11] = __Pyx_ArgRef_FASTCALL(__pyx_args, 11);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[11])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[11])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case 11:
         values[10] = __Pyx_ArgRef_FASTCALL(__pyx_args, 10);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[10])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[10])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case 10:
         values[9] = __Pyx_ArgRef_FASTCALL(__pyx_args, 9);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[9])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[9])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  9:
         values[8] = __Pyx_ArgRef_FASTCALL(__pyx_args, 8);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  8:
         values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  7:
         values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  6:
         values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  5:
         values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  4:
         values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  3:
         values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  2:
         values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  1:
         values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 15, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 22, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  0: break;
         default: goto __pyx_L5_argtuple_error;
       }
       const Py_ssize_t kwd_pos_args = __pyx_nargs;
-      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "compute_credit_cashflows", 0) < (0)) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "compute_credit_cashflows", 0) < (0)) __PYX_ERR(0, 22, __pyx_L3_error)
       for (Py_ssize_t i = __pyx_nargs; i < 15; i++) {
-        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("compute_credit_cashflows", 1, 15, 15, i); __PYX_ERR(0, 15, __pyx_L3_error) }
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("compute_credit_cashflows", 1, 15, 15, i); __PYX_ERR(0, 22, __pyx_L3_error) }
       }
     } else if (unlikely(__pyx_nargs != 15)) {
       goto __pyx_L5_argtuple_error;
     } else {
       values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[8] = __Pyx_ArgRef_FASTCALL(__pyx_args, 8);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[9] = __Pyx_ArgRef_FASTCALL(__pyx_args, 9);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[9])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[9])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[10] = __Pyx_ArgRef_FASTCALL(__pyx_args, 10);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[10])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[10])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[11] = __Pyx_ArgRef_FASTCALL(__pyx_args, 11);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[11])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[11])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[12] = __Pyx_ArgRef_FASTCALL(__pyx_args, 12);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[12])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[12])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[13] = __Pyx_ArgRef_FASTCALL(__pyx_args, 13);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[13])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[13])) __PYX_ERR(0, 22, __pyx_L3_error)
       values[14] = __Pyx_ArgRef_FASTCALL(__pyx_args, 14);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[14])) __PYX_ERR(0, 15, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[14])) __PYX_ERR(0, 22, __pyx_L3_error)
     }
-    __pyx_v_du_desc = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_du_desc.memview)) __PYX_ERR(0, 16, __pyx_L3_error)
-    __pyx_v_yf_period = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_yf_period.memview)) __PYX_ERR(0, 17, __pyx_L3_error)
-    __pyx_v_perc = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_perc.memview)) __PYX_ERR(0, 18, __pyx_L3_error)
-    __pyx_v_event_code = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[3], PyBUF_WRITABLE); if (unlikely(!__pyx_v_event_code.memview)) __PYX_ERR(0, 19, __pyx_L3_error)
-    __pyx_v_r_desc_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[4], PyBUF_WRITABLE); if (unlikely(!__pyx_v_r_desc_arr.memview)) __PYX_ERR(0, 20, __pyx_L3_error)
-    __pyx_v_r_di_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[5], PyBUF_WRITABLE); if (unlikely(!__pyx_v_r_di_arr.memview)) __PYX_ERR(0, 21, __pyx_L3_error)
-    __pyx_v_vna = __Pyx_PyFloat_AsDouble(values[6]); if (unlikely((__pyx_v_vna == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 22, __pyx_L3_error)
-    __pyx_v_fator_acruado_di = __Pyx_PyFloat_AsDouble(values[7]); if (unlikely((__pyx_v_fator_acruado_di == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 23, __pyx_L3_error)
-    __pyx_v_coupon_rate = __Pyx_PyFloat_AsDouble(values[8]); if (unlikely((__pyx_v_coupon_rate == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 24, __pyx_L3_error)
-    __pyx_v_multiplicador_di = __Pyx_PyFloat_AsDouble(values[9]); if (unlikely((__pyx_v_multiplicador_di == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 25, __pyx_L3_error)
-    __pyx_v_value_scale = __Pyx_PyFloat_AsDouble(values[10]); if (unlikely((__pyx_v_value_scale == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 26, __pyx_L3_error)
-    __pyx_v_is_cricra = __Pyx_PyObject_IsTrue(values[11]); if (unlikely((__pyx_v_is_cricra == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 27, __pyx_L3_error)
-    __pyx_v_is_di = __Pyx_PyObject_IsTrue(values[12]); if (unlikely((__pyx_v_is_di == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 28, __pyx_L3_error)
-    __pyx_v_is_pct_di = __Pyx_PyObject_IsTrue(values[13]); if (unlikely((__pyx_v_is_pct_di == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 29, __pyx_L3_error)
-    __pyx_v_amortizacao_sobre_vne = __Pyx_PyObject_IsTrue(values[14]); if (unlikely((__pyx_v_amortizacao_sobre_vne == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 30, __pyx_L3_error)
+    __pyx_v_du_desc = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_du_desc.memview)) __PYX_ERR(0, 23, __pyx_L3_error)
+    __pyx_v_yf_period = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_yf_period.memview)) __PYX_ERR(0, 24, __pyx_L3_error)
+    __pyx_v_perc = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_perc.memview)) __PYX_ERR(0, 25, __pyx_L3_error)
+    __pyx_v_event_code = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[3], PyBUF_WRITABLE); if (unlikely(!__pyx_v_event_code.memview)) __PYX_ERR(0, 26, __pyx_L3_error)
+    __pyx_v_r_desc_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[4], PyBUF_WRITABLE); if (unlikely(!__pyx_v_r_desc_arr.memview)) __PYX_ERR(0, 27, __pyx_L3_error)
+    __pyx_v_r_di_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[5], PyBUF_WRITABLE); if (unlikely(!__pyx_v_r_di_arr.memview)) __PYX_ERR(0, 28, __pyx_L3_error)
+    __pyx_v_vna = __Pyx_PyFloat_AsDouble(values[6]); if (unlikely((__pyx_v_vna == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 29, __pyx_L3_error)
+    __pyx_v_fator_acruado_di = __Pyx_PyFloat_AsDouble(values[7]); if (unlikely((__pyx_v_fator_acruado_di == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 30, __pyx_L3_error)
+    __pyx_v_coupon_rate = __Pyx_PyFloat_AsDouble(values[8]); if (unlikely((__pyx_v_coupon_rate == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 31, __pyx_L3_error)
+    __pyx_v_multiplicador_di = __Pyx_PyFloat_AsDouble(values[9]); if (unlikely((__pyx_v_multiplicador_di == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 32, __pyx_L3_error)
+    __pyx_v_value_scale = __Pyx_PyFloat_AsDouble(values[10]); if (unlikely((__pyx_v_value_scale == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 33, __pyx_L3_error)
+    __pyx_v_is_cricra = __Pyx_PyObject_IsTrue(values[11]); if (unlikely((__pyx_v_is_cricra == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 34, __pyx_L3_error)
+    __pyx_v_is_di = __Pyx_PyObject_IsTrue(values[12]); if (unlikely((__pyx_v_is_di == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 35, __pyx_L3_error)
+    __pyx_v_is_pct_di = __Pyx_PyObject_IsTrue(values[13]); if (unlikely((__pyx_v_is_pct_di == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 36, __pyx_L3_error)
+    __pyx_v_amortizacao_sobre_vne = __Pyx_PyObject_IsTrue(values[14]); if (unlikely((__pyx_v_amortizacao_sobre_vne == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 37, __pyx_L3_error)
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("compute_credit_cashflows", 1, 15, 15, __pyx_nargs); __PYX_ERR(0, 15, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("compute_credit_cashflows", 1, 15, 15, __pyx_nargs); __PYX_ERR(0, 22, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -21719,13 +21903,13 @@ static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_compute_credit_cashfl
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("compute_credit_cashflows", 0);
-  if (unlikely(!__pyx_v_du_desc.memview)) { __Pyx_RaiseUnboundLocalError("du_desc"); __PYX_ERR(0, 15, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_yf_period.memview)) { __Pyx_RaiseUnboundLocalError("yf_period"); __PYX_ERR(0, 15, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_perc.memview)) { __Pyx_RaiseUnboundLocalError("perc"); __PYX_ERR(0, 15, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_event_code.memview)) { __Pyx_RaiseUnboundLocalError("event_code"); __PYX_ERR(0, 15, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_r_desc_arr.memview)) { __Pyx_RaiseUnboundLocalError("r_desc_arr"); __PYX_ERR(0, 15, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_r_di_arr.memview)) { __Pyx_RaiseUnboundLocalError("r_di_arr"); __PYX_ERR(0, 15, __pyx_L1_error) }
-  __pyx_t_1 = __pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflows(__pyx_v_du_desc, __pyx_v_yf_period, __pyx_v_perc, __pyx_v_event_code, __pyx_v_r_desc_arr, __pyx_v_r_di_arr, __pyx_v_vna, __pyx_v_fator_acruado_di, __pyx_v_coupon_rate, __pyx_v_multiplicador_di, __pyx_v_value_scale, __pyx_v_is_cricra, __pyx_v_is_di, __pyx_v_is_pct_di, __pyx_v_amortizacao_sobre_vne, 1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 15, __pyx_L1_error)
+  if (unlikely(!__pyx_v_du_desc.memview)) { __Pyx_RaiseUnboundLocalError("du_desc"); __PYX_ERR(0, 22, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_yf_period.memview)) { __Pyx_RaiseUnboundLocalError("yf_period"); __PYX_ERR(0, 22, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_perc.memview)) { __Pyx_RaiseUnboundLocalError("perc"); __PYX_ERR(0, 22, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_event_code.memview)) { __Pyx_RaiseUnboundLocalError("event_code"); __PYX_ERR(0, 22, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_r_desc_arr.memview)) { __Pyx_RaiseUnboundLocalError("r_desc_arr"); __PYX_ERR(0, 22, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_r_di_arr.memview)) { __Pyx_RaiseUnboundLocalError("r_di_arr"); __PYX_ERR(0, 22, __pyx_L1_error) }
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_11credit_core_compute_credit_cashflows(__pyx_v_du_desc, __pyx_v_yf_period, __pyx_v_perc, __pyx_v_event_code, __pyx_v_r_desc_arr, __pyx_v_r_di_arr, __pyx_v_vna, __pyx_v_fator_acruado_di, __pyx_v_coupon_rate, __pyx_v_multiplicador_di, __pyx_v_value_scale, __pyx_v_is_cricra, __pyx_v_is_di, __pyx_v_is_pct_di, __pyx_v_amortizacao_sobre_vne, 1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 22, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   {
     PyObject *__pyx_temp;
@@ -21749,7 +21933,7 @@ static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_compute_credit_cashfl
   return __pyx_r;
 }
 
-/* "bz_pricing/core/credit_core.pyx":160
+/* "bz_pricing/core/credit_core.pyx":167
  * 
  * 
  * cpdef double evaluate_gross_up_pv(             # <<<<<<<<<<<<<<
@@ -21764,18 +21948,32 @@ PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
 PyObject *__pyx_args, PyObject *__pyx_kwds
 #endif
 ); /*proto*/
-static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_flows_arr, double __pyx_v_rate, CYTHON_UNUSED int __pyx_skip_dispatch) {
+static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_flows_arr, double __pyx_v_rate, CYTHON_UNUSED int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv *__pyx_optional_args) {
+  double __pyx_v_day_count_basis = ((double)252.0);
+  int __pyx_v_compounding = __pyx_mstate_global->__pyx_k__5;
+  int __pyx_v_freq = ((int)1);
   Py_ssize_t __pyx_v_n;
   Py_ssize_t __pyx_v_i;
   double __pyx_v_pv;
+  double __pyx_v_comp_f;
   double __pyx_r;
   Py_ssize_t __pyx_t_1;
   Py_ssize_t __pyx_t_2;
   Py_ssize_t __pyx_t_3;
   Py_ssize_t __pyx_t_4;
-  Py_ssize_t __pyx_t_5;
+  if (__pyx_optional_args) {
+    if (__pyx_optional_args->__pyx_n > 0) {
+      __pyx_v_day_count_basis = __pyx_optional_args->day_count_basis;
+      if (__pyx_optional_args->__pyx_n > 1) {
+        __pyx_v_compounding = __pyx_optional_args->compounding;
+        if (__pyx_optional_args->__pyx_n > 2) {
+          __pyx_v_freq = __pyx_optional_args->freq;
+        }
+      }
+    }
+  }
 
-  /* "bz_pricing/core/credit_core.pyx":166
+  /* "bz_pricing/core/credit_core.pyx":176
  * ) noexcept nogil:
  *     """Avalia o valor presente de um fluxo ajustado com gross-up de IR em C puro."""
  *     cdef Py_ssize_t n = du_arr.shape[0]             # <<<<<<<<<<<<<<
@@ -21784,21 +21982,21 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Py
 */
   __pyx_v_n = (__pyx_v_du_arr.shape[0]);
 
-  /* "bz_pricing/core/credit_core.pyx":168
+  /* "bz_pricing/core/credit_core.pyx":178
  *     cdef Py_ssize_t n = du_arr.shape[0]
  *     cdef Py_ssize_t i
  *     cdef double pv = 0.0             # <<<<<<<<<<<<<<
+ *     cdef double comp_f
  *     for i in range(n):
- *         pv += flows_arr[i] / pow(1.0 + rate, du_arr[i] / 252.0)
 */
   __pyx_v_pv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":169
- *     cdef Py_ssize_t i
+  /* "bz_pricing/core/credit_core.pyx":180
  *     cdef double pv = 0.0
+ *     cdef double comp_f
  *     for i in range(n):             # <<<<<<<<<<<<<<
- *         pv += flows_arr[i] / pow(1.0 + rate, du_arr[i] / 252.0)
- *     return pv
+ *         comp_f = compounding_factor_c(rate, du_arr[i] / day_count_basis, compounding, freq, -1)
+ *         pv += flows_arr[i] / comp_f
 */
 
   __pyx_t_1 = __pyx_v_n;
@@ -21807,22 +22005,31 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Py
   for (__pyx_t_3 = 0; __pyx_t_3 < __pyx_t_2; __pyx_t_3+=1) {
     __pyx_v_i = __pyx_t_3;
 
-    /* "bz_pricing/core/credit_core.pyx":170
- *     cdef double pv = 0.0
+    /* "bz_pricing/core/credit_core.pyx":181
+ *     cdef double comp_f
  *     for i in range(n):
- *         pv += flows_arr[i] / pow(1.0 + rate, du_arr[i] / 252.0)             # <<<<<<<<<<<<<<
+ *         comp_f = compounding_factor_c(rate, du_arr[i] / day_count_basis, compounding, freq, -1)             # <<<<<<<<<<<<<<
+ *         pv += flows_arr[i] / comp_f
+ *     return pv
+*/
+    __pyx_t_4 = __pyx_v_i;
+    __pyx_v_comp_f = __pyx_f_10bz_pricing_4core_8discount_compounding_factor_c(__pyx_v_rate, (((double)(*((int *) ( /* dim=0 */ (__pyx_v_du_arr.data + __pyx_t_4 * __pyx_v_du_arr.strides[0]) )))) / __pyx_v_day_count_basis), __pyx_v_compounding, __pyx_v_freq, -1);
+
+    /* "bz_pricing/core/credit_core.pyx":182
+ *     for i in range(n):
+ *         comp_f = compounding_factor_c(rate, du_arr[i] / day_count_basis, compounding, freq, -1)
+ *         pv += flows_arr[i] / comp_f             # <<<<<<<<<<<<<<
  *     return pv
  * 
 */
     __pyx_t_4 = __pyx_v_i;
-    __pyx_t_5 = __pyx_v_i;
-    __pyx_v_pv = (__pyx_v_pv + ((*((double *) ( /* dim=0 */ (__pyx_v_flows_arr.data + __pyx_t_4 * __pyx_v_flows_arr.strides[0]) ))) / pow((1.0 + __pyx_v_rate), (((double)(*((int *) ( /* dim=0 */ (__pyx_v_du_arr.data + __pyx_t_5 * __pyx_v_du_arr.strides[0]) )))) / 252.0))));
+    __pyx_v_pv = (__pyx_v_pv + ((*((double *) ( /* dim=0 */ (__pyx_v_flows_arr.data + __pyx_t_4 * __pyx_v_flows_arr.strides[0]) ))) / __pyx_v_comp_f));
   }
 
 
-  /* "bz_pricing/core/credit_core.pyx":171
- *     for i in range(n):
- *         pv += flows_arr[i] / pow(1.0 + rate, du_arr[i] / 252.0)
+  /* "bz_pricing/core/credit_core.pyx":183
+ *         comp_f = compounding_factor_c(rate, du_arr[i] / day_count_basis, compounding, freq, -1)
+ *         pv += flows_arr[i] / comp_f
  *     return pv             # <<<<<<<<<<<<<<
  * 
  * 
@@ -21833,7 +22040,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Py
   }
   goto __pyx_L0;
 
-  /* "bz_pricing/core/credit_core.pyx":160
+  /* "bz_pricing/core/credit_core.pyx":167
  * 
  * 
  * cpdef double evaluate_gross_up_pv(             # <<<<<<<<<<<<<<
@@ -21843,6 +22050,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__Py
 
   /* function exit code */
   __pyx_L0:;
+
 
 
 
@@ -21869,11 +22077,14 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_memviewslice __pyx_v_du_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
   __Pyx_memviewslice __pyx_v_flows_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
   double __pyx_v_rate;
+  double __pyx_v_day_count_basis;
+  int __pyx_v_compounding;
+  int __pyx_v_freq;
   #if !CYTHON_VECTORCALL
   CYTHON_UNUSED Py_ssize_t __pyx_nargs;
   #endif
   CYTHON_UNUSED PyObject *const *__pyx_kwvalues;
-  PyObject* values[3] = {0,0,0};
+  PyObject* values[6] = {0,0,0,0,0,0};
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
@@ -21889,48 +22100,90 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   #endif
   __pyx_kwvalues = __Pyx_KwValues_FASTCALL(__pyx_args, __pyx_nargs);
   {
-    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_du_arr,&__pyx_mstate_global->__pyx_n_u_flows_arr,&__pyx_mstate_global->__pyx_n_u_rate,0};
+    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_du_arr,&__pyx_mstate_global->__pyx_n_u_flows_arr,&__pyx_mstate_global->__pyx_n_u_rate,&__pyx_mstate_global->__pyx_n_u_day_count_basis,&__pyx_mstate_global->__pyx_n_u_compounding,&__pyx_mstate_global->__pyx_n_u_freq,0};
     const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
-    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 160, __pyx_L3_error)
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 167, __pyx_L3_error)
     if (__pyx_kwds_len > 0) {
       switch (__pyx_nargs) {
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 167, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 167, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  4:
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 167, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
         case  3:
         values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 160, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 167, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  2:
         values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 160, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 167, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  1:
         values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 160, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 167, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  0: break;
         default: goto __pyx_L5_argtuple_error;
       }
       const Py_ssize_t kwd_pos_args = __pyx_nargs;
-      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "evaluate_gross_up_pv", 0) < (0)) __PYX_ERR(0, 160, __pyx_L3_error)
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "evaluate_gross_up_pv", 0) < (0)) __PYX_ERR(0, 167, __pyx_L3_error)
       for (Py_ssize_t i = __pyx_nargs; i < 3; i++) {
-        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("evaluate_gross_up_pv", 1, 3, 3, i); __PYX_ERR(0, 160, __pyx_L3_error) }
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("evaluate_gross_up_pv", 0, 3, 6, i); __PYX_ERR(0, 167, __pyx_L3_error) }
       }
-    } else if (unlikely(__pyx_nargs != 3)) {
-      goto __pyx_L5_argtuple_error;
     } else {
-      values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 160, __pyx_L3_error)
-      values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 160, __pyx_L3_error)
-      values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 160, __pyx_L3_error)
+      switch (__pyx_nargs) {
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 167, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 167, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  4:
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 167, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  3:
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 167, __pyx_L3_error)
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 167, __pyx_L3_error)
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 167, __pyx_L3_error)
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
     }
-    __pyx_v_du_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_du_arr.memview)) __PYX_ERR(0, 161, __pyx_L3_error)
-    __pyx_v_flows_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_flows_arr.memview)) __PYX_ERR(0, 162, __pyx_L3_error)
-    __pyx_v_rate = __Pyx_PyFloat_AsDouble(values[2]); if (unlikely((__pyx_v_rate == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 163, __pyx_L3_error)
+    __pyx_v_du_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_du_arr.memview)) __PYX_ERR(0, 168, __pyx_L3_error)
+    __pyx_v_flows_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_flows_arr.memview)) __PYX_ERR(0, 169, __pyx_L3_error)
+    __pyx_v_rate = __Pyx_PyFloat_AsDouble(values[2]); if (unlikely((__pyx_v_rate == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 170, __pyx_L3_error)
+    if (values[3]) {
+      __pyx_v_day_count_basis = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_day_count_basis == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 171, __pyx_L3_error)
+    } else {
+      __pyx_v_day_count_basis = ((double)252.0);
+    }
+    if (values[4]) {
+      __pyx_v_compounding = __Pyx_PyLong_As_int(values[4]); if (unlikely((__pyx_v_compounding == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 172, __pyx_L3_error)
+    } else {
+      __pyx_v_compounding = __pyx_mstate_global->__pyx_k__5;
+    }
+    if (values[5]) {
+      __pyx_v_freq = __Pyx_PyLong_As_int(values[5]); if (unlikely((__pyx_v_freq == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 173, __pyx_L3_error)
+    } else {
+      __pyx_v_freq = ((int)1);
+    }
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("evaluate_gross_up_pv", 1, 3, 3, __pyx_nargs); __PYX_ERR(0, 160, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("evaluate_gross_up_pv", 0, 3, 6, __pyx_nargs); __PYX_ERR(0, 167, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -21943,7 +22196,7 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  __pyx_r = __pyx_pf_10bz_pricing_4core_11credit_core_2evaluate_gross_up_pv(__pyx_self, __pyx_v_du_arr, __pyx_v_flows_arr, __pyx_v_rate);
+  __pyx_r = __pyx_pf_10bz_pricing_4core_11credit_core_2evaluate_gross_up_pv(__pyx_self, __pyx_v_du_arr, __pyx_v_flows_arr, __pyx_v_rate, __pyx_v_day_count_basis, __pyx_v_compounding, __pyx_v_freq);
 
   /* function exit code */
   for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
@@ -21952,36 +22205,47 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __PYX_XCLEAR_MEMVIEW(&__pyx_v_du_arr, 1);
   __PYX_XCLEAR_MEMVIEW(&__pyx_v_flows_arr, 1);
 
+
+
+
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_2evaluate_gross_up_pv(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_flows_arr, double __pyx_v_rate) {
+static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_2evaluate_gross_up_pv(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_flows_arr, double __pyx_v_rate, double __pyx_v_day_count_basis, int __pyx_v_compounding, int __pyx_v_freq) {
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
-  PyObject *__pyx_t_1 = NULL;
+  double __pyx_t_1;
+  struct __pyx_opt_args_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv __pyx_t_2;
+  PyObject *__pyx_t_3 = NULL;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("evaluate_gross_up_pv", 0);
-  if (unlikely(!__pyx_v_du_arr.memview)) { __Pyx_RaiseUnboundLocalError("du_arr"); __PYX_ERR(0, 160, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_flows_arr.memview)) { __Pyx_RaiseUnboundLocalError("flows_arr"); __PYX_ERR(0, 160, __pyx_L1_error) }
-  __pyx_t_1 = PyFloat_FromDouble(__pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__pyx_v_du_arr, __pyx_v_flows_arr, __pyx_v_rate, 1)); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 160, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
+  if (unlikely(!__pyx_v_du_arr.memview)) { __Pyx_RaiseUnboundLocalError("du_arr"); __PYX_ERR(0, 167, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_flows_arr.memview)) { __Pyx_RaiseUnboundLocalError("flows_arr"); __PYX_ERR(0, 167, __pyx_L1_error) }
+  __pyx_t_2.__pyx_n = 3;
+  __pyx_t_2.day_count_basis = __pyx_v_day_count_basis;
+  __pyx_t_2.compounding = __pyx_v_compounding;
+  __pyx_t_2.freq = __pyx_v_freq;
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_11credit_core_evaluate_gross_up_pv(__pyx_v_du_arr, __pyx_v_flows_arr, __pyx_v_rate, 1, &__pyx_t_2); 
+  __pyx_t_3 = PyFloat_FromDouble(__pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 167, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+
   {
     PyObject *__pyx_temp;
     {
       __pyx_temp = __pyx_r;
-      __pyx_r = __pyx_t_1;
+      __pyx_r = __pyx_t_3;
     }
     __Pyx_XDECREF(__pyx_temp);
   }
-  __pyx_t_1 = 0;
+  __pyx_t_3 = 0;
   goto __pyx_L0;
 
   /* function exit code */
   __pyx_L1_error:;
-  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_XDECREF(__pyx_t_3);
   __Pyx_AddTraceback("bz_pricing.core.credit_core.evaluate_gross_up_pv", __pyx_clineno, __pyx_lineno, __pyx_filename);
   __pyx_r = NULL;
   __pyx_L0:;
@@ -21990,7 +22254,7 @@ static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_2evaluate_gross_up_pv
   return __pyx_r;
 }
 
-/* "bz_pricing/core/credit_core.pyx":174
+/* "bz_pricing/core/credit_core.pyx":186
  * 
  * 
  * cpdef double survival_probability_piecewise(             # <<<<<<<<<<<<<<
@@ -22019,7 +22283,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   Py_ssize_t __pyx_t_4;
   Py_ssize_t __pyx_t_5;
 
-  /* "bz_pricing/core/credit_core.pyx":183
+  /* "bz_pricing/core/credit_core.pyx":195
  *     sob intensidade de default constante por partes (piecewise-constant hazard rate).
  *     """
  *     if t <= 0.0:             # <<<<<<<<<<<<<<
@@ -22031,7 +22295,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   if (__pyx_t_1) {
 
 
-    /* "bz_pricing/core/credit_core.pyx":184
+    /* "bz_pricing/core/credit_core.pyx":196
  *     """
  *     if t <= 0.0:
  *         return 1.0             # <<<<<<<<<<<<<<
@@ -22044,7 +22308,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
     }
     goto __pyx_L0;
 
-    /* "bz_pricing/core/credit_core.pyx":183
+    /* "bz_pricing/core/credit_core.pyx":195
  *     sob intensidade de default constante por partes (piecewise-constant hazard rate).
  *     """
  *     if t <= 0.0:             # <<<<<<<<<<<<<<
@@ -22053,7 +22317,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
   }
 
-  /* "bz_pricing/core/credit_core.pyx":185
+  /* "bz_pricing/core/credit_core.pyx":197
  *     if t <= 0.0:
  *         return 1.0
  *     cdef Py_ssize_t n = t_nodes.shape[0]             # <<<<<<<<<<<<<<
@@ -22062,7 +22326,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
   __pyx_v_n = (__pyx_v_t_nodes.shape[0]);
 
-  /* "bz_pricing/core/credit_core.pyx":186
+  /* "bz_pricing/core/credit_core.pyx":198
  *         return 1.0
  *     cdef Py_ssize_t n = t_nodes.shape[0]
  *     if n == 0:             # <<<<<<<<<<<<<<
@@ -22074,7 +22338,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   if (__pyx_t_1) {
 
 
-    /* "bz_pricing/core/credit_core.pyx":187
+    /* "bz_pricing/core/credit_core.pyx":199
  *     cdef Py_ssize_t n = t_nodes.shape[0]
  *     if n == 0:
  *         return 1.0             # <<<<<<<<<<<<<<
@@ -22087,7 +22351,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
     }
     goto __pyx_L0;
 
-    /* "bz_pricing/core/credit_core.pyx":186
+    /* "bz_pricing/core/credit_core.pyx":198
  *         return 1.0
  *     cdef Py_ssize_t n = t_nodes.shape[0]
  *     if n == 0:             # <<<<<<<<<<<<<<
@@ -22096,7 +22360,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
   }
 
-  /* "bz_pricing/core/credit_core.pyx":189
+  /* "bz_pricing/core/credit_core.pyx":201
  *         return 1.0
  * 
  *     cdef double integral = 0.0             # <<<<<<<<<<<<<<
@@ -22105,7 +22369,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
   __pyx_v_integral = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":190
+  /* "bz_pricing/core/credit_core.pyx":202
  * 
  *     cdef double integral = 0.0
  *     cdef double t_prev = 0.0             # <<<<<<<<<<<<<<
@@ -22114,7 +22378,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
   __pyx_v_t_prev = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":194
+  /* "bz_pricing/core/credit_core.pyx":206
  *     cdef Py_ssize_t i
  * 
  *     for i in range(n):             # <<<<<<<<<<<<<<
@@ -22128,7 +22392,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   for (__pyx_t_4 = 0; __pyx_t_4 < __pyx_t_3; __pyx_t_4+=1) {
     __pyx_v_i = __pyx_t_4;
 
-    /* "bz_pricing/core/credit_core.pyx":195
+    /* "bz_pricing/core/credit_core.pyx":207
  * 
  *     for i in range(n):
  *         lam = lambda_nodes[i]             # <<<<<<<<<<<<<<
@@ -22138,7 +22402,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
     __pyx_t_5 = __pyx_v_i;
     __pyx_v_lam = (*((double *) ( /* dim=0 */ (__pyx_v_lambda_nodes.data + __pyx_t_5 * __pyx_v_lambda_nodes.strides[0]) )));
 
-    /* "bz_pricing/core/credit_core.pyx":196
+    /* "bz_pricing/core/credit_core.pyx":208
  *     for i in range(n):
  *         lam = lambda_nodes[i]
  *         if lam < 0.0:             # <<<<<<<<<<<<<<
@@ -22150,7 +22414,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
     if (__pyx_t_1) {
 
 
-      /* "bz_pricing/core/credit_core.pyx":197
+      /* "bz_pricing/core/credit_core.pyx":209
  *         lam = lambda_nodes[i]
  *         if lam < 0.0:
  *             lam = 0.0             # <<<<<<<<<<<<<<
@@ -22159,7 +22423,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
       __pyx_v_lam = 0.0;
 
-      /* "bz_pricing/core/credit_core.pyx":196
+      /* "bz_pricing/core/credit_core.pyx":208
  *     for i in range(n):
  *         lam = lambda_nodes[i]
  *         if lam < 0.0:             # <<<<<<<<<<<<<<
@@ -22168,7 +22432,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
     }
 
-    /* "bz_pricing/core/credit_core.pyx":198
+    /* "bz_pricing/core/credit_core.pyx":210
  *         if lam < 0.0:
  *             lam = 0.0
  *         if t <= t_nodes[i]:             # <<<<<<<<<<<<<<
@@ -22181,7 +22445,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
     if (__pyx_t_1) {
 
 
-      /* "bz_pricing/core/credit_core.pyx":199
+      /* "bz_pricing/core/credit_core.pyx":211
  *             lam = 0.0
  *         if t <= t_nodes[i]:
  *             integral += lam * (t - t_prev)             # <<<<<<<<<<<<<<
@@ -22190,7 +22454,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
       __pyx_v_integral = (__pyx_v_integral + (__pyx_v_lam * (__pyx_v_t - __pyx_v_t_prev)));
 
-      /* "bz_pricing/core/credit_core.pyx":200
+      /* "bz_pricing/core/credit_core.pyx":212
  *         if t <= t_nodes[i]:
  *             integral += lam * (t - t_prev)
  *             return exp(-integral)             # <<<<<<<<<<<<<<
@@ -22203,7 +22467,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
       }
       goto __pyx_L0;
 
-      /* "bz_pricing/core/credit_core.pyx":198
+      /* "bz_pricing/core/credit_core.pyx":210
  *         if lam < 0.0:
  *             lam = 0.0
  *         if t <= t_nodes[i]:             # <<<<<<<<<<<<<<
@@ -22212,7 +22476,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
     }
 
-    /* "bz_pricing/core/credit_core.pyx":201
+    /* "bz_pricing/core/credit_core.pyx":213
  *             integral += lam * (t - t_prev)
  *             return exp(-integral)
  *         dt = t_nodes[i] - t_prev             # <<<<<<<<<<<<<<
@@ -22222,7 +22486,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
     __pyx_t_5 = __pyx_v_i;
     __pyx_v_dt = ((*((double *) ( /* dim=0 */ (__pyx_v_t_nodes.data + __pyx_t_5 * __pyx_v_t_nodes.strides[0]) ))) - __pyx_v_t_prev);
 
-    /* "bz_pricing/core/credit_core.pyx":202
+    /* "bz_pricing/core/credit_core.pyx":214
  *             return exp(-integral)
  *         dt = t_nodes[i] - t_prev
  *         if dt > 0.0:             # <<<<<<<<<<<<<<
@@ -22234,7 +22498,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
     if (__pyx_t_1) {
 
 
-      /* "bz_pricing/core/credit_core.pyx":203
+      /* "bz_pricing/core/credit_core.pyx":215
  *         dt = t_nodes[i] - t_prev
  *         if dt > 0.0:
  *             integral += lam * dt             # <<<<<<<<<<<<<<
@@ -22243,7 +22507,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
       __pyx_v_integral = (__pyx_v_integral + (__pyx_v_lam * __pyx_v_dt));
 
-      /* "bz_pricing/core/credit_core.pyx":202
+      /* "bz_pricing/core/credit_core.pyx":214
  *             return exp(-integral)
  *         dt = t_nodes[i] - t_prev
  *         if dt > 0.0:             # <<<<<<<<<<<<<<
@@ -22252,7 +22516,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
     }
 
-    /* "bz_pricing/core/credit_core.pyx":204
+    /* "bz_pricing/core/credit_core.pyx":216
  *         if dt > 0.0:
  *             integral += lam * dt
  *         t_prev = t_nodes[i]             # <<<<<<<<<<<<<<
@@ -22264,7 +22528,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   }
 
 
-  /* "bz_pricing/core/credit_core.pyx":206
+  /* "bz_pricing/core/credit_core.pyx":218
  *         t_prev = t_nodes[i]
  * 
  *     lam = lambda_nodes[n - 1]             # <<<<<<<<<<<<<<
@@ -22274,7 +22538,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   __pyx_t_5 = (__pyx_v_n - 1);
   __pyx_v_lam = (*((double *) ( /* dim=0 */ (__pyx_v_lambda_nodes.data + __pyx_t_5 * __pyx_v_lambda_nodes.strides[0]) )));
 
-  /* "bz_pricing/core/credit_core.pyx":207
+  /* "bz_pricing/core/credit_core.pyx":219
  * 
  *     lam = lambda_nodes[n - 1]
  *     if lam < 0.0:             # <<<<<<<<<<<<<<
@@ -22286,7 +22550,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   if (__pyx_t_1) {
 
 
-    /* "bz_pricing/core/credit_core.pyx":208
+    /* "bz_pricing/core/credit_core.pyx":220
  *     lam = lambda_nodes[n - 1]
  *     if lam < 0.0:
  *         lam = 0.0             # <<<<<<<<<<<<<<
@@ -22295,7 +22559,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
     __pyx_v_lam = 0.0;
 
-    /* "bz_pricing/core/credit_core.pyx":207
+    /* "bz_pricing/core/credit_core.pyx":219
  * 
  *     lam = lambda_nodes[n - 1]
  *     if lam < 0.0:             # <<<<<<<<<<<<<<
@@ -22304,7 +22568,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
   }
 
-  /* "bz_pricing/core/credit_core.pyx":209
+  /* "bz_pricing/core/credit_core.pyx":221
  *     if lam < 0.0:
  *         lam = 0.0
  *     integral += lam * (t - t_prev)             # <<<<<<<<<<<<<<
@@ -22313,7 +22577,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
 */
   __pyx_v_integral = (__pyx_v_integral + (__pyx_v_lam * (__pyx_v_t - __pyx_v_t_prev)));
 
-  /* "bz_pricing/core/credit_core.pyx":210
+  /* "bz_pricing/core/credit_core.pyx":222
  *         lam = 0.0
  *     integral += lam * (t - t_prev)
  *     return exp(-integral)             # <<<<<<<<<<<<<<
@@ -22326,7 +22590,7 @@ static double __pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piec
   }
   goto __pyx_L0;
 
-  /* "bz_pricing/core/credit_core.pyx":174
+  /* "bz_pricing/core/credit_core.pyx":186
  * 
  * 
  * cpdef double survival_probability_piecewise(             # <<<<<<<<<<<<<<
@@ -22387,46 +22651,46 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   {
     PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_t,&__pyx_mstate_global->__pyx_n_u_t_nodes,&__pyx_mstate_global->__pyx_n_u_lambda_nodes,0};
     const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
-    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 174, __pyx_L3_error)
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 186, __pyx_L3_error)
     if (__pyx_kwds_len > 0) {
       switch (__pyx_nargs) {
         case  3:
         values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 174, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 186, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  2:
         values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 174, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 186, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  1:
         values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 174, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 186, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  0: break;
         default: goto __pyx_L5_argtuple_error;
       }
       const Py_ssize_t kwd_pos_args = __pyx_nargs;
-      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "survival_probability_piecewise", 0) < (0)) __PYX_ERR(0, 174, __pyx_L3_error)
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "survival_probability_piecewise", 0) < (0)) __PYX_ERR(0, 186, __pyx_L3_error)
       for (Py_ssize_t i = __pyx_nargs; i < 3; i++) {
-        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("survival_probability_piecewise", 1, 3, 3, i); __PYX_ERR(0, 174, __pyx_L3_error) }
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("survival_probability_piecewise", 1, 3, 3, i); __PYX_ERR(0, 186, __pyx_L3_error) }
       }
     } else if (unlikely(__pyx_nargs != 3)) {
       goto __pyx_L5_argtuple_error;
     } else {
       values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 174, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 186, __pyx_L3_error)
       values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 174, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 186, __pyx_L3_error)
       values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 174, __pyx_L3_error)
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 186, __pyx_L3_error)
     }
-    __pyx_v_t = __Pyx_PyFloat_AsDouble(values[0]); if (unlikely((__pyx_v_t == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 175, __pyx_L3_error)
-    __pyx_v_t_nodes = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_t_nodes.memview)) __PYX_ERR(0, 176, __pyx_L3_error)
-    __pyx_v_lambda_nodes = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_lambda_nodes.memview)) __PYX_ERR(0, 177, __pyx_L3_error)
+    __pyx_v_t = __Pyx_PyFloat_AsDouble(values[0]); if (unlikely((__pyx_v_t == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 187, __pyx_L3_error)
+    __pyx_v_t_nodes = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_t_nodes.memview)) __PYX_ERR(0, 188, __pyx_L3_error)
+    __pyx_v_lambda_nodes = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_lambda_nodes.memview)) __PYX_ERR(0, 189, __pyx_L3_error)
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("survival_probability_piecewise", 1, 3, 3, __pyx_nargs); __PYX_ERR(0, 174, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("survival_probability_piecewise", 1, 3, 3, __pyx_nargs); __PYX_ERR(0, 186, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -22460,9 +22724,9 @@ static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_4survival_probability
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("survival_probability_piecewise", 0);
-  if (unlikely(!__pyx_v_t_nodes.memview)) { __Pyx_RaiseUnboundLocalError("t_nodes"); __PYX_ERR(0, 174, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_lambda_nodes.memview)) { __Pyx_RaiseUnboundLocalError("lambda_nodes"); __PYX_ERR(0, 174, __pyx_L1_error) }
-  __pyx_t_1 = PyFloat_FromDouble(__pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piecewise(__pyx_v_t, __pyx_v_t_nodes, __pyx_v_lambda_nodes, 1)); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 174, __pyx_L1_error)
+  if (unlikely(!__pyx_v_t_nodes.memview)) { __Pyx_RaiseUnboundLocalError("t_nodes"); __PYX_ERR(0, 186, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_lambda_nodes.memview)) { __Pyx_RaiseUnboundLocalError("lambda_nodes"); __PYX_ERR(0, 186, __pyx_L1_error) }
+  __pyx_t_1 = PyFloat_FromDouble(__pyx_f_10bz_pricing_4core_11credit_core_survival_probability_piecewise(__pyx_v_t, __pyx_v_t_nodes, __pyx_v_lambda_nodes, 1)); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 186, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   {
     PyObject *__pyx_temp;
@@ -22486,7 +22750,7 @@ static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_4survival_probability
   return __pyx_r;
 }
 
-/* "bz_pricing/core/credit_core.pyx":213
+/* "bz_pricing/core/credit_core.pyx":225
  * 
  * 
  * cpdef tuple risky_bond_pv(             # <<<<<<<<<<<<<<
@@ -22504,7 +22768,7 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
 static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_memviewslice __pyx_v_cf_vals, __Pyx_memviewslice __pyx_v_df_rf, __Pyx_memviewslice __pyx_v_q_cf, CYTHON_UNUSED int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_11credit_core_risky_bond_pv *__pyx_optional_args) {
   double __pyx_v_recovery_rate = ((double)0.40);
   double __pyx_v_principal = ((double)1000.0);
-  __Pyx_memviewslice __pyx_v_outstanding_notionals = __pyx_mstate_global->__pyx_k__5;
+  __Pyx_memviewslice __pyx_v_outstanding_notionals = __pyx_mstate_global->__pyx_k__6;
   Py_ssize_t __pyx_v_n;
   Py_ssize_t __pyx_v_i;
   double __pyx_v_pv_rf;
@@ -22547,7 +22811,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
     }
   }
 
-  /* "bz_pricing/core/credit_core.pyx":226
+  /* "bz_pricing/core/credit_core.pyx":238
  *     Retorna (pv_risky, pv_risk_free, cva).
  *     """
  *     cdef Py_ssize_t n = cf_vals.shape[0]             # <<<<<<<<<<<<<<
@@ -22556,7 +22820,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_n = (__pyx_v_cf_vals.shape[0]);
 
-  /* "bz_pricing/core/credit_core.pyx":228
+  /* "bz_pricing/core/credit_core.pyx":240
  *     cdef Py_ssize_t n = cf_vals.shape[0]
  *     cdef Py_ssize_t i
  *     cdef double pv_rf = 0.0             # <<<<<<<<<<<<<<
@@ -22565,7 +22829,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_pv_rf = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":229
+  /* "bz_pricing/core/credit_core.pyx":241
  *     cdef Py_ssize_t i
  *     cdef double pv_rf = 0.0
  *     cdef double pv_surv = 0.0             # <<<<<<<<<<<<<<
@@ -22574,7 +22838,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_pv_surv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":230
+  /* "bz_pricing/core/credit_core.pyx":242
  *     cdef double pv_rf = 0.0
  *     cdef double pv_surv = 0.0
  *     cdef double pv_rec = 0.0             # <<<<<<<<<<<<<<
@@ -22583,7 +22847,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_pv_rec = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":231
+  /* "bz_pricing/core/credit_core.pyx":243
  *     cdef double pv_surv = 0.0
  *     cdef double pv_rec = 0.0
  *     cdef double q_prev = 1.0             # <<<<<<<<<<<<<<
@@ -22592,7 +22856,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_q_prev = 1.0;
 
-  /* "bz_pricing/core/credit_core.pyx":232
+  /* "bz_pricing/core/credit_core.pyx":244
  *     cdef double pv_rec = 0.0
  *     cdef double q_prev = 1.0
  *     cdef double df_prev = 1.0             # <<<<<<<<<<<<<<
@@ -22601,7 +22865,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_df_prev = 1.0;
 
-  /* "bz_pricing/core/credit_core.pyx":234
+  /* "bz_pricing/core/credit_core.pyx":246
  *     cdef double df_prev = 1.0
  *     cdef double q_curr, df_curr, df_mid, d_prob, rec_base
  *     cdef bint has_notionals = (outstanding_notionals is not None)             # <<<<<<<<<<<<<<
@@ -22610,7 +22874,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_has_notionals = (((PyObject *) __pyx_v_outstanding_notionals.memview) != Py_None);
 
-  /* "bz_pricing/core/credit_core.pyx":236
+  /* "bz_pricing/core/credit_core.pyx":248
  *     cdef bint has_notionals = (outstanding_notionals is not None)
  * 
  *     with nogil:             # <<<<<<<<<<<<<<
@@ -22623,7 +22887,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
       __Pyx_FastGIL_Remember();
       /*try:*/ {
 
-        /* "bz_pricing/core/credit_core.pyx":237
+        /* "bz_pricing/core/credit_core.pyx":249
  * 
  *     with nogil:
  *         for i in range(n):             # <<<<<<<<<<<<<<
@@ -22637,7 +22901,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
         for (__pyx_t_3 = 0; __pyx_t_3 < __pyx_t_2; __pyx_t_3+=1) {
           __pyx_v_i = __pyx_t_3;
 
-          /* "bz_pricing/core/credit_core.pyx":238
+          /* "bz_pricing/core/credit_core.pyx":250
  *     with nogil:
  *         for i in range(n):
  *             q_curr = q_cf[i]             # <<<<<<<<<<<<<<
@@ -22647,7 +22911,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
           __pyx_t_4 = __pyx_v_i;
           __pyx_v_q_curr = (*((double *) ( /* dim=0 */ (__pyx_v_q_cf.data + __pyx_t_4 * __pyx_v_q_cf.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":239
+          /* "bz_pricing/core/credit_core.pyx":251
  *         for i in range(n):
  *             q_curr = q_cf[i]
  *             df_curr = df_rf[i]             # <<<<<<<<<<<<<<
@@ -22657,7 +22921,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
           __pyx_t_4 = __pyx_v_i;
           __pyx_v_df_curr = (*((double *) ( /* dim=0 */ (__pyx_v_df_rf.data + __pyx_t_4 * __pyx_v_df_rf.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":240
+          /* "bz_pricing/core/credit_core.pyx":252
  *             q_curr = q_cf[i]
  *             df_curr = df_rf[i]
  *             pv_rf += cf_vals[i] * df_curr             # <<<<<<<<<<<<<<
@@ -22667,7 +22931,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
           __pyx_t_4 = __pyx_v_i;
           __pyx_v_pv_rf = (__pyx_v_pv_rf + ((*((double *) ( /* dim=0 */ (__pyx_v_cf_vals.data + __pyx_t_4 * __pyx_v_cf_vals.strides[0]) ))) * __pyx_v_df_curr));
 
-          /* "bz_pricing/core/credit_core.pyx":241
+          /* "bz_pricing/core/credit_core.pyx":253
  *             df_curr = df_rf[i]
  *             pv_rf += cf_vals[i] * df_curr
  *             pv_surv += cf_vals[i] * df_curr * q_curr             # <<<<<<<<<<<<<<
@@ -22677,7 +22941,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
           __pyx_t_4 = __pyx_v_i;
           __pyx_v_pv_surv = (__pyx_v_pv_surv + (((*((double *) ( /* dim=0 */ (__pyx_v_cf_vals.data + __pyx_t_4 * __pyx_v_cf_vals.strides[0]) ))) * __pyx_v_df_curr) * __pyx_v_q_curr));
 
-          /* "bz_pricing/core/credit_core.pyx":242
+          /* "bz_pricing/core/credit_core.pyx":254
  *             pv_rf += cf_vals[i] * df_curr
  *             pv_surv += cf_vals[i] * df_curr * q_curr
  *             d_prob = q_prev - q_curr             # <<<<<<<<<<<<<<
@@ -22686,7 +22950,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
           __pyx_v_d_prob = (__pyx_v_q_prev - __pyx_v_q_curr);
 
-          /* "bz_pricing/core/credit_core.pyx":243
+          /* "bz_pricing/core/credit_core.pyx":255
  *             pv_surv += cf_vals[i] * df_curr * q_curr
  *             d_prob = q_prev - q_curr
  *             if d_prob > 0.0:             # <<<<<<<<<<<<<<
@@ -22698,7 +22962,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
           if (__pyx_t_5) {
 
 
-            /* "bz_pricing/core/credit_core.pyx":244
+            /* "bz_pricing/core/credit_core.pyx":256
  *             d_prob = q_prev - q_curr
  *             if d_prob > 0.0:
  *                 rec_base = outstanding_notionals[i] if has_notionals else principal             # <<<<<<<<<<<<<<
@@ -22715,7 +22979,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
             }
             __pyx_v_rec_base = __pyx_t_6;
 
-            /* "bz_pricing/core/credit_core.pyx":245
+            /* "bz_pricing/core/credit_core.pyx":257
  *             if d_prob > 0.0:
  *                 rec_base = outstanding_notionals[i] if has_notionals else principal
  *                 df_mid = 0.5 * (df_prev + df_curr)             # <<<<<<<<<<<<<<
@@ -22724,7 +22988,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
             __pyx_v_df_mid = (0.5 * (__pyx_v_df_prev + __pyx_v_df_curr));
 
-            /* "bz_pricing/core/credit_core.pyx":246
+            /* "bz_pricing/core/credit_core.pyx":258
  *                 rec_base = outstanding_notionals[i] if has_notionals else principal
  *                 df_mid = 0.5 * (df_prev + df_curr)
  *                 pv_rec += recovery_rate * rec_base * df_mid * d_prob             # <<<<<<<<<<<<<<
@@ -22733,7 +22997,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
             __pyx_v_pv_rec = (__pyx_v_pv_rec + (((__pyx_v_recovery_rate * __pyx_v_rec_base) * __pyx_v_df_mid) * __pyx_v_d_prob));
 
-            /* "bz_pricing/core/credit_core.pyx":243
+            /* "bz_pricing/core/credit_core.pyx":255
  *             pv_surv += cf_vals[i] * df_curr * q_curr
  *             d_prob = q_prev - q_curr
  *             if d_prob > 0.0:             # <<<<<<<<<<<<<<
@@ -22742,7 +23006,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
           }
 
-          /* "bz_pricing/core/credit_core.pyx":247
+          /* "bz_pricing/core/credit_core.pyx":259
  *                 df_mid = 0.5 * (df_prev + df_curr)
  *                 pv_rec += recovery_rate * rec_base * df_mid * d_prob
  *             q_prev = q_curr             # <<<<<<<<<<<<<<
@@ -22751,7 +23015,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
           __pyx_v_q_prev = __pyx_v_q_curr;
 
-          /* "bz_pricing/core/credit_core.pyx":248
+          /* "bz_pricing/core/credit_core.pyx":260
  *                 pv_rec += recovery_rate * rec_base * df_mid * d_prob
  *             q_prev = q_curr
  *             df_prev = df_curr             # <<<<<<<<<<<<<<
@@ -22763,7 +23027,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 
       }
 
-      /* "bz_pricing/core/credit_core.pyx":236
+      /* "bz_pricing/core/credit_core.pyx":248
  *     cdef bint has_notionals = (outstanding_notionals is not None)
  * 
  *     with nogil:             # <<<<<<<<<<<<<<
@@ -22780,7 +23044,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
       }
   }
 
-  /* "bz_pricing/core/credit_core.pyx":250
+  /* "bz_pricing/core/credit_core.pyx":262
  *             df_prev = df_curr
  * 
  *     cdef double pv_r = pv_surv + pv_rec             # <<<<<<<<<<<<<<
@@ -22789,27 +23053,27 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
 */
   __pyx_v_pv_r = (__pyx_v_pv_surv + __pyx_v_pv_rec);
 
-  /* "bz_pricing/core/credit_core.pyx":251
+  /* "bz_pricing/core/credit_core.pyx":263
  * 
  *     cdef double pv_r = pv_surv + pv_rec
  *     return (pv_r, pv_rf, pv_rf - pv_r)             # <<<<<<<<<<<<<<
  * 
  * 
 */
-  __pyx_t_7 = PyFloat_FromDouble(__pyx_v_pv_r); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 251, __pyx_L1_error)
+  __pyx_t_7 = PyFloat_FromDouble(__pyx_v_pv_r); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 263, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_7);
-  __pyx_t_8 = PyFloat_FromDouble(__pyx_v_pv_rf); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 251, __pyx_L1_error)
+  __pyx_t_8 = PyFloat_FromDouble(__pyx_v_pv_rf); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 263, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_8);
-  __pyx_t_9 = PyFloat_FromDouble((__pyx_v_pv_rf - __pyx_v_pv_r)); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 251, __pyx_L1_error)
+  __pyx_t_9 = PyFloat_FromDouble((__pyx_v_pv_rf - __pyx_v_pv_r)); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 263, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_9);
-  __pyx_t_10 = PyTuple_New(3); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 251, __pyx_L1_error)
+  __pyx_t_10 = PyTuple_New(3); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 263, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_10);
   __Pyx_GIVEREF(__pyx_t_7);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_10, 0, __pyx_t_7) != (0)) __PYX_ERR(0, 251, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_10, 0, __pyx_t_7) != (0)) __PYX_ERR(0, 263, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_8);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_10, 1, __pyx_t_8) != (0)) __PYX_ERR(0, 251, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_10, 1, __pyx_t_8) != (0)) __PYX_ERR(0, 263, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_9);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_10, 2, __pyx_t_9) != (0)) __PYX_ERR(0, 251, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_10, 2, __pyx_t_9) != (0)) __PYX_ERR(0, 263, __pyx_L1_error);
   __pyx_t_7 = 0;
   __pyx_t_8 = 0;
   __pyx_t_9 = 0;
@@ -22824,7 +23088,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__Pyx_me
   __pyx_t_10 = 0;
   goto __pyx_L0;
 
-  /* "bz_pricing/core/credit_core.pyx":213
+  /* "bz_pricing/core/credit_core.pyx":225
  * 
  * 
  * cpdef tuple risky_bond_pv(             # <<<<<<<<<<<<<<
@@ -22905,89 +23169,89 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   {
     PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_cf_vals,&__pyx_mstate_global->__pyx_n_u_df_rf,&__pyx_mstate_global->__pyx_n_u_q_cf,&__pyx_mstate_global->__pyx_n_u_recovery_rate,&__pyx_mstate_global->__pyx_n_u_principal,&__pyx_mstate_global->__pyx_n_u_outstanding_notionals,0};
     const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
-    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 213, __pyx_L3_error)
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 225, __pyx_L3_error)
     if (__pyx_kwds_len > 0) {
       switch (__pyx_nargs) {
         case  6:
         values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  5:
         values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  4:
         values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  3:
         values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  2:
         values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  1:
         values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  0: break;
         default: goto __pyx_L5_argtuple_error;
       }
       const Py_ssize_t kwd_pos_args = __pyx_nargs;
-      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "risky_bond_pv", 0) < (0)) __PYX_ERR(0, 213, __pyx_L3_error)
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "risky_bond_pv", 0) < (0)) __PYX_ERR(0, 225, __pyx_L3_error)
       for (Py_ssize_t i = __pyx_nargs; i < 3; i++) {
-        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("risky_bond_pv", 0, 3, 6, i); __PYX_ERR(0, 213, __pyx_L3_error) }
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("risky_bond_pv", 0, 3, 6, i); __PYX_ERR(0, 225, __pyx_L3_error) }
       }
     } else {
       switch (__pyx_nargs) {
         case  6:
         values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  5:
         values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  4:
         values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 225, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  3:
         values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 225, __pyx_L3_error)
         values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 225, __pyx_L3_error)
         values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 213, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 225, __pyx_L3_error)
         break;
         default: goto __pyx_L5_argtuple_error;
       }
     }
-    __pyx_v_cf_vals = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_cf_vals.memview)) __PYX_ERR(0, 214, __pyx_L3_error)
-    __pyx_v_df_rf = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_df_rf.memview)) __PYX_ERR(0, 215, __pyx_L3_error)
-    __pyx_v_q_cf = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_q_cf.memview)) __PYX_ERR(0, 216, __pyx_L3_error)
+    __pyx_v_cf_vals = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_cf_vals.memview)) __PYX_ERR(0, 226, __pyx_L3_error)
+    __pyx_v_df_rf = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_df_rf.memview)) __PYX_ERR(0, 227, __pyx_L3_error)
+    __pyx_v_q_cf = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_q_cf.memview)) __PYX_ERR(0, 228, __pyx_L3_error)
     if (values[3]) {
-      __pyx_v_recovery_rate = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_recovery_rate == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 217, __pyx_L3_error)
+      __pyx_v_recovery_rate = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_recovery_rate == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 229, __pyx_L3_error)
     } else {
       __pyx_v_recovery_rate = ((double)0.40);
     }
     if (values[4]) {
-      __pyx_v_principal = __Pyx_PyFloat_AsDouble(values[4]); if (unlikely((__pyx_v_principal == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 218, __pyx_L3_error)
+      __pyx_v_principal = __Pyx_PyFloat_AsDouble(values[4]); if (unlikely((__pyx_v_principal == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 230, __pyx_L3_error)
     } else {
       __pyx_v_principal = ((double)1000.0);
     }
     if (values[5]) {
-      __pyx_v_outstanding_notionals = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[5], PyBUF_WRITABLE); if (unlikely(!__pyx_v_outstanding_notionals.memview)) __PYX_ERR(0, 219, __pyx_L3_error)
+      __pyx_v_outstanding_notionals = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[5], PyBUF_WRITABLE); if (unlikely(!__pyx_v_outstanding_notionals.memview)) __PYX_ERR(0, 231, __pyx_L3_error)
     } else {
-      __pyx_v_outstanding_notionals = __pyx_mstate_global->__pyx_k__5;
+      __pyx_v_outstanding_notionals = __pyx_mstate_global->__pyx_k__6;
       __PYX_INC_MEMVIEW(&__pyx_v_outstanding_notionals, 1);
     }
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("risky_bond_pv", 0, 3, 6, __pyx_nargs); __PYX_ERR(0, 213, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("risky_bond_pv", 0, 3, 6, __pyx_nargs); __PYX_ERR(0, 225, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -23027,15 +23291,15 @@ static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_6risky_bond_pv(CYTHON
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("risky_bond_pv", 0);
-  if (unlikely(!__pyx_v_cf_vals.memview)) { __Pyx_RaiseUnboundLocalError("cf_vals"); __PYX_ERR(0, 213, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_df_rf.memview)) { __Pyx_RaiseUnboundLocalError("df_rf"); __PYX_ERR(0, 213, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_q_cf.memview)) { __Pyx_RaiseUnboundLocalError("q_cf"); __PYX_ERR(0, 213, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_outstanding_notionals.memview)) { __Pyx_RaiseUnboundLocalError("outstanding_notionals"); __PYX_ERR(0, 213, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_cf_vals.memview)) { __Pyx_RaiseUnboundLocalError("cf_vals"); __PYX_ERR(0, 225, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_df_rf.memview)) { __Pyx_RaiseUnboundLocalError("df_rf"); __PYX_ERR(0, 225, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_q_cf.memview)) { __Pyx_RaiseUnboundLocalError("q_cf"); __PYX_ERR(0, 225, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_outstanding_notionals.memview)) { __Pyx_RaiseUnboundLocalError("outstanding_notionals"); __PYX_ERR(0, 225, __pyx_L1_error) }
   __pyx_t_2.__pyx_n = 3;
   __pyx_t_2.recovery_rate = __pyx_v_recovery_rate;
   __pyx_t_2.principal = __pyx_v_principal;
   __pyx_t_2.outstanding_notionals = __pyx_v_outstanding_notionals;
-  __pyx_t_1 = __pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__pyx_v_cf_vals, __pyx_v_df_rf, __pyx_v_q_cf, 1, &__pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 213, __pyx_L1_error)
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_11credit_core_risky_bond_pv(__pyx_v_cf_vals, __pyx_v_df_rf, __pyx_v_q_cf, 1, &__pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 225, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   {
     PyObject *__pyx_temp;
@@ -23059,7 +23323,7 @@ static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_6risky_bond_pv(CYTHON
   return __pyx_r;
 }
 
-/* "bz_pricing/core/credit_core.pyx":254
+/* "bz_pricing/core/credit_core.pyx":266
  * 
  * 
  * cpdef tuple compute_custom_credit_flows(             # <<<<<<<<<<<<<<
@@ -23074,7 +23338,11 @@ PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
 PyObject *__pyx_args, PyObject *__pyx_kwds
 #endif
 ); /*proto*/
-static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_flows(__Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_fluxo_arr, __Pyx_memviewslice __pyx_v_r_desc_arr, double __pyx_v_value_scale, CYTHON_UNUSED int __pyx_skip_dispatch) {
+static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_flows(__Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_fluxo_arr, __Pyx_memviewslice __pyx_v_r_desc_arr, double __pyx_v_value_scale, CYTHON_UNUSED int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_11credit_core_compute_custom_credit_flows *__pyx_optional_args) {
+  double __pyx_v_day_count_basis = ((double)252.0);
+  int __pyx_v_compounding = __pyx_mstate_global->__pyx_k__7;
+  int __pyx_v_freq = ((int)1);
+  int __pyx_v_df_trunc_decimals = ((int)14);
   Py_ssize_t __pyx_v_n;
   PyArrayObject *__pyx_v_out_df = 0;
   PyArrayObject *__pyx_v_out_pv = 0;
@@ -23120,6 +23388,20 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("compute_custom_credit_flows", 0);
+  if (__pyx_optional_args) {
+    if (__pyx_optional_args->__pyx_n > 0) {
+      __pyx_v_day_count_basis = __pyx_optional_args->day_count_basis;
+      if (__pyx_optional_args->__pyx_n > 1) {
+        __pyx_v_compounding = __pyx_optional_args->compounding;
+        if (__pyx_optional_args->__pyx_n > 2) {
+          __pyx_v_freq = __pyx_optional_args->freq;
+          if (__pyx_optional_args->__pyx_n > 3) {
+            __pyx_v_df_trunc_decimals = __pyx_optional_args->df_trunc_decimals;
+          }
+        }
+      }
+    }
+  }
   __pyx_pybuffer_out_df.pybuffer.buf = NULL;
   __pyx_pybuffer_out_df.refcount = 0;
   __pyx_pybuffernd_out_df.data = NULL;
@@ -23129,33 +23411,33 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
   __pyx_pybuffernd_out_pv.data = NULL;
   __pyx_pybuffernd_out_pv.rcbuffer = &__pyx_pybuffer_out_pv;
 
-  /* "bz_pricing/core/credit_core.pyx":261
+  /* "bz_pricing/core/credit_core.pyx":277
  * ):
- *     """Calcula fatores de desconto T-14, valor presente e mtricas de risco para fluxos customizados."""
+ *     """Calcula fatores de desconto, valor presente e mtricas de risco para fluxos customizados."""
  *     cdef Py_ssize_t n = du_arr.shape[0]             # <<<<<<<<<<<<<<
  *     cdef np.ndarray[np.float64_t, ndim=1] out_df = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_pv = np.zeros(n, dtype=np.float64)
 */
   __pyx_v_n = (__pyx_v_du_arr.shape[0]);
 
-  /* "bz_pricing/core/credit_core.pyx":262
- *     """Calcula fatores de desconto T-14, valor presente e mtricas de risco para fluxos customizados."""
+  /* "bz_pricing/core/credit_core.pyx":278
+ *     """Calcula fatores de desconto, valor presente e mtricas de risco para fluxos customizados."""
  *     cdef Py_ssize_t n = du_arr.shape[0]
  *     cdef np.ndarray[np.float64_t, ndim=1] out_df = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
  *     cdef np.ndarray[np.float64_t, ndim=1] out_pv = np.zeros(n, dtype=np.float64)
  * 
 */
   __pyx_t_2 = NULL;
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 262, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 278, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 262, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 278, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 262, __pyx_L1_error)
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 278, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 262, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 278, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 262, __pyx_L1_error)
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 278, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
   __pyx_t_7 = 1;
@@ -23174,13 +23456,13 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
     PyObject *__pyx_callargs[3] = {__pyx_t_2, __pyx_t_3, __pyx_t_6};
     #if CYTHON_VECTORCALL
     __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
-    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 262, __pyx_L1_error)
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 278, __pyx_L1_error)
     __Pyx_INCREF(__pyx_t_5);
     #else
     {
       PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
       __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
-      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 262, __pyx_L1_error)
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 278, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_5);
     }
     #endif
@@ -23190,22 +23472,22 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
     __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
     __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 262, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 278, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 262, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 278, __pyx_L1_error)
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_df.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out_df = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_df.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 262, __pyx_L1_error)
+      __PYX_ERR(0, 278, __pyx_L1_error)
     } else {__pyx_pybuffernd_out_df.diminfo[0].strides = __pyx_pybuffernd_out_df.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_df.diminfo[0].shape = __pyx_pybuffernd_out_df.rcbuffer->pybuffer.shape[0];
     }
   }
   __pyx_v_out_df = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":263
+  /* "bz_pricing/core/credit_core.pyx":279
  *     cdef Py_ssize_t n = du_arr.shape[0]
  *     cdef np.ndarray[np.float64_t, ndim=1] out_df = np.zeros(n, dtype=np.float64)
  *     cdef np.ndarray[np.float64_t, ndim=1] out_pv = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
@@ -23213,16 +23495,16 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
  *     cdef Py_ssize_t i
 */
   __pyx_t_4 = NULL;
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 279, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_zeros); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 279, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 279, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 279, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 279, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __pyx_t_7 = 1;
@@ -23241,13 +23523,13 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
     PyObject *__pyx_callargs[3] = {__pyx_t_4, __pyx_t_5, __pyx_t_2};
     #if CYTHON_VECTORCALL
     __pyx_t_3 = __pyx_mstate_global->__pyx_tuple[2];
-    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 263, __pyx_L1_error)
+    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 279, __pyx_L1_error)
     __Pyx_INCREF(__pyx_t_3);
     #else
     {
       PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
       __pyx_t_3 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
-      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 263, __pyx_L1_error)
+      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 279, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_3);
     }
     #endif
@@ -23257,22 +23539,22 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 263, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 279, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 263, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 279, __pyx_L1_error)
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_pv.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out_pv = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 263, __pyx_L1_error)
+      __PYX_ERR(0, 279, __pyx_L1_error)
     } else {__pyx_pybuffernd_out_pv.diminfo[0].strides = __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_pv.diminfo[0].shape = __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.shape[0];
     }
   }
   __pyx_v_out_pv = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":268
+  /* "bz_pricing/core/credit_core.pyx":284
  *     cdef int du
  *     cdef double r_desc, fl, df_val, pv_val, t_ano
  *     cdef double total_pv = 0.0, sum_du_pv = 0.0, sum_t_pv = 0.0             # <<<<<<<<<<<<<<
@@ -23283,7 +23565,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
   __pyx_v_sum_du_pv = 0.0;
   __pyx_v_sum_t_pv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":269
+  /* "bz_pricing/core/credit_core.pyx":285
  *     cdef double r_desc, fl, df_val, pv_val, t_ano
  *     cdef double total_pv = 0.0, sum_du_pv = 0.0, sum_t_pv = 0.0
  *     cdef double sum_dmod_pv = 0.0, sum_conv_pv = 0.0             # <<<<<<<<<<<<<<
@@ -23293,7 +23575,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
   __pyx_v_sum_dmod_pv = 0.0;
   __pyx_v_sum_conv_pv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":271
+  /* "bz_pricing/core/credit_core.pyx":287
  *     cdef double sum_dmod_pv = 0.0, sum_conv_pv = 0.0
  * 
  *     with nogil:             # <<<<<<<<<<<<<<
@@ -23306,7 +23588,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
       __Pyx_FastGIL_Remember();
       /*try:*/ {
 
-        /* "bz_pricing/core/credit_core.pyx":272
+        /* "bz_pricing/core/credit_core.pyx":288
  * 
  *     with nogil:
  *         for i in range(n):             # <<<<<<<<<<<<<<
@@ -23320,7 +23602,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
         for (__pyx_t_10 = 0; __pyx_t_10 < __pyx_t_9; __pyx_t_10+=1) {
           __pyx_v_i = __pyx_t_10;
 
-          /* "bz_pricing/core/credit_core.pyx":273
+          /* "bz_pricing/core/credit_core.pyx":289
  *     with nogil:
  *         for i in range(n):
  *             du = du_arr[i]             # <<<<<<<<<<<<<<
@@ -23330,30 +23612,39 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
           __pyx_t_11 = __pyx_v_i;
           __pyx_v_du = (*((int *) ( /* dim=0 */ (__pyx_v_du_arr.data + __pyx_t_11 * __pyx_v_du_arr.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":274
+          /* "bz_pricing/core/credit_core.pyx":290
  *         for i in range(n):
  *             du = du_arr[i]
  *             fl = fluxo_arr[i]             # <<<<<<<<<<<<<<
  *             r_desc = r_desc_arr[i]
- *             df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14 if du > 0 else 1.0
+ *             t_ano = du / day_count_basis
 */
           __pyx_t_11 = __pyx_v_i;
           __pyx_v_fl = (*((double *) ( /* dim=0 */ (__pyx_v_fluxo_arr.data + __pyx_t_11 * __pyx_v_fluxo_arr.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":275
+          /* "bz_pricing/core/credit_core.pyx":291
  *             du = du_arr[i]
  *             fl = fluxo_arr[i]
  *             r_desc = r_desc_arr[i]             # <<<<<<<<<<<<<<
- *             df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14 if du > 0 else 1.0
- *             pv_val = fl / df_val
+ *             t_ano = du / day_count_basis
+ *             df_val = compounding_factor_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0
 */
           __pyx_t_11 = __pyx_v_i;
           __pyx_v_r_desc = (*((double *) ( /* dim=0 */ (__pyx_v_r_desc_arr.data + __pyx_t_11 * __pyx_v_r_desc_arr.strides[0]) )));
 
-          /* "bz_pricing/core/credit_core.pyx":276
+          /* "bz_pricing/core/credit_core.pyx":292
  *             fl = fluxo_arr[i]
  *             r_desc = r_desc_arr[i]
- *             df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14 if du > 0 else 1.0             # <<<<<<<<<<<<<<
+ *             t_ano = du / day_count_basis             # <<<<<<<<<<<<<<
+ *             df_val = compounding_factor_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0
+ *             pv_val = fl / df_val
+*/
+          __pyx_v_t_ano = (((double)__pyx_v_du) / __pyx_v_day_count_basis);
+
+          /* "bz_pricing/core/credit_core.pyx":293
+ *             r_desc = r_desc_arr[i]
+ *             t_ano = du / day_count_basis
+ *             df_val = compounding_factor_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0             # <<<<<<<<<<<<<<
  *             pv_val = fl / df_val
  *             out_df[i] = df_val
 */
@@ -23361,7 +23652,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 
           if (__pyx_t_13) {
 
-            __pyx_t_12 = (trunc((pow((1.0 + __pyx_v_r_desc), (((double)__pyx_v_du) / 252.0)) * 1e14)) / 1e14);
+            __pyx_t_12 = __pyx_f_10bz_pricing_4core_8discount_compounding_factor_c(__pyx_v_r_desc, __pyx_v_t_ano, __pyx_v_compounding, __pyx_v_freq, __pyx_v_df_trunc_decimals);
           } else {
 
             __pyx_t_12 = 1.0;
@@ -23369,17 +23660,17 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 
           __pyx_v_df_val = __pyx_t_12;
 
-          /* "bz_pricing/core/credit_core.pyx":277
- *             r_desc = r_desc_arr[i]
- *             df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14 if du > 0 else 1.0
+          /* "bz_pricing/core/credit_core.pyx":294
+ *             t_ano = du / day_count_basis
+ *             df_val = compounding_factor_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0
  *             pv_val = fl / df_val             # <<<<<<<<<<<<<<
  *             out_df[i] = df_val
  *             out_pv[i] = pv_val
 */
           __pyx_v_pv_val = (__pyx_v_fl / __pyx_v_df_val);
 
-          /* "bz_pricing/core/credit_core.pyx":278
- *             df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14 if du > 0 else 1.0
+          /* "bz_pricing/core/credit_core.pyx":295
+ *             df_val = compounding_factor_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0
  *             pv_val = fl / df_val
  *             out_df[i] = df_val             # <<<<<<<<<<<<<<
  *             out_pv[i] = pv_val
@@ -23388,7 +23679,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
           __pyx_t_11 = __pyx_v_i;
           *__Pyx_BufPtrStrided1d(__pyx_t_5numpy_float64_t *, __pyx_pybuffernd_out_df.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out_df.diminfo[0].strides) = __pyx_v_df_val;
 
-          /* "bz_pricing/core/credit_core.pyx":279
+          /* "bz_pricing/core/credit_core.pyx":296
  *             pv_val = fl / df_val
  *             out_df[i] = df_val
  *             out_pv[i] = pv_val             # <<<<<<<<<<<<<<
@@ -23398,64 +23689,55 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
           __pyx_t_11 = __pyx_v_i;
           *__Pyx_BufPtrStrided1d(__pyx_t_5numpy_float64_t *, __pyx_pybuffernd_out_pv.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out_pv.diminfo[0].strides) = __pyx_v_pv_val;
 
-          /* "bz_pricing/core/credit_core.pyx":281
+          /* "bz_pricing/core/credit_core.pyx":298
  *             out_pv[i] = pv_val
  * 
  *             total_pv += pv_val             # <<<<<<<<<<<<<<
- *             t_ano = du / 252.0
  *             sum_du_pv += du * pv_val
+ *             sum_t_pv += t_ano * pv_val
 */
           __pyx_v_total_pv = (__pyx_v_total_pv + __pyx_v_pv_val);
 
-          /* "bz_pricing/core/credit_core.pyx":282
+          /* "bz_pricing/core/credit_core.pyx":299
  * 
  *             total_pv += pv_val
- *             t_ano = du / 252.0             # <<<<<<<<<<<<<<
- *             sum_du_pv += du * pv_val
- *             sum_t_pv += t_ano * pv_val
-*/
-          __pyx_v_t_ano = (((double)__pyx_v_du) / 252.0);
-
-          /* "bz_pricing/core/credit_core.pyx":283
- *             total_pv += pv_val
- *             t_ano = du / 252.0
  *             sum_du_pv += du * pv_val             # <<<<<<<<<<<<<<
  *             sum_t_pv += t_ano * pv_val
- *             sum_dmod_pv += (t_ano / (1.0 + r_desc)) * pv_val
+ *             sum_dmod_pv += modified_duration_weight_c(t_ano, r_desc, compounding, freq) * pv_val
 */
           __pyx_v_sum_du_pv = (__pyx_v_sum_du_pv + (__pyx_v_du * __pyx_v_pv_val));
 
-          /* "bz_pricing/core/credit_core.pyx":284
- *             t_ano = du / 252.0
+          /* "bz_pricing/core/credit_core.pyx":300
+ *             total_pv += pv_val
  *             sum_du_pv += du * pv_val
  *             sum_t_pv += t_ano * pv_val             # <<<<<<<<<<<<<<
- *             sum_dmod_pv += (t_ano / (1.0 + r_desc)) * pv_val
- *             sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + r_desc) * (1.0 + r_desc))) * pv_val
+ *             sum_dmod_pv += modified_duration_weight_c(t_ano, r_desc, compounding, freq) * pv_val
+ *             sum_conv_pv += convexity_weight_c(t_ano, r_desc, compounding, freq) * pv_val
 */
           __pyx_v_sum_t_pv = (__pyx_v_sum_t_pv + (__pyx_v_t_ano * __pyx_v_pv_val));
 
-          /* "bz_pricing/core/credit_core.pyx":285
+          /* "bz_pricing/core/credit_core.pyx":301
  *             sum_du_pv += du * pv_val
  *             sum_t_pv += t_ano * pv_val
- *             sum_dmod_pv += (t_ano / (1.0 + r_desc)) * pv_val             # <<<<<<<<<<<<<<
- *             sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + r_desc) * (1.0 + r_desc))) * pv_val
+ *             sum_dmod_pv += modified_duration_weight_c(t_ano, r_desc, compounding, freq) * pv_val             # <<<<<<<<<<<<<<
+ *             sum_conv_pv += convexity_weight_c(t_ano, r_desc, compounding, freq) * pv_val
  * 
 */
-          __pyx_v_sum_dmod_pv = (__pyx_v_sum_dmod_pv + ((__pyx_v_t_ano / (1.0 + __pyx_v_r_desc)) * __pyx_v_pv_val));
+          __pyx_v_sum_dmod_pv = (__pyx_v_sum_dmod_pv + (__pyx_f_10bz_pricing_4core_8discount_modified_duration_weight_c(__pyx_v_t_ano, __pyx_v_r_desc, __pyx_v_compounding, __pyx_v_freq) * __pyx_v_pv_val));
 
-          /* "bz_pricing/core/credit_core.pyx":286
+          /* "bz_pricing/core/credit_core.pyx":302
  *             sum_t_pv += t_ano * pv_val
- *             sum_dmod_pv += (t_ano / (1.0 + r_desc)) * pv_val
- *             sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + r_desc) * (1.0 + r_desc))) * pv_val             # <<<<<<<<<<<<<<
+ *             sum_dmod_pv += modified_duration_weight_c(t_ano, r_desc, compounding, freq) * pv_val
+ *             sum_conv_pv += convexity_weight_c(t_ano, r_desc, compounding, freq) * pv_val             # <<<<<<<<<<<<<<
  * 
  *     cdef double pu = 0.0 if n == 0 else (trunc(total_pv * value_scale) / value_scale)
 */
-          __pyx_v_sum_conv_pv = (__pyx_v_sum_conv_pv + (((__pyx_v_t_ano * (__pyx_v_t_ano + 1.0)) / ((1.0 + __pyx_v_r_desc) * (1.0 + __pyx_v_r_desc))) * __pyx_v_pv_val));
+          __pyx_v_sum_conv_pv = (__pyx_v_sum_conv_pv + (__pyx_f_10bz_pricing_4core_8discount_convexity_weight_c(__pyx_v_t_ano, __pyx_v_r_desc, __pyx_v_compounding, __pyx_v_freq) * __pyx_v_pv_val));
         }
 
       }
 
-      /* "bz_pricing/core/credit_core.pyx":271
+      /* "bz_pricing/core/credit_core.pyx":287
  *     cdef double sum_dmod_pv = 0.0, sum_conv_pv = 0.0
  * 
  *     with nogil:             # <<<<<<<<<<<<<<
@@ -23472,8 +23754,8 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
       }
   }
 
-  /* "bz_pricing/core/credit_core.pyx":288
- *             sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + r_desc) * (1.0 + r_desc))) * pv_val
+  /* "bz_pricing/core/credit_core.pyx":304
+ *             sum_conv_pv += convexity_weight_c(t_ano, r_desc, compounding, freq) * pv_val
  * 
  *     cdef double pu = 0.0 if n == 0 else (trunc(total_pv * value_scale) / value_scale)             # <<<<<<<<<<<<<<
  *     cdef double dur_du = 0.0, dur_anos = 0.0, d_mod = 0.0, dv01 = 0.0, conv = 0.0
@@ -23491,7 +23773,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 
   __pyx_v_pu = __pyx_t_12;
 
-  /* "bz_pricing/core/credit_core.pyx":289
+  /* "bz_pricing/core/credit_core.pyx":305
  * 
  *     cdef double pu = 0.0 if n == 0 else (trunc(total_pv * value_scale) / value_scale)
  *     cdef double dur_du = 0.0, dur_anos = 0.0, d_mod = 0.0, dv01 = 0.0, conv = 0.0             # <<<<<<<<<<<<<<
@@ -23504,7 +23786,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
   __pyx_v_dv01 = 0.0;
   __pyx_v_conv = 0.0;
 
-  /* "bz_pricing/core/credit_core.pyx":290
+  /* "bz_pricing/core/credit_core.pyx":306
  *     cdef double pu = 0.0 if n == 0 else (trunc(total_pv * value_scale) / value_scale)
  *     cdef double dur_du = 0.0, dur_anos = 0.0, d_mod = 0.0, dv01 = 0.0, conv = 0.0
  *     if total_pv > 0.0:             # <<<<<<<<<<<<<<
@@ -23516,7 +23798,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
   if (__pyx_t_13) {
 
 
-    /* "bz_pricing/core/credit_core.pyx":291
+    /* "bz_pricing/core/credit_core.pyx":307
  *     cdef double dur_du = 0.0, dur_anos = 0.0, d_mod = 0.0, dv01 = 0.0, conv = 0.0
  *     if total_pv > 0.0:
  *         dur_du = trunc((sum_du_pv / total_pv) * 100.0) / 100.0             # <<<<<<<<<<<<<<
@@ -23525,7 +23807,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 */
     __pyx_v_dur_du = (trunc(((__pyx_v_sum_du_pv / __pyx_v_total_pv) * 100.0)) / 100.0);
 
-    /* "bz_pricing/core/credit_core.pyx":292
+    /* "bz_pricing/core/credit_core.pyx":308
  *     if total_pv > 0.0:
  *         dur_du = trunc((sum_du_pv / total_pv) * 100.0) / 100.0
  *         dur_anos = sum_t_pv / total_pv             # <<<<<<<<<<<<<<
@@ -23534,7 +23816,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 */
     __pyx_v_dur_anos = (__pyx_v_sum_t_pv / __pyx_v_total_pv);
 
-    /* "bz_pricing/core/credit_core.pyx":293
+    /* "bz_pricing/core/credit_core.pyx":309
  *         dur_du = trunc((sum_du_pv / total_pv) * 100.0) / 100.0
  *         dur_anos = sum_t_pv / total_pv
  *         d_mod = sum_dmod_pv / total_pv             # <<<<<<<<<<<<<<
@@ -23543,7 +23825,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 */
     __pyx_v_d_mod = (__pyx_v_sum_dmod_pv / __pyx_v_total_pv);
 
-    /* "bz_pricing/core/credit_core.pyx":294
+    /* "bz_pricing/core/credit_core.pyx":310
  *         dur_anos = sum_t_pv / total_pv
  *         d_mod = sum_dmod_pv / total_pv
  *         dv01 = pu * d_mod * 0.0001             # <<<<<<<<<<<<<<
@@ -23552,7 +23834,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 */
     __pyx_v_dv01 = ((__pyx_v_pu * __pyx_v_d_mod) * 0.0001);
 
-    /* "bz_pricing/core/credit_core.pyx":295
+    /* "bz_pricing/core/credit_core.pyx":311
  *         d_mod = sum_dmod_pv / total_pv
  *         dv01 = pu * d_mod * 0.0001
  *         conv = sum_conv_pv / total_pv             # <<<<<<<<<<<<<<
@@ -23561,7 +23843,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 */
     __pyx_v_conv = (__pyx_v_sum_conv_pv / __pyx_v_total_pv);
 
-    /* "bz_pricing/core/credit_core.pyx":290
+    /* "bz_pricing/core/credit_core.pyx":306
  *     cdef double pu = 0.0 if n == 0 else (trunc(total_pv * value_scale) / value_scale)
  *     cdef double dur_du = 0.0, dur_anos = 0.0, d_mod = 0.0, dv01 = 0.0, conv = 0.0
  *     if total_pv > 0.0:             # <<<<<<<<<<<<<<
@@ -23570,55 +23852,55 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
 */
   }
 
-  /* "bz_pricing/core/credit_core.pyx":297
+  /* "bz_pricing/core/credit_core.pyx":313
  *         conv = sum_conv_pv / total_pv
  * 
  *     return (out_df, out_pv, (pu, dur_du, dur_anos, d_mod, dv01, conv))             # <<<<<<<<<<<<<<
  * 
  * 
 */
-  __pyx_t_1 = PyFloat_FromDouble(__pyx_v_pu); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_1 = PyFloat_FromDouble(__pyx_v_pu); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_6 = PyFloat_FromDouble(__pyx_v_dur_du); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_6 = PyFloat_FromDouble(__pyx_v_dur_du); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
-  __pyx_t_3 = PyFloat_FromDouble(__pyx_v_dur_anos); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_3 = PyFloat_FromDouble(__pyx_v_dur_anos); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_2 = PyFloat_FromDouble(__pyx_v_d_mod); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_2 = PyFloat_FromDouble(__pyx_v_d_mod); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_5 = PyFloat_FromDouble(__pyx_v_dv01); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_5 = PyFloat_FromDouble(__pyx_v_dv01); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_4 = PyFloat_FromDouble(__pyx_v_conv); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_4 = PyFloat_FromDouble(__pyx_v_conv); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
-  __pyx_t_14 = PyTuple_New(6); if (unlikely(!__pyx_t_14)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_14 = PyTuple_New(6); if (unlikely(!__pyx_t_14)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_14);
   __Pyx_GIVEREF(__pyx_t_1);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 0, __pyx_t_1) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 0, __pyx_t_1) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_6);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 1, __pyx_t_6) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 1, __pyx_t_6) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_3);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 2, __pyx_t_3) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 2, __pyx_t_3) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_2);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 3, __pyx_t_2) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 3, __pyx_t_2) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_5);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 4, __pyx_t_5) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 4, __pyx_t_5) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_4);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 5, __pyx_t_4) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_14, 5, __pyx_t_4) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __pyx_t_1 = 0;
   __pyx_t_6 = 0;
   __pyx_t_3 = 0;
   __pyx_t_2 = 0;
   __pyx_t_5 = 0;
   __pyx_t_4 = 0;
-  __pyx_t_4 = PyTuple_New(3); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 297, __pyx_L1_error)
+  __pyx_t_4 = PyTuple_New(3); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 313, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_INCREF((PyObject *)__pyx_v_out_df);
   __Pyx_GIVEREF((PyObject *)__pyx_v_out_df);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 0, ((PyObject *)__pyx_v_out_df)) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 0, ((PyObject *)__pyx_v_out_df)) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __Pyx_INCREF((PyObject *)__pyx_v_out_pv);
   __Pyx_GIVEREF((PyObject *)__pyx_v_out_pv);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 1, ((PyObject *)__pyx_v_out_pv)) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 1, ((PyObject *)__pyx_v_out_pv)) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_14);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 2, __pyx_t_14) != (0)) __PYX_ERR(0, 297, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 2, __pyx_t_14) != (0)) __PYX_ERR(0, 313, __pyx_L1_error);
   __pyx_t_14 = 0;
   {
     PyObject *__pyx_temp;
@@ -23631,7 +23913,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_
   __pyx_t_4 = 0;
   goto __pyx_L0;
 
-  /* "bz_pricing/core/credit_core.pyx":254
+  /* "bz_pricing/core/credit_core.pyx":266
  * 
  * 
  * cpdef tuple compute_custom_credit_flows(             # <<<<<<<<<<<<<<
@@ -23700,7 +23982,7 @@ PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
 PyObject *__pyx_args, PyObject *__pyx_kwds
 #endif
 ); /*proto*/
-PyDoc_STRVAR(__pyx_doc_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows, "Calcula fatores de desconto T-14, valor presente e m\303\251tricas de risco para fluxos customizados.");
+PyDoc_STRVAR(__pyx_doc_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows, "Calcula fatores de desconto, valor presente e m\303\251tricas de risco para fluxos customizados.");
 static PyMethodDef __pyx_mdef_10bz_pricing_4core_11credit_core_9compute_custom_credit_flows = {"compute_custom_credit_flows", (PyCFunction)(void(*)(void))(__Pyx_PyCFunction_FastCallWithKeywords)__pyx_pw_10bz_pricing_4core_11credit_core_9compute_custom_credit_flows, __Pyx_METH_FASTCALL|METH_KEYWORDS, __pyx_doc_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows};
 static PyObject *__pyx_pw_10bz_pricing_4core_11credit_core_9compute_custom_credit_flows(PyObject *__pyx_self, 
 #if CYTHON_VECTORCALL
@@ -23713,11 +23995,15 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_memviewslice __pyx_v_fluxo_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
   __Pyx_memviewslice __pyx_v_r_desc_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
   double __pyx_v_value_scale;
+  double __pyx_v_day_count_basis;
+  int __pyx_v_compounding;
+  int __pyx_v_freq;
+  int __pyx_v_df_trunc_decimals;
   #if !CYTHON_VECTORCALL
   CYTHON_UNUSED Py_ssize_t __pyx_nargs;
   #endif
   CYTHON_UNUSED PyObject *const *__pyx_kwvalues;
-  PyObject* values[4] = {0,0,0,0};
+  PyObject* values[8] = {0,0,0,0,0,0,0,0};
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
@@ -23733,55 +24019,110 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   #endif
   __pyx_kwvalues = __Pyx_KwValues_FASTCALL(__pyx_args, __pyx_nargs);
   {
-    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_du_arr,&__pyx_mstate_global->__pyx_n_u_fluxo_arr,&__pyx_mstate_global->__pyx_n_u_r_desc_arr,&__pyx_mstate_global->__pyx_n_u_value_scale,0};
+    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_du_arr,&__pyx_mstate_global->__pyx_n_u_fluxo_arr,&__pyx_mstate_global->__pyx_n_u_r_desc_arr,&__pyx_mstate_global->__pyx_n_u_value_scale,&__pyx_mstate_global->__pyx_n_u_day_count_basis,&__pyx_mstate_global->__pyx_n_u_compounding,&__pyx_mstate_global->__pyx_n_u_freq,&__pyx_mstate_global->__pyx_n_u_df_trunc_decimals,0};
     const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
-    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 254, __pyx_L3_error)
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 266, __pyx_L3_error)
     if (__pyx_kwds_len > 0) {
       switch (__pyx_nargs) {
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
         case  4:
         values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 254, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 266, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  3:
         values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 254, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 266, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  2:
         values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 254, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 266, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  1:
         values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 254, __pyx_L3_error)
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 266, __pyx_L3_error)
         CYTHON_FALLTHROUGH;
         case  0: break;
         default: goto __pyx_L5_argtuple_error;
       }
       const Py_ssize_t kwd_pos_args = __pyx_nargs;
-      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "compute_custom_credit_flows", 0) < (0)) __PYX_ERR(0, 254, __pyx_L3_error)
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "compute_custom_credit_flows", 0) < (0)) __PYX_ERR(0, 266, __pyx_L3_error)
       for (Py_ssize_t i = __pyx_nargs; i < 4; i++) {
-        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("compute_custom_credit_flows", 1, 4, 4, i); __PYX_ERR(0, 254, __pyx_L3_error) }
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("compute_custom_credit_flows", 0, 4, 8, i); __PYX_ERR(0, 266, __pyx_L3_error) }
       }
-    } else if (unlikely(__pyx_nargs != 4)) {
-      goto __pyx_L5_argtuple_error;
     } else {
-      values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 254, __pyx_L3_error)
-      values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 254, __pyx_L3_error)
-      values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 254, __pyx_L3_error)
-      values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
-      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 254, __pyx_L3_error)
+      switch (__pyx_nargs) {
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 266, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  4:
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 266, __pyx_L3_error)
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 266, __pyx_L3_error)
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 266, __pyx_L3_error)
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 266, __pyx_L3_error)
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
     }
-    __pyx_v_du_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_du_arr.memview)) __PYX_ERR(0, 255, __pyx_L3_error)
-    __pyx_v_fluxo_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_fluxo_arr.memview)) __PYX_ERR(0, 256, __pyx_L3_error)
-    __pyx_v_r_desc_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_r_desc_arr.memview)) __PYX_ERR(0, 257, __pyx_L3_error)
-    __pyx_v_value_scale = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_value_scale == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 258, __pyx_L3_error)
+    __pyx_v_du_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_du_arr.memview)) __PYX_ERR(0, 267, __pyx_L3_error)
+    __pyx_v_fluxo_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_fluxo_arr.memview)) __PYX_ERR(0, 268, __pyx_L3_error)
+    __pyx_v_r_desc_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_r_desc_arr.memview)) __PYX_ERR(0, 269, __pyx_L3_error)
+    __pyx_v_value_scale = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_value_scale == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 270, __pyx_L3_error)
+    if (values[4]) {
+      __pyx_v_day_count_basis = __Pyx_PyFloat_AsDouble(values[4]); if (unlikely((__pyx_v_day_count_basis == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 271, __pyx_L3_error)
+    } else {
+      __pyx_v_day_count_basis = ((double)252.0);
+    }
+    if (values[5]) {
+      __pyx_v_compounding = __Pyx_PyLong_As_int(values[5]); if (unlikely((__pyx_v_compounding == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 272, __pyx_L3_error)
+    } else {
+      __pyx_v_compounding = __pyx_mstate_global->__pyx_k__7;
+    }
+    if (values[6]) {
+      __pyx_v_freq = __Pyx_PyLong_As_int(values[6]); if (unlikely((__pyx_v_freq == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 273, __pyx_L3_error)
+    } else {
+      __pyx_v_freq = ((int)1);
+    }
+    if (values[7]) {
+      __pyx_v_df_trunc_decimals = __Pyx_PyLong_As_int(values[7]); if (unlikely((__pyx_v_df_trunc_decimals == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 274, __pyx_L3_error)
+    } else {
+      __pyx_v_df_trunc_decimals = ((int)14);
+    }
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("compute_custom_credit_flows", 1, 4, 4, __pyx_nargs); __PYX_ERR(0, 254, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("compute_custom_credit_flows", 0, 4, 8, __pyx_nargs); __PYX_ERR(0, 266, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -23795,7 +24136,7 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  __pyx_r = __pyx_pf_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows(__pyx_self, __pyx_v_du_arr, __pyx_v_fluxo_arr, __pyx_v_r_desc_arr, __pyx_v_value_scale);
+  __pyx_r = __pyx_pf_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows(__pyx_self, __pyx_v_du_arr, __pyx_v_fluxo_arr, __pyx_v_r_desc_arr, __pyx_v_value_scale, __pyx_v_day_count_basis, __pyx_v_compounding, __pyx_v_freq, __pyx_v_df_trunc_decimals);
 
   /* function exit code */
   for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
@@ -23805,22 +24146,32 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __PYX_XCLEAR_MEMVIEW(&__pyx_v_fluxo_arr, 1);
   __PYX_XCLEAR_MEMVIEW(&__pyx_v_r_desc_arr, 1);
 
+
+
+
+
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_fluxo_arr, __Pyx_memviewslice __pyx_v_r_desc_arr, double __pyx_v_value_scale) {
+static PyObject *__pyx_pf_10bz_pricing_4core_11credit_core_8compute_custom_credit_flows(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_du_arr, __Pyx_memviewslice __pyx_v_fluxo_arr, __Pyx_memviewslice __pyx_v_r_desc_arr, double __pyx_v_value_scale, double __pyx_v_day_count_basis, int __pyx_v_compounding, int __pyx_v_freq, int __pyx_v_df_trunc_decimals) {
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
   PyObject *__pyx_t_1 = NULL;
+  struct __pyx_opt_args_10bz_pricing_4core_11credit_core_compute_custom_credit_flows __pyx_t_2;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("compute_custom_credit_flows", 0);
-  if (unlikely(!__pyx_v_du_arr.memview)) { __Pyx_RaiseUnboundLocalError("du_arr"); __PYX_ERR(0, 254, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_fluxo_arr.memview)) { __Pyx_RaiseUnboundLocalError("fluxo_arr"); __PYX_ERR(0, 254, __pyx_L1_error) }
-  if (unlikely(!__pyx_v_r_desc_arr.memview)) { __Pyx_RaiseUnboundLocalError("r_desc_arr"); __PYX_ERR(0, 254, __pyx_L1_error) }
-  __pyx_t_1 = __pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_flows(__pyx_v_du_arr, __pyx_v_fluxo_arr, __pyx_v_r_desc_arr, __pyx_v_value_scale, 1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 254, __pyx_L1_error)
+  if (unlikely(!__pyx_v_du_arr.memview)) { __Pyx_RaiseUnboundLocalError("du_arr"); __PYX_ERR(0, 266, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_fluxo_arr.memview)) { __Pyx_RaiseUnboundLocalError("fluxo_arr"); __PYX_ERR(0, 266, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_r_desc_arr.memview)) { __Pyx_RaiseUnboundLocalError("r_desc_arr"); __PYX_ERR(0, 266, __pyx_L1_error) }
+  __pyx_t_2.__pyx_n = 4;
+  __pyx_t_2.day_count_basis = __pyx_v_day_count_basis;
+  __pyx_t_2.compounding = __pyx_v_compounding;
+  __pyx_t_2.freq = __pyx_v_freq;
+  __pyx_t_2.df_trunc_decimals = __pyx_v_df_trunc_decimals;
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_11credit_core_compute_custom_credit_flows(__pyx_v_du_arr, __pyx_v_fluxo_arr, __pyx_v_r_desc_arr, __pyx_v_value_scale, 1, &__pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 266, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   {
     PyObject *__pyx_temp;
@@ -25360,11 +25711,39 @@ static int __Pyx_modinit_Variable_import_code(__pyx_mstatetype *__pyx_mstate) {
 
 static int __Pyx_modinit_Function_import_code(__pyx_mstatetype *__pyx_mstate) {
   __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
   CYTHON_UNUSED_VAR(__pyx_mstate);
   __Pyx_RefNannySetupContext("__Pyx_modinit_Function_import_code", 0);
   /*--- Function import code ---*/
+  {
+    __pyx_t_1 = PyImport_ImportModule("bz_pricing.core.discount"); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 1, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    const char * __pyx_import_signature = __Pyx_PyBytes_AsString(__pyx_mstate_global->__pyx_kp_b_double_double_double_int_int_dou);
+    #if !CYTHON_ASSUME_SAFE_MACROS
+    if (unlikely(!__pyx_import_signature)) __PYX_ERR(0, 1, __pyx_L1_error)
+    #endif
+    const char * __pyx_import_name = __pyx_import_signature + 74;
+    void (**const __pyx_import_pointers[])(void) = {(void (**)(void))&__pyx_f_10bz_pricing_4core_8discount_convexity_weight_c, (void (**)(void))&__pyx_f_10bz_pricing_4core_8discount_modified_duration_weight_c, (void (**)(void))&__pyx_f_10bz_pricing_4core_8discount_compounding_factor_c, (void (**)(void)) NULL};
+    void (**const *__pyx_import_pointer)(void) = __pyx_import_pointers;
+    const char *__pyx_import_current_signature = __pyx_import_signature;
+    while (*__pyx_import_pointer) {
+      if (__Pyx_ImportFunction_3_3_0(__pyx_t_1, __pyx_import_name, *__pyx_import_pointer, __pyx_import_current_signature) < (0)) __PYX_ERR(0, 1, __pyx_L1_error)
+      ++__pyx_import_pointer;
+      __pyx_import_name = strchr(__pyx_import_name, '\0') + 1;
+      __pyx_import_signature = strchr(__pyx_import_signature, '\0') + 1;
+      if (*__pyx_import_signature != '\0') __pyx_import_current_signature = __pyx_import_signature;
+    }
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  }
   __Pyx_RefNannyFinishContext();
   return 0;
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_RefNannyFinishContext();
+  return -1;
 }
 
 #if CYTHON_PEP489_MULTI_PHASE_INIT
@@ -25646,7 +26025,7 @@ __Pyx_RefNannySetupContext("PyInit_credit_core", 0);
   if (unlikely((__Pyx_modinit_Exttype___pyx_memoryviewslice_obj(__pyx_mstate) < 0))) __PYX_ERR(0, 1, __pyx_L1_error)
   if (unlikely((__Pyx_modinit_Type_import_code(__pyx_mstate) < 0))) __PYX_ERR(0, 1, __pyx_L1_error)
   (void)__Pyx_modinit_Variable_import_code(__pyx_mstate);
-  (void)__Pyx_modinit_Function_import_code(__pyx_mstate);
+  if (unlikely((__Pyx_modinit_Function_import_code(__pyx_mstate) < 0))) __PYX_ERR(0, 1, __pyx_L1_error)
   if (__Pyx_InitAfterSharedUtility() < (0)) __PYX_ERR(0, 1, __pyx_L1_error)
   /*--- Execution code ---*/
 
@@ -26155,85 +26534,106 @@ __Pyx_RefNannySetupContext("PyInit_credit_core", 0);
   if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_np, __pyx_t_4) < (0)) __PYX_ERR(0, 7, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":15
+  /* "bz_pricing/core/credit_core.pyx":22
  * 
  * 
  * cpdef tuple compute_credit_cashflows(             # <<<<<<<<<<<<<<
  *     int[:] du_desc,
  *     double[:] yf_period,
 */
-  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_1compute_credit_cashflows, 0, __pyx_mstate_global->__pyx_n_u_compute_credit_cashflows, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[0])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 15, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_1compute_credit_cashflows, 0, __pyx_mstate_global->__pyx_n_u_compute_credit_cashflows, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[0])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 22, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
   PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
   #endif
-  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_compute_credit_cashflows, __pyx_t_4) < (0)) __PYX_ERR(0, 15, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_compute_credit_cashflows, __pyx_t_4) < (0)) __PYX_ERR(0, 22, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":160
+  /* "bz_pricing/core/credit_core.pyx":172
+ *     double rate,
+ *     double day_count_basis=252.0,
+ *     int compounding=EXPONENTIAL_B3,             # <<<<<<<<<<<<<<
+ *     int freq=1,
+ * ) noexcept nogil:
+*/
+
+  __pyx_mstate_global->__pyx_k__5 = __pyx_e_10bz_pricing_4core_11conventions_EXPONENTIAL_B3;
+
+
+  /* "bz_pricing/core/credit_core.pyx":167
  * 
  * 
  * cpdef double evaluate_gross_up_pv(             # <<<<<<<<<<<<<<
  *     int[:] du_arr,
  *     double[:] flows_arr,
 */
-  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_3evaluate_gross_up_pv, 0, __pyx_mstate_global->__pyx_n_u_evaluate_gross_up_pv, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[1])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 160, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyLong_From_enum____pyx_t_10bz_pricing_4core_11conventions_CompoundingType(__pyx_e_10bz_pricing_4core_11conventions_EXPONENTIAL_B3); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 172, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  {
+    PyObject* __pyx_temp[3] = {__pyx_mstate_global->__pyx_float_252_0, __pyx_t_4, __pyx_mstate_global->__pyx_int_1};
+    __pyx_t_5 = __Pyx_PyTuple_FromArray(__pyx_temp, 3); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 167, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_5);
+  }
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_3evaluate_gross_up_pv, 0, __pyx_mstate_global->__pyx_n_u_evaluate_gross_up_pv, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[1])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 167, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
   PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
   #endif
-  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_evaluate_gross_up_pv, __pyx_t_4) < (0)) __PYX_ERR(0, 160, __pyx_L1_error)
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_t_5);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_evaluate_gross_up_pv, __pyx_t_4) < (0)) __PYX_ERR(0, 167, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":174
+  /* "bz_pricing/core/credit_core.pyx":186
  * 
  * 
  * cpdef double survival_probability_piecewise(             # <<<<<<<<<<<<<<
  *     double t,
  *     double[:] t_nodes,
 */
-  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_5survival_probability_piecewise, 0, __pyx_mstate_global->__pyx_n_u_survival_probability_piecewise, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[2])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 174, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_5survival_probability_piecewise, 0, __pyx_mstate_global->__pyx_n_u_survival_probability_piecewise, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[2])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 186, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
   PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
   #endif
-  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_survival_probability_piecewise, __pyx_t_4) < (0)) __PYX_ERR(0, 174, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_survival_probability_piecewise, __pyx_t_4) < (0)) __PYX_ERR(0, 186, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":219
+  /* "bz_pricing/core/credit_core.pyx":231
  *     double recovery_rate=0.40,
  *     double principal=1000.0,
  *     double[:] outstanding_notionals=None,             # <<<<<<<<<<<<<<
  * ):
  *     """
 */
-  __pyx_t_9 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(Py_None, PyBUF_WRITABLE); if (unlikely(!__pyx_t_9.memview)) __PYX_ERR(0, 219, __pyx_L1_error)
-  __pyx_mstate_global->__pyx_k__5 = __pyx_t_9;
+  __pyx_t_9 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(Py_None, PyBUF_WRITABLE); if (unlikely(!__pyx_t_9.memview)) __PYX_ERR(0, 231, __pyx_L1_error)
+  __pyx_mstate_global->__pyx_k__6 = __pyx_t_9;
 
   __pyx_t_9.memview = NULL;
   __pyx_t_9.data = NULL;
 
-  /* "bz_pricing/core/credit_core.pyx":213
+  /* "bz_pricing/core/credit_core.pyx":225
  * 
  * 
  * cpdef tuple risky_bond_pv(             # <<<<<<<<<<<<<<
  *     double[:] cf_vals,
  *     double[:] df_rf,
 */
-  __pyx_t_9 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(Py_None, PyBUF_WRITABLE); if (unlikely(!__pyx_t_9.memview)) __PYX_ERR(0, 219, __pyx_L1_error)
+  __pyx_t_9 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(Py_None, PyBUF_WRITABLE); if (unlikely(!__pyx_t_9.memview)) __PYX_ERR(0, 231, __pyx_L1_error)
 
-  /* "bz_pricing/core/credit_core.pyx":219
+  /* "bz_pricing/core/credit_core.pyx":231
  *     double recovery_rate=0.40,
  *     double principal=1000.0,
  *     double[:] outstanding_notionals=None,             # <<<<<<<<<<<<<<
  * ):
  *     """
 */
-  __pyx_t_4 = __pyx_memoryview_fromslice(__pyx_t_9, 1, (PyObject *(*)(char *)) __pyx_memview_get_double, (int (*)(char *, PyObject *)) __pyx_memview_set_double, 0);; if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 219, __pyx_L1_error)
+  __pyx_t_4 = __pyx_memoryview_fromslice(__pyx_t_9, 1, (PyObject *(*)(char *)) __pyx_memview_get_double, (int (*)(char *, PyObject *)) __pyx_memview_set_double, 0);; if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 231, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __PYX_XCLEAR_MEMVIEW(&__pyx_t_9, 1);; __pyx_t_9.memview = NULL; __pyx_t_9.data = NULL;
 
-  /* "bz_pricing/core/credit_core.pyx":213
+  /* "bz_pricing/core/credit_core.pyx":225
  * 
  * 
  * cpdef tuple risky_bond_pv(             # <<<<<<<<<<<<<<
@@ -26242,33 +26642,54 @@ __Pyx_RefNannySetupContext("PyInit_credit_core", 0);
 */
   {
     PyObject* __pyx_temp[3] = {__pyx_mstate_global->__pyx_float_0_40, __pyx_mstate_global->__pyx_float_1000_0, __pyx_t_4};
-    __pyx_t_5 = __Pyx_PyTuple_FromArray(__pyx_temp, 3); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 213, __pyx_L1_error)
+    __pyx_t_5 = __Pyx_PyTuple_FromArray(__pyx_temp, 3); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 225, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_5);
   }
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_7risky_bond_pv, 0, __pyx_mstate_global->__pyx_n_u_risky_bond_pv, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[3])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 213, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_7risky_bond_pv, 0, __pyx_mstate_global->__pyx_n_u_risky_bond_pv, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[3])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 225, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
   PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
   #endif
   __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_t_5);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_risky_bond_pv, __pyx_t_4) < (0)) __PYX_ERR(0, 213, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_risky_bond_pv, __pyx_t_4) < (0)) __PYX_ERR(0, 225, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-  /* "bz_pricing/core/credit_core.pyx":254
+  /* "bz_pricing/core/credit_core.pyx":272
+ *     double value_scale,
+ *     double day_count_basis=252.0,
+ *     int compounding=EXPONENTIAL_B3,             # <<<<<<<<<<<<<<
+ *     int freq=1,
+ *     int df_trunc_decimals=14,
+*/
+
+  __pyx_mstate_global->__pyx_k__7 = __pyx_e_10bz_pricing_4core_11conventions_EXPONENTIAL_B3;
+
+
+  /* "bz_pricing/core/credit_core.pyx":266
  * 
  * 
  * cpdef tuple compute_custom_credit_flows(             # <<<<<<<<<<<<<<
  *     int[:] du_arr,
  *     double[:] fluxo_arr,
 */
-  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_9compute_custom_credit_flows, 0, __pyx_mstate_global->__pyx_n_u_compute_custom_credit_flows, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[4])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 254, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyLong_From_enum____pyx_t_10bz_pricing_4core_11conventions_CompoundingType(__pyx_e_10bz_pricing_4core_11conventions_EXPONENTIAL_B3); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 272, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  {
+    PyObject* __pyx_temp[4] = {__pyx_mstate_global->__pyx_float_252_0, __pyx_t_4, __pyx_mstate_global->__pyx_int_1, __pyx_mstate_global->__pyx_int_14};
+    __pyx_t_5 = __Pyx_PyTuple_FromArray(__pyx_temp, 4); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 266, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_5);
+  }
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_11credit_core_9compute_custom_credit_flows, 0, __pyx_mstate_global->__pyx_n_u_compute_custom_credit_flows, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_credit_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[4])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 266, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
   PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
   #endif
-  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_compute_custom_credit_flows, __pyx_t_4) < (0)) __PYX_ERR(0, 254, __pyx_L1_error)
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_t_5);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_compute_custom_credit_flows, __pyx_t_4) < (0)) __PYX_ERR(0, 266, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
   /* "bz_pricing/core/credit_core.pyx":1
@@ -26387,7 +26808,7 @@ static int __Pyx_InitCachedConstants(__pyx_mstatetype *__pyx_mstate) {
   if (__Pyx_PyTuple_SET_ITEM(__pyx_mstate_global->__pyx_tuple[1], 0, __pyx_mstate_global->__pyx_slice[0]) != (0)) __PYX_ERR(1, 763, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_mstate_global->__pyx_tuple[1]);
 
-  /* "bz_pricing/core/credit_core.pyx":40
+  /* "bz_pricing/core/credit_core.pyx":47
  *     """
  *     cdef Py_ssize_t n = du_desc.shape[0]
  *     cdef np.ndarray[np.float64_t, ndim=1] out_taxa_cupom = np.zeros(n, dtype=np.float64)             # <<<<<<<<<<<<<<
@@ -26396,7 +26817,7 @@ static int __Pyx_InitCachedConstants(__pyx_mstatetype *__pyx_mstate) {
 */
   {
     PyObject* __pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
-    __pyx_mstate_global->__pyx_tuple[2] = __Pyx_PyTuple_FromArray(__pyx_temp, 1); if (unlikely(!__pyx_mstate_global->__pyx_tuple[2])) __PYX_ERR(0, 40, __pyx_L1_error)
+    __pyx_mstate_global->__pyx_tuple[2] = __Pyx_PyTuple_FromArray(__pyx_temp, 1); if (unlikely(!__pyx_mstate_global->__pyx_tuple[2])) __PYX_ERR(0, 47, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_mstate_global->__pyx_tuple[2]);
   }
   __Pyx_GIVEREF(__pyx_mstate_global->__pyx_tuple[2]);
@@ -26460,38 +26881,38 @@ static int __Pyx_InitConstants(__pyx_mstatetype *__pyx_mstate) {
   int __pyx_clineno = 0;
   CYTHON_UNUSED_VAR(__pyx_mstate);
   {
-    const struct { const unsigned int length: 8; } str_length_index[] = {{6},{8},{1},{2},{15},{23},{25},{32},{20},{22},{1},{1},{37},{45},{22},{179},{8},{15},{7},{6},{2},{9},{50},{38},{33},{35},{30},{37},{5},{8},{8},{15},{20},{12},{9},{17},{8},{8},{12},{10},{8},{10},{8},{7},{14},{11},{10},{19},{14},{12},{10},{17},{13},{12},{12},{19},{8},{13},{3},{15},{21},{18},{4},{27},{1},{7},{18},{24},{27},{5},{11},{5},{5},{15},{6},{7},{6},{9},{5},{20},{10},{16},{5},{7},{9},{9},{6},{7},{2},{5},{9},{5},{9},{5},{8},{12},{7},{4},{16},{4},{4},{2},{5},{3},{21},{4},{4},{3},{9},{4},{10},{8},{4},{13},{8},{13},{10},{5},{4},{5},{4},{4},{6},{30},{1},{7},{6},{6},{11},{6},{3},{1},{9},{5}};
-    const struct { const unsigned int length: 11; } bytes_length_index[] = {{1},{218},{67},{391},{217},{1109}};
+    const struct { const unsigned int length: 8; } str_length_index[] = {{6},{8},{1},{2},{15},{23},{25},{32},{20},{22},{1},{1},{37},{45},{22},{179},{8},{15},{7},{6},{2},{9},{50},{38},{33},{35},{30},{37},{5},{8},{8},{15},{20},{12},{9},{17},{8},{8},{12},{10},{8},{10},{8},{7},{14},{11},{10},{19},{14},{12},{10},{17},{13},{12},{12},{19},{8},{13},{3},{15},{21},{18},{4},{27},{1},{7},{18},{11},{24},{27},{5},{11},{15},{5},{17},{5},{15},{6},{7},{6},{9},{5},{20},{10},{16},{5},{7},{9},{9},{6},{7},{4},{2},{5},{9},{5},{9},{5},{8},{12},{7},{4},{16},{4},{4},{2},{5},{3},{21},{4},{4},{3},{9},{4},{10},{8},{4},{13},{8},{13},{10},{5},{4},{5},{4},{4},{6},{30},{1},{7},{6},{6},{11},{6},{3},{1},{9},{5}};
+    const struct { const unsigned int length: 11; } bytes_length_index[] = {{1},{140},{218},{89},{388},{217},{1103}};
     #ifndef CYTHON_COMPRESS_STRINGS
       #define CYTHON_COMPRESS_STRINGS 90
     #endif
-    #if (CYTHON_COMPRESS_STRINGS) == 1 /* compression: zlib (2203 bytes) */
-static const char cstring[] = "x\332\255UKs\323X\026\306\301!\206v\323q\342\274H\240\225@\010\314\004C\036\3204P=\2258P\244\273\350\301I\010\204\356*\325\225t\355\210\310\222\242\207cgf\301\322K-\265\324RK-\265\324\322K-\275\364O\340\047\364w%\047\270\233\256\236\251\232I\305\322}\234\347w\276s\304\021\213{\320\3444\341\003\025\255\037JO\270g\257h]3Z\3732=\341\264*\367L\324TK\256\331\232mrD\2258I6\230\340\037\217e\365\354\302\264\014Y\242\322\2000\247\031\177y\377\373\263s\311\037\376Q&\252\252Y\0341M\271\246r\226\306\031\224H\3674Uiq\365$\310\006\202\334V\033D\221%\256\256It\231\243M\035\2720\265$.1\277KU\315\260\014\242.-s5\230:\0236\017\211N\341\212#M\331\344~\326,\312Y\207@\242\334\262\0165\225\303\231D\025Y\240\006\261(\274\261\370`\325`B*\367\372\371\353{\353\217\327\223h\r\312p39\323\026D\005\201R\223\201&\330\262b\301\272\325\322\251Y\342\266\253\\K\2639\225\".d\241CnP\301:\244*gR\213-\270\245$gb\311\232\312C]VkK}\230\344\006e\332/\210b\322\022\221$\036rT\324\024\205\335i\252Y\"\202(\311&\021\024JU\366\254\211\262\231\256$UCBUb+\026\307\363\006\225l\221\362<\047\331\211EUS\357!\301\206L\024\334\212\262*[<\257\332u\275U\0225\203\226\352P\223\211a\220\026W%\262\222&!\327u ; e\327\211u\370\205\200i\210\367\205S^\007~H\345>\223\274/\"\000\270H\264\364V\323NBd*DQ4\021\210s\2513\211X\244\364\047\267i\361\030\372)o\314\322\306ny{\373\271\242\310\272)\233\273\364\330\246\252H\031\203K\237\311\314\363\257[M\374\266PI\376g\332\264vh\225\347\373h\003\rd\316\352\361yQ\243\226l\321:;\220\230\016\376\252\266*\2627\256\3143\2554O\266\252\023YM\336\232d+\311\235J\352\351\233\271\347y$\313\213\207T<2\355z\272\353[aK\306\225te\253\272,\036\301\302s\365L\256a1\024\230\215c\233(gf\317\ny\276\022\023\372\016\034\320&\333\200[\347\241\230\003\241\237\257?\353Y\324d\271\310&+\217f\203\304\024\264:\203\236\027\354j\025M\001L-\371\224\210D\343MM0(\337\200\230\331REY+\235\353\231\0021\351\347\332\247,\031\250\275(Vyt\243)*\020\346\001\035\372T\244\002\021\217D\255\256\333,\254\27601\017\253\212vb\236\237\333\246""\245\325\317\256\373W\266j\341\241#\r\326\264R\2257\252\022\3034y\260\204\322\021\047\331<\330\205\047x#\202&\230\032\0240\047\235N\r\003q!&\233\345Z34\260\300\326y\275A\033TeA\263\036\2624\203\047\242a\023I\003/\252\n\251\231\210\200X\217\326\223@\230\365\252b7\265d\241\031\350\212\376\010\222%\2146\332d\320\002\021\203`!\311x\350\340\026\026\240\232\231>N\251B\352\202D\320\340\010\022\223\216\21596\336\222F\324\025Y\204o\003:\254\246\230\226uUO\372\020\t\002yT\024gj\215\215\007\214\005\000\254\003R\235\032\242\256\351\250\005\212\244\023\345\230\027\253F\202\001\213\223\031K\336\310\033\205\321\032\324h\361\351\246&\233x\031\262y\324\342\005M\225\200\006h\323\037&I\047\262\200\341\024\275nQ\035\205\301\317\2601\023m\243!\003K\324_\023\210 +\262\325\342u\231\212\364\004c\311\262\322\354\300uDg\353\350\365\004x\312\233`[\2724\033*i\266\252<b\2275\351\224\242\036\377\374\230\371\224\273pm\266;1\331\275\265\370\351\352\205\341\031w\304mx\025\217\364\262\323n\246\233\275\346\316w\2633n\241\377\300\266\227\3756\376\366a\3606\334\350]\276\322\315\345\333\317\235\t\2078\307\335\374\204\263\347\026 \237\237t\250\273\342n\260\223\267\356\206\273\353\ry8\235rN\\\342\232\336\202\367\322\337\364Iz\273\351b\361M\373\304\021\340mt6\236}\020d\202\311\370\273\037;\363\335\321\031\267\010\345\234?\344cs\315-aq7X\205\353\3150Q\2570W\210t\312i\272\206\207\360\362\355\027\316\222;\3116\310,\317\322\271\344V\275\r\257\322\3132\361l\256=\334~\343\314;+\335\334\325\266\354\034\273\027\335U\270\310xEo\307k\370\373\301JP\016\214\020\246\276j\257\300\304\325\001\023\335\354\032\234\357\207+a9lD;\321\361\027\007\237\256\\\030\236\213g\227\343\345g\341F7{#\276\261\022\024\376\210R\301\231\204\337\014[\314\270\363\356\nK\344\275{\354e\330\342\rN\326\200\222\345\255z\357\374\335`(X\n\307\302G\321X\364\270\263\326\021\342\327o\343\267\357\230\340\256;\304\220\036C.\017\231\261\376\242\227gU\313\027\235\262c\240^\371\031w<\205x\032Y\010\314\307\234\373\302\273\351\355\371c\376\367\301f\200\233""\353\356\276\267\346UQ\222j\260\025f\201\355a$v\212\235\235\316i|\360K\374\313\257\014:V(\321\233\366\047|\342\267\302\241\360^dt\030\047\342\231\273\376\365@\211\226;\244\233\035\371\330r\206\234\371n\256\200\\\005\367\n*\375\243/\004#\t\240\271q\347\373$\224\334\250\223O\027\337\264Mg\301y\341.\200*\330\374\033\245@\235\362\355\227\316\266\273\007g\327\202\357\302\333Q\006e\030\2730\234\373h\264\307\333\211 \200\237>\243)\363\372\371\242\227\235\005\240\214\252\240\365\360\345\301b+\t\326\271\257\332\353m\303)$\200\261\335j{\327\031I\3531\355f\3352\2503\346\241&\343\316\032+\027\316s_\267\337:\033}\300\241\261\326\026\234\276t\222E\301\231r3n\241\227\275\322^\206\212\341\216\261\020F>Z\260]a\236\021\343\250\223M*\222\\1\023\244}\354\260\304\036\014t\\7\3734\\\r\367\243\225\250\0345\000?\322|\024\010\341\245\220\204ft\2733\204\216\310>\t\027\302\027\321|\264\026U;\233\014\363\377H\311K\027\206\027\275\215^v.\236\273\347W\030,\377\005C\223\214\330\342Z\332\307Eg+=\351S\265\227gU\030e}\307\210;:\007\340\216\275\254\267\t\036\225}#(tG\307\001{q\366\234\314\373\376:\316\247@\235\371n\361\272\373\306\233\007\351\210g\371\253\376\233`!x\031nECi\222\275\344:\245\316E\364\343\026t\356D7\221L\263c\304\0254\300A|\360\2369XK\206F\361\226W\366\216\375\\p\t`1\372\222\036\2166z\230\036\023\311\274\231\367\326=\303\237\016\306\301\367Z\270\323\007j\224K\3230\235\233\030\014i\270S\310~z\321\333\3653~\321\337\361\355`3~\364\262\223\351N\317\272O=\321/t\347\226\342\245\307\210g9\022:\231\336\334\222\367/\304\376ShD\205\356\364\002f\034\224+\335i\346\235m\275G\350\262\047\250\306jx\020\221\001+w\374\213\376\212\277\205\356\276\033\256\205B\22497\374\267h3:\212+\273\361\356^o\356& \022|\\.z\357\023P\347n3}\377\026\220\271\034N\364\025\275\223d;\026\256\014\270/\336@\352\r\314\264\323`\022\3557\023\001\365\005\364}\305\223\374\005\177;8\000\251\254h5\252\364\223^\360\026\201a\036\010QD[\351}q0z\303\245(#\213c\006\034|\325\031\353\254\364F\331\327!)\204\010j\257aL\226Q\321\207A6^\377""\251\263\336i\304o\336\305\357\016\230gf\354\n\260z\205I\006\240\031\366\305yo*\276Sf\333\005\3576 \237\r\236#\213\247\030>\223\254\320\007\311\3649\214\017?\304\037\216\272\220.\364@\277_Y{\366\362p\354>LGf\205}l\330\244+\270\213\356\361\3774\022\343\277\263\016\254\374\331L\324:\273\361\353\275xo?\336\257\30559\226?\374\325Xd\237\312d\022%\337P\2060{\364\376O\023r\270\233\273\374\273\377\313_\267\337\2411O\020\361\306oG\242\314\333";
-    PyObject *data = __Pyx_DecompressString(cstring, 2203, 1);
+    #if (CYTHON_COMPRESS_STRINGS) == 1 /* compression: zlib (2332 bytes) */
+static const char cstring[] = "x\332\255UK[\324h\026\026,\265\264\321\246\020\220\233v@\021\235A\224\213\227Q\237\236\007P\037\351\036{\004\024o\343\344\371\222|)\"\251\244\310\245\240\234Y\270\254e\226Yf\231e\226YfY\313,\263\254\237\340O\350\367$\005b;\323=\213\341\241\222\357r\256\357y\317\211\300\034\341\326\276`J\037\270\354\3748w_x\370\214\327L\253\271\245\361=\301T\205\207\262i8Z\3255][`\206\"(\232E\202\277=\326\214\203\013\333\2614\205+G\204\005\323\372\335\373\257\317\016%\177\374\353*3\014\323\021\230mkUCpL\301\342L\271a\032zS\250\345A6\020\344\232\321`\272\246\0105S\341\263\002\337\257C\027\246f\344\031\362;\243\232\226c1cfV\250\302\324\201\260\275\315\352\034\256\004\266\257\331\302/\246\303\005g\033H\2546\235m\323\020p\246p]\223\270\305\034\016o\024\037\254Z$d\010\317\037?\277\261to)\217\326\342\204\233-\330\256$\353\010\224\333\004\232\344j\272\003\353N\263\316\3559aM\025\232\246+\030\034q!\213:\344\216*8\333\334\020l\356\320B\230\311sf\216f\032\"\3245\243:\323\205Ikp\322~\302t\233\3171E\021!\307eS\327\351\3164\3549&\311\212f3I\347\334\240gU\326\354b\245\030&\022R\231\253;\202(Z\\qe.\212\202\342\346\026\r\323\270\201\004\033\032\323q+k\206\346\210\242\341\326\352\3159\331\264\370\\\rj\032\263,\326\024T\246\351E\022Z\255\016d\217H\2715\346l\177#`[\362M\351\243X\007~H\345&I\336\224\021\000\\\344Z\365\346\276\233\207H*L\327M\031\210\013\2053\2059l\356?\334\026\305#\364\013\336\330s\313\233\253kk\217u]\253\333\232\275\311w]n\310\234\030<\367\205\314\242\370\274\271\217\337#TR\374\205\357;\033\\\025\305.\332@\003\231S=\276,\252\334\321\034^\243\003\205t\360\247\272\206Lo\\\331\007ZE\236\264\2521\315\310\337\246\342\352\371\235\301j\305\233\334\213\"\222\025\345m.\357\330n\255\330u\255\320\222\270R\254\\\243\256\311;\260\360\3308\220k8\204\002\331\330u\231~`\366\240\220\207+9\247\357\221\003\276O\033p\3530\024\373H\350\207\353/z\016\267)\027\315\246\362\230.H\314A\253\003\350E\311UU4\0050u\264\217Lf\246h\233\222\305\305\006\304\354\246!k\346\334\241\236-1\233\177\251}\301\222#\265\227eUD7""\332\262\016a\021\320\241Oe.1yG6\201\251\2139`Ti\351R\204]=fo\253\272\271g\037\236\273\266c\326\016\256\273W\256\341\340QGF\324\277\nk\212\371\231\210\2004[QEK\305\303\261\250\230\n\227\265\032\202P\010\376\374A\271\027\323PqE\020\021OPL\006\2430`8*\222\017\005nYH\001\341\273\004K\3252A\030\267.\326\033\274\301\r\312\217\332\3151-\221\311\226\313\024\023\024RuV\265\021!s\356,\345\201\222uUw\367\315|aZh\240\356\264R-\276\253!}\205\357S%\000\240\305\260P4<\352\240\"\026`\246]<>r\235\325$\205a\036 P\014F\232\2124\r\363\276\255\353\232\014\377\026t\210\002\000\265f\324\363\266E\222(\024\010\220\003M\323\004S\004P\324Q\201:\267\344\272YG\351P\323:\323wEY\265r\034(V2\226\277\221;\352h6\270\325\024\213MU\263\361\2624{\247)J\246\241\000\021\260\254;{\362\306\245\200\341\024\243\301\341u\024\017?\313\305\010u\255\206\006<A\027Sb\222\246kNS\254k\\\346{\230b\216Sd\207\326@tn\035\243!\007\237\2136\310Y,\355\206\301\366\233\252\210\3305S\371\310Q\223\277+\246K\323\343Z\361\236\025\016\336\232\341\344\217\353\307\216\375\221HW\016\337\273\006\252\201\240\366\270V\335F\211\217\001cM\325\270\"*\256U\014\354\303\253#\014\026U&\023\021\344O=\237\313\307\306\306\263\241\341\354\312\364\347s\307N\214\372\247\374F\260\036\260Ni\304\357\311Jc\376dV\032\365+\335\007\266\235\322\017\351\017\267\243W\361r\347\364\231\254\334\327z\354\ry\314\333\315\372\206\274\027~\005\362}\303\036\367\347\375e:y\345/\373\233Ao\200\323\013\336\236\317|;\230\n\236\206+!+nW|,\276o\355y\022\274\365\217\247\343\267\242\236h8\275\373S{2\353\037\365\007\241\\\016{Cl\306\3749,\256G\013p\275\022\347\352\353\344\n\221^\360\366}+@x}\255\047\336\214?L\233<\263\211\213\331\340Pv\366\334\347\223\224\331I_\r\226\203\365N\t\232\235R\271u\242\365\322\233\364\346\263r%\255L#g5|\022MF\213\221\224\336[k_L\267\336\247\357\377\231\225\317\2654o\327?\356/\370\353Y\351\273\326<\014\23794\234\215\215\177e;+-\"\300\255x>^\215\033\311F\262\373\315\001\224OL\244\343\263\351\354\303x9+]J/\315G\225\337\"Y\361\206\341\263\207\026\243""\376\244?O\311\276\365w\003\234\014z\253\236\205R\364\r\245C\327\303Jx-\232\211/&j\3727)\225x\312\253i\325H\r\223\0246\375^*\306\000r\274M\266\272\213N\037\025\266o\324?_\200?\202\330%\262\014\360oG\353Q5~\235\274O7^\247\257\337\246o\337\345\3077\302\365\260\032\275\216\337\267\257\246\3177\322\215M\202\220j\047\007#\341P\310\302f\334\033\337H\2546\321$\035\275\036^\214\364d\266\315\262\322\251OM\257\327\233\004\304HM\362\317\240\370?\205Rt*\262\342JV>\357\375%\217\241\334\357\365\025\213\357[\2667\345=\361\247\300\036l\376M\250wP\326\247\336\232\377\002\316\306\242\273\361\325\244\0075\0308v\242\374\311j\235o\345\202\300y\344\200\271\344\365\313E\2474\016\374\210\275\340\303\211\323_\212~\256\245\347\320\226\277k-\265,\257\222\003D\273\205\326\246w\252\200\177\304/\371\253`\323@\200\022\234\367\026\251:8/\237m\275\362\226\273\000Cc\261%y]\351<\213\212w\301\357\361+\235\322\231\326,T,\177\200B8\365\311\201\355u\362\214\030\373\275R^\311\374\212L\260\326\256G\211\335:\322\204Y\351A\274\020o%\363\311j\322ho\264\221\346\235H\212O\306,\266\223\253\355^4I\351~<\025?I&\223\305Dm\257\020\346\177\310@\020v:X\356\224&\322\tT\226`\371\037\010\231gD\213\261\242\265\007\275G\305I\227\231\235>\252B?\265\"\361\264\177\002\300\355\006\245`\005m\265\032ZQ%\353?\017\330\007\307\375EL\001\047X\010\266\302%\234_\000u&\263\301\213\376\313`2X\014X\340\204\013\341\313h*z\032?Jz\213$;\371uA\235\343\321|\364\010:\327\222\313Hf\277m\245\353\257\322Wo\3227o\311\301b>G\006\257\004\253\301nX\216N\002\254\022M\213\016\216\226;\375 \047qy;\222\343\201\370n\272\002.\277L_ne\375B\221\200\355]\306P)\002\275\200\274G\246\203\315\260\047\034\0147B7ZI\357<m\367d#\343\376\203@\016+\331\304L:s\017\221\314&R\273\24731\023\374\013Q\377\034[I%\033\231\302\300\203\362z6B~i\033\334\t\007\302\373\250\303B\374&aG\254\\\013\217\207\363\341\243\2507\272\036/\306R\322sh\370O\311J\262\223\256o\246\233/:\023\227\001\216\024\342r:x\233\3039q\225\364\303+\300\344t<\324U\014\366\362\355@<\177\304\375\340% \336\0106""\202\217\3210\032o4\001\336S\301e\020L\t\247\302\265\350\r\350\344$\013\311z7\351\251`\032\350\365E+\021G\264\353\235o\016\372/\371\034\005\2448F\301\276g\355\201\366|\247\237>\025y\td\220z\021\363p\025\265\274\035\225\322\245\237\333K\355F\372\022#\345\ry&cg\200\325\263d \001\320\204\375\340dp!\275\266J\333\251\340* \037\217\036#\213\007\211\334\036\246\022\243\276\357\322w\333\351\366\207\364\303N\006\351J\007\304\373\0075f\247\017\216\375\3334\3010\327\351\313C\303\255\342O\373\273\377u\370\035\016\321o\247\340\204\377\004\320\274\010\007\322?S\357\341\023s\321\337\002\366*\276Y*\230Gt2\333\233\351\363\027\351\213\255t\013\363VK\265\017\2777\020\351\273\231\317\240\374\203J\010\323\243\363\177\232\215\047\262\362\351\257\376O\237m\275FK\356!\342\345_\001a\031\025 ";
+    PyObject *data = __Pyx_DecompressString(cstring, 2332, 1);
     #define __Pyx_DecompressString_LZSS_UNUSED
     if (unlikely(!data)) __PYX_ERR(0, 1, __pyx_L1_error)
     const char* const bytes = __Pyx_PyBytes_AsString(data);
     #if !CYTHON_ASSUME_SAFE_MACROS
     if (likely(bytes)); else { Py_DECREF(data); __PYX_ERR(0, 1, __pyx_L1_error) }
     #endif
-    #elif (CYTHON_COMPRESS_STRINGS) > 0 && (CYTHON_COMPRESS_STRINGS) <= 90 /* compression: lzss (2881 bytes) */
-static const char cstring[] = "\377 at 0x o\377bject>.:\377 <Memory\377View of \377<contigu\377ous and gdir%\001\007\rin\021\005\177strided\"\010o or \004\031><(\t\376A\006>?Canno\377t assign\377 to read\177-only m\240\002\375v\242\000Invali\377d mode, \347exp\305\000|\000\047c\047\376t\001\047fortra\237n\047, gH\000%\005s\357hape\222\000 ax\377is Note \373th\207 Cytho\373n \021\000delib\237eratek\000\320\001c\367ter!\001n PE\337P-484\212\"re\376\264!s subcl\366\246\000es\261!buil\373ti\260\000ypes.\377 If you \223ne\224 \303\000p\316\000%\tt\177hen set\200\000\367e \047\357\002atio\377n_typing\355\047\355$iv\242\000o F\377alse.add}_\231 ecoll\266@\376+\000s.abcdi\177sableen\002\001\357gcis\004\003dno\377 default\377 __reduc\277e__ duM\002n\367on-\262@vial\376\033\000cinit__\377numpy.co\357re.m4\000iar\377ray fail\316\277\003imp\327 \033\010um\367ath\020\016src/\277bz_priU\000g\215/L\001/c~\000`\000W\002p\347yxu\250\002\333Aall\353oc\357  g\003dat\303a.\013\020\267C\211\204\001\346cs.\377ASCIIEll\377ipsisSeq_uence\276\204\001.\303\204\007\337__Pyx\001\000Di\377ct_NextR\317ef__\347$\213 __\366\274B__\001\005geti\227tem\r\001d0\001\027\000fgunc\035\001\030\000st\230`x)\001\203#3\001main\003\002\357odulM\002nam\346\002\003ewT\001\352\000_ch\037ecksuT\000\n\001?\004\360\025\001\352@\221@\037\001unpi\333ck?\000En \005vt<\323A\230\001qualO\005\301Eb\312Fc\272\204\002\277\001\335Dex\314\001\202\331`_\203\005\345`\262\006\003\006.\007t{es\372@_is_\370@?outine\324`\221E\377_buffera\377mortizac\377ao_sobre\373_v$\000synci\373o./\006sbase\370\362G\306c\361Hccf_v_alsclb\000_\270 \377tracebac\377kcompute\375_\241eashflo\373ws\017\006ustom\374\027\005\024\004untcou\357pon_\261\206\001df_\207rfd\320!\000\002\315\001\335\210\003d\337u_arr\003\000de\373sc\244`odeen\373um\345\206\002error\337evalu\330Agr\377oss_up_p?vevent\217 \300\205\001\377tor_acru\377ado_difl\367ags\232\000at64|\237\002Z\001fluxo\004\002\337ormat\374\207\004id\337index\327!ri\267cra\341 di\346 p\323ctF\000\347as\000\002iz\377elambda_;no\242""\000mem\343\210\001\333\210\001^\204\206\002plicy\000rz\000~\333andimnp\251\206\002\367obj\257@stan\372g\000g\233\207\001ional\373sp\320 percp\337oppri\242@pa\037lq_cf@\000\201 \213!\374I\001\003\002aterec\337overy\302\"re\357gist\225 isk\277y_bond\213 s\323et\306\207\004\302\211\002s\256\000st\227art&\000p\226@\001\000r\377uctsurvi\377val_prob\377ability_\377piecewis\267ett\330\003un\232\001u\357pdat\364\"e_s\367cal\005\003svna\357xyf_\271\000iod\373ze\215@O\200\001\360\010\377\000\032\033\330\025\026\330$\377%\360\016\000\005\031\230\007\377\230v\240Q\240a\340\004\377\030\230\001\330\004\032\230!\237\330\004\031\230\021\000\002\n\002\340\377\004\037\320\0375\260W\270\377A\340\t\n\330\010\014\210\377E\220\025\220a\220q\330\277\014\025\220T\230\021-\000\014\177\026\220e\2301\230A\016\001\377W\230A\230S\240\002\240\377!\330\014\027\220w\230a\377\230s\240\"\240H\250B\333\250a\030\003B\230\006\000\017\210\367w\220bk\000\020\033\320\033\3770\260\001\260\026\3207J\177\310!\330\020\031\230\024:\000\357\010\250\002\250\n\000\032\230.n\006\000)\2602x\000B\270:\002\363Q\330h\000\247\000\027\220x\230\373r\240\241\000\014\210F\220\047\323\230\026\t\001\327\000\014\313\001\006\230\377f\240A\240Q\340\004\025\377\220Q\330\004\010\210\005\210\377U\220!\2201\330\010\016\377\210i\220q\230\003\2302\376\235\000\001\240\024\240R\240v\377\250V\2601\260C\260r]\270\354\000\013\2101\232 \0168\010\367\330\0043z\000V\2701\270\177C\270v\300R\300q\000\016\377\360\n\000\005\034\320\033,\377\320,<\270A\330\004\036\337\320\0361\260\021\226-\021\220\375\026u\000\001\330\014\021\220\031\357\230!\2301\264!Z\230q]\240\017\000\025\220U\017\0003\243 \377t\2402\240X\250S\260\377\002\260\047\270\022\2706\300\377\022\3008\3103\310b\320\337PW\320WX\346!S\230U\002\346!\022\311\0005\245@\014\002\004\373\340\014\262A\014\024\220C\220}r\262@\014\031\230\023\230\336\"\337\030\230\006\230b`\001\034\230\377F\240#\240T\250\022\250\3579\260B\260\203@\035\230V\357\2403\240f\220@f\260D\377\270\004\270B\270h\300c\377""\310\024\310R\310z\320Y\257[\320[\\\267!WC\000c\377\240\030\250\025\250a\250y\177\270\002\270-\300r\310\220a\377\320\031)\250\035\260l\300\377,\310a\330\004\007\200y\177\220\002\220!\330\010\021\217`\367b\230\n\347@J\250b\260\275\007\314\"\010\023\2209\206\002\010\367\020\220\014\003\003\017\210s\220\337\"\220F\230\"\250`\010\017\363\210|\210@\245@\014\210H\220\367I\230Tj\000\032\2607\270\377&\300\001\200\001\360\022\000\377\005\010\200r\210\023\210A\211\330&\000\366 \030\237\204\005r\001\017\007\340\363\004\033\316 \254\204\001\360\010\000\005\365\t\341Il\347\"\010\013\2104_\210r\220\021\330\255!\330\013\000\3372\210S\220\007\212C\030\230\267\004\230C\305`\022\240\221@\023\373\2203\321\204\001\230\001\330\010\r\237\210W\220A\220\353#=\0003\207\210b\220\273@*\001\271\204\001\352\000\027\377\230\001\230\021\340\004\n\210\327,\220a\364 \022\177\001\007\200\237t\2102\210Q\343a\227 \020\363\220\004\215B\026\002\013\2103\210\257a\210q\220\325\0010\347\205\010\330\377\004;\2702\270V\3001\317\300C\300v\374 \335`6\260\377b\270\006\270a\270s\300\377&\310\002\310!\330\004:\377\270\"\270F\300!\3003\317\300f\310B\360!\362~\006\000\377\005%\240A\340\004\034\320\017\034-\250Q\223!\377\203 \315\002\236\204\001\235\032\302\206\003\024\220D\340\001\242\204\006\340?\014\017\210q\330\020\364\205\001\265\204\001\373\020\034\266 q\240\004\240B\376\305`C\250r\260\021\330\020\177\023\2201\330\024\033\230\305\204\005\327V\2504\025\000\027\270`!\330\277\024\035\230U\240!\362`a\377\240t\2502\250U\260\"\277\260H\270D\300\002\337\003\340\366\032\002\"\240\267a\003\2601\260\375D\354`(\300#\300R\300\377x\310r\320QW\320W\257Y\320YZ]\0013\260\207\002\024\377$\240C\240q\250\010\260\331\006\252 \273\204\001a\340\020\000A\340\357\020\031\230\025\353\207\002!\2404\377\240r\250\030\260\023\260B\357\260g\270R\265\206\004\020 \240}\001\303\001s\220#\220Q\250\004\377\027\220q\330\030%\240S\377\250\001\250\024\250R\250u\377\260B\3206H\310\001\330\377\030\033\230;\240c\250\021\377\330\034\047\320\0478\270""\002\377\270,\300b\310\001\340\034\367\047\240{\271\000K\270r\300\277\021\330\030\"\240!9\001Q\347\330\030$\355 \013\001\2406\250\337\022\250:\260V\323@Y\300\375a;\010(\250\003\2501\250\377D\260\002\260)\2703\270\367b\300\001P\006*\300B\300\377k\320QS\320ST\340\177\034#\2403\240b\250\032\000\267%\240Z\320\"\034&\202\001\250\177$\250b\260\t\270\0252\004\273\240w\n\002\022\2701t\010\024\377\036\230a\230v\240R\240\377z\260\026\260r\270\031\300\376\363 \"\240#\240Q\240d\277\250\"\250I\260Y\322`t\277\3002\300Q\330\024\360\002\"\373\240%\301 \014\260B\260e\277\2702\270Q\340\030\001\r\020\337\036\230e\2402\203\002\031\270\377\"\270M\310\022\3101\340\371\020\232\213\001\347@3\220c\230\022\372\350@f\207@t\2505\260\004\377\3204K\3104\310v\320\177UX\320XY\330\024X\003=\n\345@M\300\022\300\225`\370!\177\024!\240\027\320(C\013\001\367\"\240&\360 \033\260E\270\177\022\270;\300c\310\026\345A\375Y\371\207\002h\320hj\320j\373k\330+\000\021\340\014\025\220\377\\\240\022\2401\340\014\032\257\230!\2305\255\211\003Q\351\213\001\330\377\014\031\230\021\230%\230q\333\330\014\330\2108\320+\376\205\001Q\330\375\014\202\211\017o\310S\320PT\377\320TV\320Vg\320g\017i\320ij\373\210\031\254\215\001\205\210\002\277\215\002\352\323a\004\331`\340\333\210D\005\330\010\361\t\000\000\000\003\010\001\t\r\210X\377\220Z\230w\240f\250A";
-    PyObject *data = __Pyx_DecompressString_LZSS(cstring, 2881, 3713);
+    #elif (CYTHON_COMPRESS_STRINGS) > 0 && (CYTHON_COMPRESS_STRINGS) <= 90 /* compression: lzss (3053 bytes) */
+static const char cstring[] = "\377 at 0x o\377bject>.:\377 <Memory\377View of \377<contigu\377ous and gdir%\001\007\rin\021\005\177strided\"\010o or \004\031><(\t\376A\006>?Canno\377t assign\377 to read\177-only m\240\002\375v\242\000Invali\377d mode, \347exp\305\000|\000\047c\047\376t\001\047fortra\237n\047, gH\000%\005s\357hape\222\000 ax\377is Note \373th\207 Cytho\373n \021\000delib\237eratek\000\320\001c\367ter!\001n PE\337P-484\212\"re\376\264!s subcl\366\246\000es\261!buil\373ti\260\000ypes.\377 If you \223ne\224 \303\000p\316\000%\tt\177hen set\200\000\367e \047\357\002atio\377n_typing\355\047\355$iv\242\000o F\377alse.add}_\231 ecoll\266@\376+\000s.abcdi\177sableen\002\001\357gcis\004\003dno\377 default\377 __reduc\277e__ duM\002n\367on-\262@vial\376\033\000cinit__\377numpy.co\357re.m4\000iar\377ray fail\316\277\003imp\327 \033\010um\367ath\020\016src/\277bz_priU\000g\215/L\001/c~\000`\000W\002p\347yxu\250\002\333Aall\353oc\357  g\003dat\303a.\013\020\267C\211\204\001\346cs.\377ASCIIEll\377ipsisSeq_uence\276\204\001.\303\204\007\337__Pyx\001\000Di\377ct_NextR\317ef__\347$\213 __\366\274B__\001\005geti\227tem\r\001d0\001\027\000fgunc\035\001\030\000st\230`x)\001\203#3\001main\003\002\357odulM\002nam\346\002\003ewT\001\352\000_ch\037ecksuT\000\n\001?\004\360\025\001\352@\221@\037\001unpi\333ck?\000En \005vt<\323A\230\001qualO\005\301Eb\312Fc\272\204\002\277\001\335Dex\314\001\202\331`_\203\005\345`\262\006\003\006.\007t{es\372@_is_\370@?outine\324`\221E\377_buffera\377mortizac\377ao_sobre\373_v$\000synci\373o./\006sbase\370\362G\306c\361Hccf_v_alsclb\000_\270 \377tracebac\367kco\332`undi{ng\007\001ute_\254e\377ashflows>\017\006ustom\027\005\024\004\377untcoupo;n_\274\206\001day\312\000\021\000\375_\216\000isdf_r\355f\002\000tr\311Adec?imalsd\373!\000\002\374\370\001\210\211\003du_arr\336\003\000desc\317`od\337eenum\220\207\002er\377rorevalu\376\203agross_u\377p_pveven\371t\272 \353\205\001tor_a\377cruado_d\277iflags\272\000a\347t64\277\002Z\001flu\373xo\004\002ormat\276\247\210\004freqi""\374\000d\373ex\206Aricrav\220@di\225@pctJ\000\372\226\204\001s\000\002izela\177mbda_no\246\000\307mem\222\211\001\212\211\001\263\206\002pl\313ic}\000r~\000\212\204\001nd\357imnp\330\206\002obj\316\336@sta\344\"\312\207\001io\337nalsp\377 pe\377rcpoppri\376\321@palq_cf\340@\000\205 \217!I\001\003\002ate\377recovery~\346\"regist\231 \377isky_bon\235d\217 set\365\207\004\361\211\002s\276\256\000start&\000p\374\272@\001\000ructsu\377rvival_p\377robabili\377ty_piece\277wisett\330\003u}n\232\001updat\370\"\277e_scal\005\003s\177vnaxyf_\271\000\337iodze\221@Od\177ouble (\002\003\373, \000\005int, \316\002\000)\000\000\003\035!\004co\363nv\213@\222\000weig\335h\340@\000mo\322@ie\037d_dur\253\212\003\022\006\267\204\010\357_fac\205ac\200\001\377\360\010\000\032\033\330\025\026\377\330$%\360\016\000\005\031\377\230\007\230v\240Q\240a\377\340\004\030\230\001\330\004\032\177\230!\330\004\031\230\021\000\002\376\n\002\340\004\037\320\0375\260\377W\270A\340\t\n\330\010\377\014\210E\220\025\220a\220\377q\330\014\025\220T\230\021\376-\000\014\026\220e\2301\230\375A\016\001W\230A\230S\240\377\002\240!\330\014\027\220w\377\230a\230s\240\"\240Ho\250B\250a\030\003B\230\006\000\337\017\210w\220bk\000\020\033\377\320\0330\260\001\260\026\320\3777J\310!\330\020\031\230\275\024:\000\010\250\002\250\n\000\032\273\230.\006\000)\2602x\000B\315\270:\002Q\330h\000\247\000\027\220\357x\230r\240\241\000\014\210F\317\220\047\230\026\t\001\325\002\034\035\377\330\024\025\330\r\016\360\006\376\326\001\006\230f\240A\240Q\357\340\004\025\220\002\000\010\210\005\377\210U\220!\2201\330\010\357\021\320\021%\361\000f\250F\377\260!\2603\260b\3208\377I\310\035\320V]\320]\377^\330\010\016\210i\220q\377\230\003\2302\230Q\330\004\267\013\2101\260 \n\000Q\005\330\273\032\033O\n\330\0043\236\000V\377\2701\270C\270v\300R\373\300q\000\016\360\n\000\005\034\377\320\033,\320,<\270A\377\330\004\036\320\0361\260\021\356\272-\021\220\026q\000\001\330\014\177\021\220\031\230!\2301\330!\357Z\230q\240\017\000\024\220C""\373\220r\215@\014\025\320\025)\377\250\021\250(\260\047\270\035\377\300f\320Lb\320be\377\320eg\320gn\320n]o\211AS\230\002\211A\022\341\000\2655\310@\014\002\004\340\014\325A\014\357\031\230\023\230\370\"\030\230\006\363\230bV\001\372 5\260Q\260\377g\270X\300]\320RX\377\320XZ\320Z[\330\014\376\221@-\250Q\250g\260X\377\270]\310&\320PR\320\353RS\277!W<\000c\240\030\377\250\025\250a\250y\270\002\337\270-\300r\310\243a\320\031\377)\250\035\260l\300,\310\377a\330\004\007\200y\220\002s\220!\340 \242`b\230\n\372@\377J\250b\260\007\260r\270\277\021\330\010\023\2209\177\002\010\367\020\220\014\003\003\017\210s\220\337\"\220F\230\"\273`\010\017\373\210|\362!\340\004\014\210H\357\220I\230Tj\000\032\2607\377\270&\300\001\200\001\360\022\377\000\005\010\200r\210\023\210\023A\330&\000\345 \030\262\204\005r\001\017\007\347\340\004\033\275 \277\204\001\360\010\000\273\005\t\353G\016\210l\326\"\010\377\013\2104\210r\220\021\330\372\235!\330\013\0002\210S\220\007\276\371#\030\230\004\230C\330`\022\335\240\200@\023\2203\344\204\001\230\001\377\330\010\r\210W\220A\220<\333#=\0003\210b\220\252@*\001\376\314\204\001\010\021\220\027\230\001\230\377\021\340\004\n\210,\220a\372\254@\022\177\001\007\200t\2102s\210Q\316a\227 \020\220\004\305B\376\026\002\013\2103\210a\210q\365\220\325\0010\372\205\010\330\004;\270\3772\270V\3001\300C\300\357v\310R\310\314`6\260b\377\270\006\270a\270s\300&\377\310\002\310!\330\004:\270\377\"\270F\300!\3003\300\347f\310B\360!\341~\006\000\005\377%\240A\340\004\034\320\034\240\327@\223!\356\203 \315\002\215\204\001\032\325\206\003\024\363\220D\340\001\221\204\006\340\014\017\210gq\330\020\207\206\001\244\204\001\020\034\266 \377q\240\004\240B\240f\250\377C\250r\260\021\330\020\023\377\2201\330\024\033\2303\230\377a\230t\2402\240V\250\3654\025\000\027\270`!\330\024\035\377\230U\240!\2403\240a\377\240t\2502\250U\260\"\277\260H\270D\300\002\337\003\340\366\032\002\"\240\267a\003\2601\260\375D\354`(\300#\300R\300\377x\310r\320QW\320W\257Y\320YZ]\0013\303\207\002""\024\377$\240C\240q\250\010\260\375\006\252 \004\270B\270a\340~\020\000A\340\020\031\320\031\310\204\001\377h\260c\270\022\2707\320\377BR\320RU\320UV\337\330\020 \240\001\275\001s\220\367#\220Q\242\004\027\220q\330\377\030%\240S\250\001\250\024\377\250R\250u\260B\3206\377H\310\001\330\030\033\230;\377\240c\250\021\330\034\047\320\377\0478\270\002\270,\300b\177\310\001\340\034\047\240{\263\000\377K\270r\300\021\330\030\"{\240!9\001Q\330\030$\347 \376\013\001\2406\250\022\250:\260\335V\315@Y\300a;\010(\250\377\003\2501\250D\260\002\260\177)\2703\270b\300\001P\006\377*\300B\300k\320QS\277\320ST\340\034#\232 b\335\250\032\000%\240Z\312\"\034&\376\202\001\250$\250b\260\t\270\355\0252\004\240w\n\002\022\2701\376t\010\024\036\230a\230v\240\377R\240z\260\026\260r\270\373\031\300\355 \"\240#\240Q\377\240d\250\"\250I\260Y\376\314`t\3002\300Q\330\024\356\360\002\"\240%\273 \014\260B\273\260e\373`Q\340\030\001\r\020\247\036\230e\276@\204\001\031\373`M?\310\022\3101\340\020\247\213\001\341@_3\220c\230\022\342@f\201@\377t\2505\260\004\3204K\377\3104\310v\320UX\320\257XY\330\024X\003\n\337@M\347\300\022\300\217`\370!\024!\240\357\027\320(C\013\001\"\240&\356\360 \033\260E\240@;\300c\363\310\026\337A\335@[\320[h\177\320hj\320jk\330+\000\377\021\340\014\025\220\\\240\022\377\2401\340\014\032\230!\230\3355\230\211\001\025\220Q\366\213\001\330\014\377\031\230\021\230%\230q\330q\014\346\210\024\274\211\006\364\210\017\034\230F\230 \337T\250\022\320+\370\205\001Q\330\377\014\035\230V\2403\240f\317\250B\250f\367`\313ao\310\377S\320PT\320TV\320\377Vg\320gi\320ij\240\365\210\031\271\215\001\377\207\002\314\215\002\323a\004\331`\340\036\325\210D\005\330\010\t\000\000\000\003\010\001\377\t\r\210X\220Z\230w\017\240f\250A";
+    PyObject *data = __Pyx_DecompressString_LZSS(cstring, 3053, 3913);
     #define __Pyx_DecompressString_UNUSED
     if (unlikely(!data)) __PYX_ERR(0, 1, __pyx_L1_error)
     const char* const bytes = __Pyx_PyBytes_AsString(data);
     #if !CYTHON_ASSUME_SAFE_MACROS
     if (likely(bytes)); else { Py_DECREF(data); __PYX_ERR(0, 1, __pyx_L1_error) }
     #endif
-    #else /* compression: none (3713 bytes) */
-static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and direct><contiguous and indirect><strided and direct or indirect><strided and direct><strided and indirect>>?Cannot assign to read-only memoryviewInvalid mode, expected \047c\047 or \047fortran\047, got Invalid shape in axis Note that Cython is deliberately stricter than PEP-484 and rejects subclasses of builtin types. If you need to pass subclasses then set the \047annotation_typing\047 directive to False.add_notecollections.abcdisableenablegcisenabledno default __reduce__ due to non-trivial __cinit__numpy.core.multiarray failed to importnumpy.core.umath failed to importsrc/bz_pricing/core/credit_core.pyxunable to allocate array data.unable to allocate shape and strides.ASCIIEllipsisSequenceView.MemoryView__Pyx_PyDict_NextRef__annotate____class____class_getitem____dict____func____getstate____import____main____module____name____new____pyx_checksum__pyx_state__pyx_type__pyx_unpickle_Enum__pyx_vtable____qualname____reduce____reduce_cython____reduce_ex____set_name____setstate____setstate_cython____test___is_coroutineabcallocate_bufferamortizacao_sobre_vneasyncio.coroutinesbasebz_pricing.core.credit_coreccf_valscline_in_tracebackcompute_credit_cashflowscompute_custom_credit_flowscountcoupon_ratedf_rfdtypedtype_is_objectdu_arrdu_descencodeenumerateerrorevaluate_gross_up_pvevent_codefator_acruado_diflagsfloat64flows_arrfluxo_arrformatfortranidindexis_cricrais_diis_pct_diitemsitemsizelambda_nodesmemviewmodemultiplicador_dinamendimnpnumpyobjoutstanding_notionalspackpercpopprincipalq_cfr_desc_arrr_di_arrraterecovery_rateregisterrisky_bond_pvsetdefaultshapesizestartstepstopstructsurvival_probability_piecewisett_nodesunpackupdatevalue_scalevaluesvnaxyf_periodzerosO\200\001\360\010\000\032\033\330\025\026\330$%\360\016\000\005\031\230\007\230v\240Q\240a\340\004\030\230\001\330\004\032\230!\330\004\031\230\021\330\004\031\230\021\330\004\032\230!\340\004\037\320\0375\260W\270A\340\t\n\330\010\014\210E\220\025\220a\220q\330\014\025""\220T\230\021\230!\330\014\026\220e\2301\230A\330\014\025\220W\230A\230S\240\002\240!\330\014\027\220w\230a\230s\240\"\240H\250B\250a\330\014\025\220W\230B\230a\330\014\017\210w\220b\230\001\330\020\033\320\0330\260\001\260\026\3207J\310!\330\020\031\230\024\230S\240\010\250\002\250!\330\020\032\230.\250\002\250)\2602\260W\270B\270a\330\014\025\220Q\330\014\026\220a\340\004\027\220x\230r\240\021\330\004\014\210F\220\047\230\026\230r\240\021\200\001\360\014\000\005\031\230\006\230f\240A\240Q\340\004\025\220Q\330\004\010\210\005\210U\220!\2201\330\010\016\210i\220q\230\003\2302\230S\240\001\240\024\240R\240v\250V\2601\260C\260r\270\021\330\004\013\2101\200\001\360\016\000\005\031\230\006\230f\240A\240Q\330\0043\2602\260V\2701\270C\270v\300R\300q\330\0043\2602\260V\2701\270C\270v\300R\300q\360\n\000\005\034\320\033,\320,<\270A\330\004\036\320\0361\260\021\340\t\n\330\010\014\210E\220\025\220a\220q\330\014\021\220\026\220q\230\001\330\014\021\220\031\230!\2301\330\014\025\220Z\230q\240\001\330\014\025\220U\230!\2303\230a\230t\2402\240X\250S\260\002\260\047\270\022\2706\300\022\3008\3103\310b\320PW\320WX\330\014\025\220S\230\002\230!\330\014\022\220!\2205\230\001\330\014\022\220!\2205\230\001\340\014\030\230\001\330\014\024\220C\220r\230\021\330\014\031\230\023\230B\230a\330\014\030\230\006\230b\240\001\330\014\034\230F\240#\240T\250\022\2509\260B\260a\330\014\035\230V\2403\240f\250B\250f\260D\270\004\270B\270h\300c\310\024\310R\310z\320Y[\320[\\\340\004\025\220W\230B\230c\240\030\250\025\250a\250y\270\002\270-\300r\310\021\330\004\031\320\031)\250\035\260l\300,\310a\330\004\007\200y\220\002\220!\330\010\021\220\025\220b\230\n\240\"\240J\250b\260\007\260r\270\021\330\010\023\2209\230B\230a\330\010\020\220\014\230B\230a\330\010\017\210s\220\"\220F\230\"\230A\330\010\017\210|\2302\230Q\340\004\014\210H\220I\230T\240\030\250\032\2607\270&\300\001\200\001\360\022\000\005\010\200r\210\023\210A\330\010\017\210q\330\004\030\230\007\230v\240Q\240a\330\004\007\200r\210\023\210A""\330\010\017\210q\340\004\033\2301\330\004\031\230\021\360\010\000\005\t\210\005\210U\220!\2201\330\010\016\210l\230!\2301\330\010\013\2104\210r\220\021\330\014\022\220!\330\010\013\2102\210S\220\007\220q\230\001\330\014\030\230\004\230C\230r\240\022\2401\330\014\023\2203\220a\220q\230\001\330\010\r\210W\220A\220S\230\002\230!\330\010\013\2103\210b\220\001\330\014\030\230\004\230B\230a\330\010\021\220\027\230\001\230\021\340\004\n\210,\220a\220r\230\022\2301\330\004\007\200t\2102\210Q\330\010\016\210a\330\004\020\220\004\220C\220r\230\022\2301\330\004\013\2103\210a\210q\220\001\200\001\3600\000\005\031\230\007\230v\240Q\240a\330\004;\2702\270V\3001\300C\300v\310R\310q\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\004:\270\"\270F\300!\3003\300f\310B\310a\330\0043\2602\260V\2701\270C\270v\300R\300q\330\0043\2602\260V\2701\270C\270v\300R\300q\360\006\000\005%\240A\340\004\034\320\034-\250Q\360\010\000\005\034\320\033,\320,<\270A\330\004\036\320\0361\260\021\340\t\n\330\010\014\210E\220\025\220a\220q\330\014\021\220\027\230\001\230\021\330\014\021\220\032\2301\230A\330\014\024\220D\230\001\230\021\330\014\025\220Z\230q\240\001\340\014\017\210q\330\020\027\220x\230q\240\001\330\020\034\230C\230q\240\004\240B\240f\250C\250r\260\021\330\020\023\2201\330\024\033\2303\230a\230t\2402\240V\2504\250r\260\027\270\002\270!\330\024\035\230U\240!\2403\240a\240t\2502\250U\260\"\260H\270D\300\002\300&\310\002\310!\340\024\035\230U\240\"\240J\250b\260\003\2601\260D\270\002\270(\300#\300R\300x\310r\320QW\320WY\320YZ\330\020\023\2203\220b\230\001\330\024$\240C\240q\250\010\260\006\260b\270\004\270B\270a\340\024$\240A\340\020\031\230\025\230a\230s\240!\2404\240r\250\030\260\023\260B\260g\270R\270v\300R\300q\330\020 \240\001\340\014\017\210s\220#\220Q\330\020\023\2201\330\024\027\220q\330\030%\240S\250\001\250\024\250R\250u\260B\3206H\310\001\330\030\033\230;\240c\250\021\330\034\047\320\0478\270\002\270,\300b\310\001\340\034\047\240{\260\"\260K\270r\300\021\330\030\"\240!\330""\030%\240Q\330\030$\240A\340\030\"\240!\2406\250\022\250:\260V\2702\270Y\300a\330\030\033\230;\240c\250\021\330\034(\250\003\2501\250D\260\002\260)\2703\270b\300\001\330\034\047\320\0478\270\002\270*\300B\300k\320QS\320ST\340\034#\2403\240b\250\001\330\034%\240Z\250r\260\021\330\034&\240c\250\021\250$\250b\260\t\270\025\270b\300\001\330\034\047\240w\250b\260\t\270\022\2701\330\030%\240Q\330\030$\240A\340\024\036\230a\230v\240R\240z\260\026\260r\270\031\300!\330\024\"\240#\240Q\240d\250\"\250I\260Y\270a\270t\3002\300Q\330\024\027\220q\330\030\"\240%\240q\250\014\260B\260e\2702\270Q\340\030\"\240%\240q\250\014\260B\260e\2702\270Q\340\020\036\230e\2402\240Z\250r\260\031\270\"\270M\310\022\3101\340\020\032\230!\330\020\023\2203\220c\230\022\2303\230f\240C\240t\2505\260\004\3204K\3104\310v\320UX\320XY\330\024\"\240%\240q\250\n\260\"\260M\300\022\3001\330\024 \240\001\340\024!\240\027\320(C\3001\330\024\"\240&\250\001\250\033\260E\270\022\270;\300c\310\026\310r\320QY\320Y[\320[h\320hj\320jk\330\024!\240\021\340\014\025\220\\\240\022\2401\340\014\032\230!\2305\240\001\330\014\025\220Q\220e\2301\330\014\031\230\021\230%\230q\330\014\022\220!\2205\230\001\330\014\022\220!\2205\230\001\340\014\030\230\001\330\014\024\220C\220r\230\021\330\014\031\230\023\230B\230a\330\014\030\230\006\230b\240\001\330\014\034\230F\240#\240T\250\022\320+;\2702\270Q\330\014\035\230V\2403\240f\250B\250f\260D\270\004\270B\270o\310S\320PT\320TV\320Vg\320gi\320ij\340\004\025\220W\230B\230c\240\030\250\025\250a\250y\270\002\270-\300r\310\021\330\004\031\230\021\330\004\033\2301\330\004\030\230\001\330\004\027\220q\330\004\027\220q\340\004\007\200y\220\002\220!\330\010\021\220\025\220b\230\n\240\"\240J\250b\260\007\260r\270\021\330\010\023\2209\230B\230a\330\010\020\220\014\230B\230a\330\010\017\210s\220\"\220F\230\"\230A\330\010\017\210|\2302\230Q\340\004\005\330\010\t\330\010\t\330\010\t\330\010\t\330\010\t\330\t\r\210X\220Z\230w\240f\250A";
+    #else /* compression: none (3913 bytes) */
+static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and direct><contiguous and indirect><strided and direct or indirect><strided and direct><strided and indirect>>?Cannot assign to read-only memoryviewInvalid mode, expected \047c\047 or \047fortran\047, got Invalid shape in axis Note that Cython is deliberately stricter than PEP-484 and rejects subclasses of builtin types. If you need to pass subclasses then set the \047annotation_typing\047 directive to False.add_notecollections.abcdisableenablegcisenabledno default __reduce__ due to non-trivial __cinit__numpy.core.multiarray failed to importnumpy.core.umath failed to importsrc/bz_pricing/core/credit_core.pyxunable to allocate array data.unable to allocate shape and strides.ASCIIEllipsisSequenceView.MemoryView__Pyx_PyDict_NextRef__annotate____class____class_getitem____dict____func____getstate____import____main____module____name____new____pyx_checksum__pyx_state__pyx_type__pyx_unpickle_Enum__pyx_vtable____qualname____reduce____reduce_cython____reduce_ex____set_name____setstate____setstate_cython____test___is_coroutineabcallocate_bufferamortizacao_sobre_vneasyncio.coroutinesbasebz_pricing.core.credit_coreccf_valscline_in_tracebackcompoundingcompute_credit_cashflowscompute_custom_credit_flowscountcoupon_rateday_count_basisdf_rfdf_trunc_decimalsdtypedtype_is_objectdu_arrdu_descencodeenumerateerrorevaluate_gross_up_pvevent_codefator_acruado_diflagsfloat64flows_arrfluxo_arrformatfortranfreqidindexis_cricrais_diis_pct_diitemsitemsizelambda_nodesmemviewmodemultiplicador_dinamendimnpnumpyobjoutstanding_notionalspackpercpopprincipalq_cfr_desc_arrr_di_arrraterecovery_rateregisterrisky_bond_pvsetdefaultshapesizestartstepstopstructsurvival_probability_piecewisett_nodesunpackupdatevalue_scalevaluesvnaxyf_periodzerosOdouble (double, double, int, int)\000\000double (double, double, int, int, int)\000convexity_weight_c\000modified_duration_weight_c\000compounding_factor_c\200\001\360\010\000\032\033\330\025\026\330$%\360\016\000\005\031""\230\007\230v\240Q\240a\340\004\030\230\001\330\004\032\230!\330\004\031\230\021\330\004\031\230\021\330\004\032\230!\340\004\037\320\0375\260W\270A\340\t\n\330\010\014\210E\220\025\220a\220q\330\014\025\220T\230\021\230!\330\014\026\220e\2301\230A\330\014\025\220W\230A\230S\240\002\240!\330\014\027\220w\230a\230s\240\"\240H\250B\250a\330\014\025\220W\230B\230a\330\014\017\210w\220b\230\001\330\020\033\320\0330\260\001\260\026\3207J\310!\330\020\031\230\024\230S\240\010\250\002\250!\330\020\032\230.\250\002\250)\2602\260W\270B\270a\330\014\025\220Q\330\014\026\220a\340\004\027\220x\230r\240\021\330\004\014\210F\220\047\230\026\230r\240\021\200\001\360\010\000\034\035\330\024\025\330\r\016\360\006\000\005\031\230\006\230f\240A\240Q\340\004\025\220Q\340\004\010\210\005\210U\220!\2201\330\010\021\320\021%\240Q\240f\250F\260!\2603\260b\3208I\310\035\320V]\320]^\330\010\016\210i\220q\230\003\2302\230Q\330\004\013\2101\200\001\360\n\000\034\035\330\024\025\330\r\016\330\032\033\360\006\000\005\031\230\006\230f\240A\240Q\330\0043\2602\260V\2701\270C\270v\300R\300q\330\0043\2602\260V\2701\270C\270v\300R\300q\360\n\000\005\034\320\033,\320,<\270A\330\004\036\320\0361\260\021\340\t\n\330\010\014\210E\220\025\220a\220q\330\014\021\220\026\220q\230\001\330\014\021\220\031\230!\2301\330\014\025\220Z\230q\240\001\330\014\024\220C\220r\230\021\330\014\025\320\025)\250\021\250(\260\047\270\035\300f\320Lb\320be\320eg\320gn\320no\330\014\025\220S\230\002\230!\330\014\022\220!\2205\230\001\330\014\022\220!\2205\230\001\340\014\030\230\001\330\014\031\230\023\230B\230a\330\014\030\230\006\230b\240\001\330\014\033\320\0335\260Q\260g\270X\300]\320RX\320XZ\320Z[\330\014\033\320\033-\250Q\250g\260X\270]\310&\320PR\320RS\340\004\025\220W\230B\230c\240\030\250\025\250a\250y\270\002\270-\300r\310\021\330\004\031\320\031)\250\035\260l\300,\310a\330\004\007\200y\220\002\220!\330\010\021\220\025\220b\230\n\240\"\240J\250b\260\007\260r\270\021\330\010\023\2209\230B\230a\330\010\020\220\014\230B""\230a\330\010\017\210s\220\"\220F\230\"\230A\330\010\017\210|\2302\230Q\340\004\014\210H\220I\230T\240\030\250\032\2607\270&\300\001\200\001\360\022\000\005\010\200r\210\023\210A\330\010\017\210q\330\004\030\230\007\230v\240Q\240a\330\004\007\200r\210\023\210A\330\010\017\210q\340\004\033\2301\330\004\031\230\021\360\010\000\005\t\210\005\210U\220!\2201\330\010\016\210l\230!\2301\330\010\013\2104\210r\220\021\330\014\022\220!\330\010\013\2102\210S\220\007\220q\230\001\330\014\030\230\004\230C\230r\240\022\2401\330\014\023\2203\220a\220q\230\001\330\010\r\210W\220A\220S\230\002\230!\330\010\013\2103\210b\220\001\330\014\030\230\004\230B\230a\330\010\021\220\027\230\001\230\021\340\004\n\210,\220a\220r\230\022\2301\330\004\007\200t\2102\210Q\330\010\016\210a\330\004\020\220\004\220C\220r\230\022\2301\330\004\013\2103\210a\210q\220\001\200\001\3600\000\005\031\230\007\230v\240Q\240a\330\004;\2702\270V\3001\300C\300v\310R\310q\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\004:\270\"\270F\300!\3003\300f\310B\310a\330\0043\2602\260V\2701\270C\270v\300R\300q\330\0043\2602\260V\2701\270C\270v\300R\300q\360\006\000\005%\240A\340\004\034\320\034-\250Q\360\010\000\005\034\320\033,\320,<\270A\330\004\036\320\0361\260\021\340\t\n\330\010\014\210E\220\025\220a\220q\330\014\021\220\027\230\001\230\021\330\014\021\220\032\2301\230A\330\014\024\220D\230\001\230\021\330\014\025\220Z\230q\240\001\340\014\017\210q\330\020\027\220x\230q\240\001\330\020\034\230C\230q\240\004\240B\240f\250C\250r\260\021\330\020\023\2201\330\024\033\2303\230a\230t\2402\240V\2504\250r\260\027\270\002\270!\330\024\035\230U\240!\2403\240a\240t\2502\250U\260\"\260H\270D\300\002\300&\310\002\310!\340\024\035\230U\240\"\240J\250b\260\003\2601\260D\270\002\270(\300#\300R\300x\310r\320QW\320WY\320YZ\330\020\023\2203\220b\230\001\330\024$\240C\240q\250\010\260\006\260b\270\004\270B\270a\340\024$\240A\340\020\031\320\031-\250Q\250h\260c\270\022\2707\320BR\320RU\320UV\330\020 \240\001\340\014\017\210s\220#""\220Q\330\020\023\2201\330\024\027\220q\330\030%\240S\250\001\250\024\250R\250u\260B\3206H\310\001\330\030\033\230;\240c\250\021\330\034\047\320\0478\270\002\270,\300b\310\001\340\034\047\240{\260\"\260K\270r\300\021\330\030\"\240!\330\030%\240Q\330\030$\240A\340\030\"\240!\2406\250\022\250:\260V\2702\270Y\300a\330\030\033\230;\240c\250\021\330\034(\250\003\2501\250D\260\002\260)\2703\270b\300\001\330\034\047\320\0478\270\002\270*\300B\300k\320QS\320ST\340\034#\2403\240b\250\001\330\034%\240Z\250r\260\021\330\034&\240c\250\021\250$\250b\260\t\270\025\270b\300\001\330\034\047\240w\250b\260\t\270\022\2701\330\030%\240Q\330\030$\240A\340\024\036\230a\230v\240R\240z\260\026\260r\270\031\300!\330\024\"\240#\240Q\240d\250\"\250I\260Y\270a\270t\3002\300Q\330\024\027\220q\330\030\"\240%\240q\250\014\260B\260e\2702\270Q\340\030\"\240%\240q\250\014\260B\260e\2702\270Q\340\020\036\230e\2402\240Z\250r\260\031\270\"\270M\310\022\3101\340\020\032\230!\330\020\023\2203\220c\230\022\2303\230f\240C\240t\2505\260\004\3204K\3104\310v\320UX\320XY\330\024\"\240%\240q\250\n\260\"\260M\300\022\3001\330\024 \240\001\340\024!\240\027\320(C\3001\330\024\"\240&\250\001\250\033\260E\270\022\270;\300c\310\026\310r\320QY\320Y[\320[h\320hj\320jk\330\024!\240\021\340\014\025\220\\\240\022\2401\340\014\032\230!\2305\240\001\330\014\025\220Q\220e\2301\330\014\031\230\021\230%\230q\330\014\022\220!\2205\230\001\330\014\022\220!\2205\230\001\340\014\030\230\001\330\014\024\220C\220r\230\021\330\014\031\230\023\230B\230a\330\014\030\230\006\230b\240\001\330\014\034\230F\240#\240T\250\022\320+;\2702\270Q\330\014\035\230V\2403\240f\250B\250f\260D\270\004\270B\270o\310S\320PT\320TV\320Vg\320gi\320ij\340\004\025\220W\230B\230c\240\030\250\025\250a\250y\270\002\270-\300r\310\021\330\004\031\230\021\330\004\033\2301\330\004\030\230\001\330\004\027\220q\330\004\027\220q\340\004\007\200y\220\002\220!\330\010\021\220\025\220b\230\n\240\"\240J\250b\260\007\260r\270\021\330\010\023\2209\230B\230a\330\010\020\220""\014\230B\230a\330\010\017\210s\220\"\220F\230\"\230A\330\010\017\210|\2302\230Q\340\004\005\330\010\t\330\010\t\330\010\t\330\010\t\330\010\t\330\t\r\210X\220Z\230w\240f\250A";
     PyObject *data = NULL;
     #define __Pyx_DecompressString_UNUSED
     #define __Pyx_DecompressString_LZSS_UNUSED
     #endif
     PyObject **stringtab = __pyx_mstate->__pyx_string_tab;
     Py_ssize_t pos = 0;
-    for (int i = 0; i < 134; i++) {
+    for (int i = 0; i < 138; i++) {
       Py_ssize_t bytes_length = str_length_index[i].length;
       PyObject *string = PyUnicode_DecodeUTF8(bytes + pos, bytes_length, NULL);
       if (likely(string) && i >= 28) PyUnicode_InternInPlace(&string);
@@ -26502,8 +26923,8 @@ static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and dir
       stringtab[i] = string;
       pos += bytes_length;
     }
-    for (int i = 134; i < 140; i++) {
-      Py_ssize_t bytes_length = bytes_length_index[i-134].length;
+    for (int i = 138; i < 145; i++) {
+      Py_ssize_t bytes_length = bytes_length_index[i-138].length;
       PyObject *string = PyBytes_FromStringAndSize(bytes + pos, bytes_length);
       stringtab[i] = string;
       pos += bytes_length;
@@ -26513,15 +26934,15 @@ static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and dir
       }
     }
     Py_XDECREF(data);
-    for (Py_ssize_t i = 0; i < 140; i++) {
+    for (Py_ssize_t i = 0; i < 145; i++) {
       if (unlikely(PyObject_Hash(stringtab[i]) == -1)) {
         __PYX_ERR(0, 1, __pyx_L1_error)
       }
     }
     #if CYTHON_IMMORTAL_CONSTANTS
     {
-      PyObject **table = stringtab + 134;
-      for (Py_ssize_t i=0; i<6; ++i) {
+      PyObject **table = stringtab + 138;
+      for (Py_ssize_t i=0; i<7; ++i) {
         #if PY_VERSION_HEX >= 0x030F0000
         PyUnstable_SetImmortal(table[i]);
         #elif CYTHON_COMPILING_IN_CPYTHON_FREETHREADING
@@ -26544,25 +26965,25 @@ static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and dir
   }
   {
     PyObject **numbertab = __pyx_mstate->__pyx_number_tab;
-    double const c_constants[] = {0.40,1000.0};
-    for (int i = 0; i < 2; i++) {
+    double const c_constants[] = {0.40,252.0,1000.0};
+    for (int i = 0; i < 3; i++) {
       numbertab[i] = PyFloat_FromDouble(c_constants[i]);
       if (unlikely(!numbertab[i])) __PYX_ERR(0, 1, __pyx_L1_error)
     }
   }
   {
-    PyObject **numbertab = __pyx_mstate->__pyx_number_tab + 2;
-    int8_t const cint_constants_1[] = {0,-1};
+    PyObject **numbertab = __pyx_mstate->__pyx_number_tab + 3;
+    int8_t const cint_constants_1[] = {0,-1,1,14};
     int32_t const cint_constants_4[] = {136983863L};
-    for (int i = 0; i < 3; i++) {
-      numbertab[i] = PyLong_FromLong((i < 2 ? cint_constants_1[i - 0] : cint_constants_4[i - 2]));
+    for (int i = 0; i < 5; i++) {
+      numbertab[i] = PyLong_FromLong((i < 4 ? cint_constants_1[i - 0] : cint_constants_4[i - 4]));
       if (unlikely(!numbertab[i])) __PYX_ERR(0, 1, __pyx_L1_error)
     }
   }
   #if CYTHON_IMMORTAL_CONSTANTS
   {
     PyObject **table = __pyx_mstate->__pyx_number_tab;
-    for (Py_ssize_t i=0; i<5; ++i) {
+    for (Py_ssize_t i=0; i<8; ++i) {
       #if PY_VERSION_HEX >= 0x030F0000
       PyUnstable_SetImmortal(table[i]);
       #elif CYTHON_COMPILING_IN_CPYTHON_FREETHREADING
@@ -26596,7 +27017,7 @@ typedef struct {
     unsigned int num_kwonly_args : 1;
     unsigned int nlocals : 4;
     unsigned int flags : 10;
-    unsigned int first_line : 8;
+    unsigned int first_line : 9;
 } __Pyx_PyCode_New_function_description;
 #ifdef __cplusplus
 } /* anonymous namespace */
@@ -26616,28 +27037,28 @@ static int __Pyx_CreateCodeObjects(__pyx_mstatetype *__pyx_mstate) {
   PyObject* tuple_dedup_map = PyDict_New();
   if (unlikely(!tuple_dedup_map)) return -1;
   {
-    const __Pyx_PyCode_New_function_description descr = {15, 0, 0, 15, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 15};
+    const __Pyx_PyCode_New_function_description descr = {15, 0, 0, 15, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 22};
     PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_du_desc, __pyx_mstate->__pyx_n_u_yf_period, __pyx_mstate->__pyx_n_u_perc, __pyx_mstate->__pyx_n_u_event_code, __pyx_mstate->__pyx_n_u_r_desc_arr, __pyx_mstate->__pyx_n_u_r_di_arr, __pyx_mstate->__pyx_n_u_vna, __pyx_mstate->__pyx_n_u_fator_acruado_di, __pyx_mstate->__pyx_n_u_coupon_rate, __pyx_mstate->__pyx_n_u_multiplicador_di, __pyx_mstate->__pyx_n_u_value_scale, __pyx_mstate->__pyx_n_u_is_cricra, __pyx_mstate->__pyx_n_u_is_di, __pyx_mstate->__pyx_n_u_is_pct_di, __pyx_mstate->__pyx_n_u_amortizacao_sobre_vne};
     __pyx_mstate_global->__pyx_codeobj_tab[0] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_credit_core, __pyx_mstate->__pyx_n_u_compute_credit_cashflows, __pyx_mstate->__pyx_kp_b_iso88591_0_vQa_2V1CvRq_6b_as_F_3fBa_32V1, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[0])) goto bad;
   }
   {
-    const __Pyx_PyCode_New_function_description descr = {3, 0, 0, 3, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 160};
-    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_du_arr, __pyx_mstate->__pyx_n_u_flows_arr, __pyx_mstate->__pyx_n_u_rate};
-    __pyx_mstate_global->__pyx_codeobj_tab[1] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_credit_core, __pyx_mstate->__pyx_n_u_evaluate_gross_up_pv, __pyx_mstate->__pyx_kp_b_iso88591_fAQ_Q_U_1_iq_2S_RvV1Cr_1, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[1])) goto bad;
+    const __Pyx_PyCode_New_function_description descr = {6, 0, 0, 6, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 167};
+    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_du_arr, __pyx_mstate->__pyx_n_u_flows_arr, __pyx_mstate->__pyx_n_u_rate, __pyx_mstate->__pyx_n_u_day_count_basis, __pyx_mstate->__pyx_n_u_compounding, __pyx_mstate->__pyx_n_u_freq};
+    __pyx_mstate_global->__pyx_codeobj_tab[1] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_credit_core, __pyx_mstate->__pyx_n_u_evaluate_gross_up_pv, __pyx_mstate->__pyx_kp_b_iso88591_fAQ_Q_U_1_QfF_3b8I_V_iq_2Q_1, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[1])) goto bad;
   }
   {
-    const __Pyx_PyCode_New_function_description descr = {3, 0, 0, 3, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 174};
+    const __Pyx_PyCode_New_function_description descr = {3, 0, 0, 3, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 186};
     PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_t, __pyx_mstate->__pyx_n_u_t_nodes, __pyx_mstate->__pyx_n_u_lambda_nodes};
     __pyx_mstate_global->__pyx_codeobj_tab[2] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_credit_core, __pyx_mstate->__pyx_n_u_survival_probability_piecewise, __pyx_mstate->__pyx_kp_b_iso88591_r_A_q_vQa_r_A_q_1_U_1_l_1_4r_2S, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[2])) goto bad;
   }
   {
-    const __Pyx_PyCode_New_function_description descr = {6, 0, 0, 6, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 213};
+    const __Pyx_PyCode_New_function_description descr = {6, 0, 0, 6, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 225};
     PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_cf_vals, __pyx_mstate->__pyx_n_u_df_rf, __pyx_mstate->__pyx_n_u_q_cf, __pyx_mstate->__pyx_n_u_recovery_rate, __pyx_mstate->__pyx_n_u_principal, __pyx_mstate->__pyx_n_u_outstanding_notionals};
     __pyx_mstate_global->__pyx_codeobj_tab[3] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_credit_core, __pyx_mstate->__pyx_n_u_risky_bond_pv, __pyx_mstate->__pyx_kp_b_iso88591_vQa_5WA_E_aq_T_e1A_WAS_was_HBa, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[3])) goto bad;
   }
   {
-    const __Pyx_PyCode_New_function_description descr = {4, 0, 0, 4, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 254};
-    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_du_arr, __pyx_mstate->__pyx_n_u_fluxo_arr, __pyx_mstate->__pyx_n_u_r_desc_arr, __pyx_mstate->__pyx_n_u_value_scale};
+    const __Pyx_PyCode_New_function_description descr = {8, 0, 0, 8, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 266};
+    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_du_arr, __pyx_mstate->__pyx_n_u_fluxo_arr, __pyx_mstate->__pyx_n_u_r_desc_arr, __pyx_mstate->__pyx_n_u_value_scale, __pyx_mstate->__pyx_n_u_day_count_basis, __pyx_mstate->__pyx_n_u_compounding, __pyx_mstate->__pyx_n_u_freq, __pyx_mstate->__pyx_n_u_df_trunc_decimals};
     __pyx_mstate_global->__pyx_codeobj_tab[4] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_credit_core, __pyx_mstate->__pyx_n_u_compute_custom_credit_flows, __pyx_mstate->__pyx_kp_b_iso88591_fAQ_32V1CvRq_32V1CvRq_A_1_E_aq, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[4])) goto bad;
   }
   Py_DECREF(tuple_dedup_map);
@@ -31440,6 +31861,72 @@ bad:
 }
 #endif
 
+/* PxdImportShared (used by FunctionImport) */
+#ifndef __PYX_HAVE_RT_ImportFromPxd_3_3_0
+#define __PYX_HAVE_RT_ImportFromPxd_3_3_0
+static int __Pyx_ImportFromPxd_3_3_0(PyObject *module, const char *name, void **p, const char *sig, const char *what, int optional) {
+    PyObject *d = 0;
+    PyObject *cobj = 0;
+    d = PyObject_GetAttrString(module, "__pyx_capi__");
+    if (!d)
+        goto bad;
+#if (defined(Py_LIMITED_API) && Py_LIMITED_API >= 0x030d0000) || (!defined(Py_LIMITED_API) && PY_VERSION_HEX >= 0x030d0000)
+    PyDict_GetItemStringRef(d, name, &cobj);
+#else
+    cobj = PyDict_GetItemString(d, name);
+    Py_XINCREF(cobj);
+#endif
+    if (!cobj) {
+        if (optional && !PyErr_Occurred()) {
+            PyErr_Clear();
+            *p = NULL;
+            goto allowed_failure;
+        } else {
+            PyErr_Format(PyExc_ImportError,
+                "%.200s does not export expected C %.8s %.200s",
+                    PyModule_GetName(module), what, name);
+            goto bad;
+        }
+    }
+    if (!PyCapsule_IsValid(cobj, sig)) {
+        PyErr_Format(PyExc_TypeError,
+            "C %.8s %.200s.%.200s has wrong signature (expected %.500s, got %.500s)",
+             what, PyModule_GetName(module), name, sig, PyCapsule_GetName(cobj));
+        goto bad;
+    }
+    *p = PyCapsule_GetPointer(cobj, sig);
+    if (!(*p))
+        goto bad;
+    Py_DECREF(cobj);
+allowed_failure:
+    Py_DECREF(d);
+    return 0;
+bad:
+    Py_XDECREF(d);
+    Py_XDECREF(cobj);
+    return -1;
+}
+#endif
+
+/* FunctionImport */
+#ifndef __PYX_HAVE_RT_ImportFunction_3_3_0
+#define __PYX_HAVE_RT_ImportFunction_3_3_0
+static int __Pyx_ImportFunction_3_3_0(PyObject *module, const char *funcname, void (**f)(void), const char *sig) {
+    if (*f) {
+        return 0; // already imported under a different name
+    }
+    union {
+        void (*fp)(void);
+        void *p;
+    } tmp;
+    int result = __Pyx_ImportFromPxd_3_3_0(module, funcname, &tmp.p, sig, "function", 0);
+    if (result == 0) {
+        *f = tmp.fp;
+    }
+    return result;
+}
+#endif
+
 /* dict_setdefault (used by FetchCommonType) */
 static CYTHON_INLINE PyObject *__Pyx_PyDict_SetDefault(PyObject *d, PyObject *key, PyObject *default_value) {
     PyObject* value;
@@ -33837,6 +34324,28 @@ __pyx_fail:
     return result;
 }
 
+/* CIntFromPyVerify */
+#define __PYX_VERIFY_RETURN_INT(target_type, func_type, func_value)\
+    __PYX__VERIFY_RETURN_INT(target_type, func_type, func_value, 0)
+#define __PYX_VERIFY_RETURN_INT_EXC(target_type, func_type, func_value)\
+    __PYX__VERIFY_RETURN_INT(target_type, func_type, func_value, 1)
+#define __PYX__VERIFY_RETURN_INT(target_type, func_type, func_value, exc)\
+    {\
+        func_type value = func_value;\
+        if (sizeof(target_type) < sizeof(func_type)) {\
+            if (unlikely(value != (func_type) (target_type) value)) {\
+                func_type zero = 0;\
+                if (exc && unlikely(value == (func_type)-1 && PyErr_Occurred()))\
+                    return (target_type) -1;\
+                if (is_unsigned && unlikely(value < zero))\
+                    goto raise_neg_overflow;\
+                else\
+                    goto raise_overflow;\
+            }\
+        }\
+        return (target_type) value;\
+    }
+
 /* MemviewDtypeToObject */
 static CYTHON_INLINE PyObject *__pyx_memview_get_double(const char *itemp) {
     return (PyObject *) PyFloat_FromDouble(*(double const *) itemp);
@@ -34227,122 +34736,6 @@ no_fail:
     return new_mvs;
 }
 
-/* PyObjectCallMethod1 (used by UpdateUnpickledDict) */
-static CYTHON_INLINE PyObject* __Pyx_PyObject_CallMethod1(PyObject* obj, PyObject* method_name, PyObject* arg) {
-#if CYTHON_VECTORCALL && (__PYX_LIMITED_VERSION_HEX >= 0x030C0000 || !CYTHON_COMPILING_IN_LIMITED_API)
-    PyObject *args[2] = {obj, arg};
-    return PyObject_VectorcallMethod(method_name, args, 2 | PY_VECTORCALL_ARGUMENTS_OFFSET, NULL);
-#elif CYTHON_COMPILING_IN_LIMITED_API
-    return PyObject_CallMethodObjArgs(obj, method_name, arg, NULL);
-#else
-    return PyObject_CallMethodOneArg(obj, method_name, arg);
-#endif
-}
-
-/* UpdateUnpickledDict */
-static int __Pyx__UpdateUnpickledDict(PyObject *obj, PyObject *state, Py_ssize_t index) {
-    PyObject *state_dict = __Pyx_PySequence_ITEM(state, index);
-    if (unlikely(!state_dict)) {
-        return -1;
-    }
-    int non_empty = PyObject_IsTrue(state_dict);
-    if (non_empty == 0) {
-        Py_DECREF(state_dict);
-        return 0;
-    } else if (unlikely(non_empty == -1)) {
-        return -1;
-    }
-    PyObject *dict;
-    #if CYTHON_COMPILING_IN_LIMITED_API && __PYX_LIMITED_VERSION_HEX < 0x030A0000
-    dict = PyObject_GetAttrString(obj, "__dict__");
-    #else
-    dict = PyObject_GenericGetDict(obj, NULL);
-    #endif
-    if (unlikely(!dict)) {
-        Py_DECREF(state_dict);
-        return -1;
-    }
-    int result;
-    if (likely(PyDict_CheckExact(dict))) {
-        result = PyDict_Update(dict, state_dict);
-    } else {
-        PyObject *obj_result = __Pyx_PyObject_CallMethod1(dict, __pyx_mstate_global->__pyx_n_u_update, state_dict);
-        if (likely(obj_result)) {
-            Py_DECREF(obj_result);
-            result = 0;
-        } else {
-            result = -1;
-        }
-    }
-    Py_DECREF(state_dict);
-    Py_DECREF(dict);
-    return result;
-}
-static int __Pyx_UpdateUnpickledDict(PyObject *obj, PyObject *state, Py_ssize_t index) {
-    Py_ssize_t state_size = __Pyx_PyTuple_GET_SIZE(state);
-    #if !CYTHON_ASSUME_SAFE_SIZE
-    if (unlikely(state_size == -1)) return -1;
-    #endif
-    if (state_size <= index) {
-        return 0;
-    }
-    return __Pyx__UpdateUnpickledDict(obj, state, index);
-}
-
-/* CheckUnpickleChecksumError (used by CheckUnpickleChecksum) */
-static void __Pyx_RaiseUnpickleChecksumError(long checksum, long checksum1, long checksum2, long checksum3, const char *members) {
-    PyObject *pickle_module = PyImport_ImportModule("pickle");
-    if (unlikely(!pickle_module)) return;
-    PyObject *pickle_error = PyObject_GetAttrString(pickle_module, "PickleError");
-    Py_DECREF(pickle_module);
-    if (unlikely(!pickle_error)) return;
-    if (checksum2 == checksum1) {
-        PyErr_Format(pickle_error, "Incompatible checksums (0x%x vs (0x%x) = (%s))",
-            checksum, checksum1, members);
-    } else if (checksum3 == checksum2) {
-        PyErr_Format(pickle_error, "Incompatible checksums (0x%x vs (0x%x, 0x%x) = (%s))",
-            checksum, checksum1, checksum2, members);
-    } else {
-        PyErr_Format(pickle_error, "Incompatible checksums (0x%x vs (0x%x, 0x%x, 0x%x) = (%s))",
-            checksum, checksum1, checksum2, checksum3, members);
-    }
-    Py_DECREF(pickle_error);
-}
-
-/* CheckUnpickleChecksum */
-static int __Pyx_CheckUnpickleChecksum(long checksum, long checksum1, long checksum2, long checksum3, const char *members) {
-    int found = 0;
-    found |= checksum1 == checksum;
-    found |= checksum2 == checksum;
-    found |= checksum3 == checksum;
-    if (likely(found))
-        return 0;
-    __Pyx_RaiseUnpickleChecksumError(checksum, checksum1, checksum2, checksum3, members);
-    return -1;
-}
-
-/* CIntFromPyVerify (used by CIntFromPy) */
-#define __PYX_VERIFY_RETURN_INT(target_type, func_type, func_value)\
-    __PYX__VERIFY_RETURN_INT(target_type, func_type, func_value, 0)
-#define __PYX_VERIFY_RETURN_INT_EXC(target_type, func_type, func_value)\
-    __PYX__VERIFY_RETURN_INT(target_type, func_type, func_value, 1)
-#define __PYX__VERIFY_RETURN_INT(target_type, func_type, func_value, exc)\
-    {\
-        func_type value = func_value;\
-        if (sizeof(target_type) < sizeof(func_type)) {\
-            if (unlikely(value != (func_type) (target_type) value)) {\
-                func_type zero = 0;\
-                if (exc && unlikely(value == (func_type)-1 && PyErr_Occurred()))\
-                    return (target_type) -1;\
-                if (is_unsigned && unlikely(value < zero))\
-                    goto raise_neg_overflow;\
-                else\
-                    goto raise_overflow;\
-            }\
-        }\
-        return (target_type) value;\
-    }
-
 /* CIntFromPy */
 static int __Pyx_LargePyLong___Pyx_PyLong_As_int(PyObject *x);
 static int __Pyx_raise_neg_overflow___Pyx_PyLong_As_int(void) {
@@ -34642,6 +35035,192 @@ static CYTHON_INLINE int __Pyx_PyLong_As_int(PyObject *x) {
     } else {
         return __Pyx_NonPyLong___Pyx_PyLong_As_int(x);
     }
+}
+
+/* PyObjectVectorcallMethodKwds (used by CIntToPy) */
+#if !CYTHON_VECTORCALL
+static PyObject *__Pyx_Object_VectorcallMethodKwds(PyObject *name, PyObject *const *args, size_t nargsf, PyObject *kwnames) {
+    PyObject *result;
+    PyObject *obj = PyObject_GetAttr(args[0], name);
+    if (unlikely(!obj))
+        return NULL;
+    result = __Pyx_Object_VectorcallKwds(obj, args+1, nargsf-1, kwnames);
+    Py_DECREF(obj);
+    return result;
+}
+#endif
+
+/* CIntToPy */
+static CYTHON_INLINE PyObject* __Pyx_PyLong_From_enum____pyx_t_10bz_pricing_4core_11conventions_CompoundingType(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType value) {
+#ifdef __Pyx_HAS_GCC_DIAGNOSTIC
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#endif
+    const enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType neg_one = (enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType) -1, const_zero = (enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType) 0;
+#ifdef __Pyx_HAS_GCC_DIAGNOSTIC
+#pragma GCC diagnostic pop
+#endif
+    const int is_unsigned = neg_one > const_zero;
+    if (is_unsigned) {
+        if (sizeof(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType) < sizeof(long)) {
+            return PyLong_FromLong((long) value);
+        } else if (sizeof(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType) <= sizeof(unsigned long)) {
+            return PyLong_FromUnsignedLong((unsigned long) value);
+#if !CYTHON_COMPILING_IN_PYPY
+        } else if (sizeof(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType) <= sizeof(unsigned PY_LONG_LONG)) {
+            return PyLong_FromUnsignedLongLong((unsigned PY_LONG_LONG) value);
+#endif
+        }
+    } else {
+        if (sizeof(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType) <= sizeof(long)) {
+            return PyLong_FromLong((long) value);
+        } else if (sizeof(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType) <= sizeof(PY_LONG_LONG)) {
+            return PyLong_FromLongLong((PY_LONG_LONG) value);
+        }
+    }
+    {
+        unsigned char *bytes = (unsigned char *)&value;
+#if !CYTHON_COMPILING_IN_LIMITED_API && PY_VERSION_HEX >= 0x030d00A4
+        if (is_unsigned) {
+            return PyLong_FromUnsignedNativeBytes(bytes, sizeof(value), -1);
+        } else {
+            return PyLong_FromNativeBytes(bytes, sizeof(value), -1);
+        }
+#elif !CYTHON_COMPILING_IN_LIMITED_API && PY_VERSION_HEX < 0x030d0000
+        int one = 1; int little = (int)*(unsigned char *)&one;
+        return _PyLong_FromByteArray(bytes, sizeof(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType),
+                                     little, !is_unsigned);
+#else
+        int one = 1; int little = (int)*(unsigned char *)&one;
+        PyObject *result = NULL, *kwds = NULL;
+        PyObject *py_bytes = NULL, *order_str = NULL, *from_bytes_str = NULL;;
+        py_bytes = PyBytes_FromStringAndSize((char*)bytes, sizeof(enum __pyx_t_10bz_pricing_4core_11conventions_CompoundingType));
+        if (!py_bytes) goto limited_bad;
+        from_bytes_str = PyUnicode_FromStringAndSize("from_bytes", 10);
+        if (!from_bytes_str) goto limited_bad;
+        order_str = PyUnicode_FromString(little ? "little" : "big");
+        if (!order_str) goto limited_bad;
+        {
+            PyObject *args[] = { (PyObject*)&PyLong_Type, py_bytes, order_str, Py_True };
+            if (!is_unsigned) {
+                PyObject *signed_str = PyUnicode_FromStringAndSize("signed", 6);
+                if (!signed_str) goto limited_bad;
+#if CYTHON_VECTORCALL
+                kwds = PyTuple_Pack(1, signed_str);
+#else
+                {
+                    PyObject *keys[] = {signed_str};
+                    PyObject *values[] = {Py_True};
+                    kwds = __Pyx_MakeKwargDict(keys, values, 1);
+                }
+#endif
+                Py_DECREF(signed_str);
+                if (unlikely(!kwds)) goto limited_bad;
+            }
+            result = __Pyx_Object_VectorcallMethodKwds(from_bytes_str, args, 3 | __Pyx_PY_VECTORCALL_ARGUMENTS_OFFSET, kwds);
+        }
+        limited_bad:
+        Py_XDECREF(kwds);
+        Py_XDECREF(order_str);
+        Py_XDECREF(py_bytes);
+        Py_XDECREF(from_bytes_str);
+        return result;
+#endif
+    }
+}
+
+/* PyObjectCallMethod1 (used by UpdateUnpickledDict) */
+static CYTHON_INLINE PyObject* __Pyx_PyObject_CallMethod1(PyObject* obj, PyObject* method_name, PyObject* arg) {
+#if CYTHON_VECTORCALL && (__PYX_LIMITED_VERSION_HEX >= 0x030C0000 || !CYTHON_COMPILING_IN_LIMITED_API)
+    PyObject *args[2] = {obj, arg};
+    return PyObject_VectorcallMethod(method_name, args, 2 | PY_VECTORCALL_ARGUMENTS_OFFSET, NULL);
+#elif CYTHON_COMPILING_IN_LIMITED_API
+    return PyObject_CallMethodObjArgs(obj, method_name, arg, NULL);
+#else
+    return PyObject_CallMethodOneArg(obj, method_name, arg);
+#endif
+}
+
+/* UpdateUnpickledDict */
+static int __Pyx__UpdateUnpickledDict(PyObject *obj, PyObject *state, Py_ssize_t index) {
+    PyObject *state_dict = __Pyx_PySequence_ITEM(state, index);
+    if (unlikely(!state_dict)) {
+        return -1;
+    }
+    int non_empty = PyObject_IsTrue(state_dict);
+    if (non_empty == 0) {
+        Py_DECREF(state_dict);
+        return 0;
+    } else if (unlikely(non_empty == -1)) {
+        return -1;
+    }
+    PyObject *dict;
+    #if CYTHON_COMPILING_IN_LIMITED_API && __PYX_LIMITED_VERSION_HEX < 0x030A0000
+    dict = PyObject_GetAttrString(obj, "__dict__");
+    #else
+    dict = PyObject_GenericGetDict(obj, NULL);
+    #endif
+    if (unlikely(!dict)) {
+        Py_DECREF(state_dict);
+        return -1;
+    }
+    int result;
+    if (likely(PyDict_CheckExact(dict))) {
+        result = PyDict_Update(dict, state_dict);
+    } else {
+        PyObject *obj_result = __Pyx_PyObject_CallMethod1(dict, __pyx_mstate_global->__pyx_n_u_update, state_dict);
+        if (likely(obj_result)) {
+            Py_DECREF(obj_result);
+            result = 0;
+        } else {
+            result = -1;
+        }
+    }
+    Py_DECREF(state_dict);
+    Py_DECREF(dict);
+    return result;
+}
+static int __Pyx_UpdateUnpickledDict(PyObject *obj, PyObject *state, Py_ssize_t index) {
+    Py_ssize_t state_size = __Pyx_PyTuple_GET_SIZE(state);
+    #if !CYTHON_ASSUME_SAFE_SIZE
+    if (unlikely(state_size == -1)) return -1;
+    #endif
+    if (state_size <= index) {
+        return 0;
+    }
+    return __Pyx__UpdateUnpickledDict(obj, state, index);
+}
+
+/* CheckUnpickleChecksumError (used by CheckUnpickleChecksum) */
+static void __Pyx_RaiseUnpickleChecksumError(long checksum, long checksum1, long checksum2, long checksum3, const char *members) {
+    PyObject *pickle_module = PyImport_ImportModule("pickle");
+    if (unlikely(!pickle_module)) return;
+    PyObject *pickle_error = PyObject_GetAttrString(pickle_module, "PickleError");
+    Py_DECREF(pickle_module);
+    if (unlikely(!pickle_error)) return;
+    if (checksum2 == checksum1) {
+        PyErr_Format(pickle_error, "Incompatible checksums (0x%x vs (0x%x) = (%s))",
+            checksum, checksum1, members);
+    } else if (checksum3 == checksum2) {
+        PyErr_Format(pickle_error, "Incompatible checksums (0x%x vs (0x%x, 0x%x) = (%s))",
+            checksum, checksum1, checksum2, members);
+    } else {
+        PyErr_Format(pickle_error, "Incompatible checksums (0x%x vs (0x%x, 0x%x, 0x%x) = (%s))",
+            checksum, checksum1, checksum2, checksum3, members);
+    }
+    Py_DECREF(pickle_error);
+}
+
+/* CheckUnpickleChecksum */
+static int __Pyx_CheckUnpickleChecksum(long checksum, long checksum1, long checksum2, long checksum3, const char *members) {
+    int found = 0;
+    found |= checksum1 == checksum;
+    found |= checksum2 == checksum;
+    found |= checksum3 == checksum;
+    if (likely(found))
+        return 0;
+    __Pyx_RaiseUnpickleChecksumError(checksum, checksum1, checksum2, checksum3, members);
+    return -1;
 }
 
 /* CIntFromPy */
@@ -34944,19 +35523,6 @@ static CYTHON_INLINE long __Pyx_PyLong_As_long(PyObject *x) {
         return __Pyx_NonPyLong___Pyx_PyLong_As_long(x);
     }
 }
-
-/* PyObjectVectorcallMethodKwds (used by CIntToPy) */
-#if !CYTHON_VECTORCALL
-static PyObject *__Pyx_Object_VectorcallMethodKwds(PyObject *name, PyObject *const *args, size_t nargsf, PyObject *kwnames) {
-    PyObject *result;
-    PyObject *obj = PyObject_GetAttr(args[0], name);
-    if (unlikely(!obj))
-        return NULL;
-    result = __Pyx_Object_VectorcallKwds(obj, args+1, nargsf-1, kwnames);
-    Py_DECREF(obj);
-    return result;
-}
-#endif
 
 /* CIntToPy */
 static CYTHON_INLINE PyObject* __Pyx_PyLong_From_int(int value) {

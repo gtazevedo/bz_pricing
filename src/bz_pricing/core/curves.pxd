@@ -5,7 +5,12 @@ from bz_pricing.core.interpolators cimport Interpolator
 cdef class Curve:
     cdef int _round_decimals
     cdef bint _is_trunc
+    cdef double _day_count_basis
+    cdef int _compounding
+    cdef int _freq
+    cdef bint _has_convention
     cpdef double get_rate(self, double t, double t_sec=*) except *
+    cpdef double discount_factor(self, double t, double t_sec=*) except *
 
 cdef class FlatCurve(Curve):
     cdef double _rate
@@ -50,11 +55,8 @@ cdef class NelsonSiegelCurve(Curve):
     cdef double _beta1
     cdef double _beta2
     cdef double _lambda1
-    cdef double _day_count_basis
-    cdef int _compounding
-    cdef int _freq
     cpdef double instantaneous_forward(self, double t) except *
-    cpdef double discount_factor(self, double t) except *
+    cpdef double discount_factor(self, double t, double t_sec=*) except *
 
 cdef class SvenssonCurve(Curve):
     cdef double _beta0
@@ -63,11 +65,8 @@ cdef class SvenssonCurve(Curve):
     cdef double _beta3
     cdef double _lambda1
     cdef double _lambda2
-    cdef double _day_count_basis
-    cdef int _compounding
-    cdef int _freq
     cpdef double instantaneous_forward(self, double t) except *
-    cpdef double discount_factor(self, double t) except *
+    cpdef double discount_factor(self, double t, double t_sec=*) except *
 
 cdef class BloombergConvenienceYieldCurve(Curve):
     cdef double _spot_price
@@ -90,8 +89,6 @@ cdef class BloombergConvenienceYieldCurve(Curve):
     cdef int _n_decl
     cdef bint _is_index
     cdef double _start_bin_frac
-    cdef double _day_count_basis
-    cdef int _compounding
     cdef int _pre_compounding
     cdef double _long_fwd_yield
     cdef dict _diagnostics
@@ -104,4 +101,3 @@ cdef class BloombergConvenienceYieldCurve(Curve):
 cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, double start_bin_frac=*)
 
 cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double tolerance=*)
-

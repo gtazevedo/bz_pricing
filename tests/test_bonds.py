@@ -666,6 +666,243 @@ def test_offshore_bonds_ust_tbill_tnote_tips_and_corporate():
     assert lam_imp > 0.01
 
 
+@pytest.mark.parametrize(
+    "day_count,compounding,freq,truncate,times,cfs,rate,expected_basis,expected_trunc",
+    [
+        ("BUS/252", "exponential", 1, None, [126.0, 252.0, 378.0], [50.0, 50.0, 1050.0], 0.12, 252.0, (14, 8, 6)),
+        ("BUS/252", "exponential", 1, False, [126.0, 252.0, 378.0], [50.0, 50.0, 1050.0], 0.12, 252.0, (-1, -1, -1)),
+        ("ACT/360", "simple", 1, None, [90.0, 180.0, 270.0], [25.0, 25.0, 1025.0], 0.045, 360.0, (-1, -1, -1)),
+        ("ACT/360", "continuous", 1, None, [90.0, 180.0, 360.0], [25.0, 25.0, 1025.0], 0.045, 360.0, (-1, -1, -1)),
+        ("ACT/365", "continuous", 1, None, [182.5, 365.0, 730.0], [30.0, 30.0, 1030.0], 0.05, 365.0, (-1, -1, -1)),
+        ("30/360", "compound", 2, None, [180.0, 360.0, 540.0], [27.5, 27.5, 1027.5], 0.06, 360.0, (-1, -1, -1)),
+        ("ACT/ACT", "compound", 2, None, [182.625, 365.25, 730.5], [22.0, 22.0, 1022.0], 0.044, 365.25, (-1, -1, -1)),
+        (1, 1, 1, None, [90.0, 180.0], [20.0, 1020.0], 0.048, 360.0, (-1, -1, -1)),
+        (360.0, "simple", 1, None, [90.0, 180.0], [20.0, 1020.0], 0.048, 360.0, (-1, -1, -1)),
+        (1.0, "compound", 2, None, [0.5, 1.0, 1.5], [27.5, 27.5, 1027.5], 0.06, 1.0, (-1, -1, -1)),
+    ],
+)
+def test_generic_cashflow_bond_multimarket_conventions(
+    day_count, compounding, freq, truncate, times, cfs, rate, expected_basis, expected_trunc
+):
+    from bz_pricing.core import Compounding, DayCount, discount_factor
+    from bz_pricing.core.bonds import GenericCashflowBond
+
+    dc_arg = DayCount(day_count) if isinstance(day_count, int) and day_count == 1 else day_count
+    comp_arg = Compounding(compounding) if isinstance(compounding, int) and compounding == 1 else compounding
+
+    bond = GenericCashflowBond(
+        times,
+        cfs,
+        day_count=dc_arg,
+        compounding=comp_arg,
+        freq=freq,
+        truncate=truncate,
+    )
+    assert bond.day_count_basis == expected_basis
+    assert (bond.df_trunc_decimals, bond.flow_trunc_decimals, bond.pv_trunc_decimals) == expected_trunc
+
+    crv = FlatCurve(rate)
+    pv = bond.present_value(crv)
+    dur = bond.duration(crv)
+    mac_dur = bond.macaulay_duration(crv)
+    mod_dur = bond.modified_duration(crv)
+    dv01 = bond.dv01(crv)
+    conv = bond.convexity(crv)
+    details = bond.cashflow_details(crv)
+    rm = bond.risk_metrics(crv)
+
+    assert len(details) == len(times)
+    assert rm["present_value"] == pv
+    assert rm["duration"] == dur
+    assert rm["macaulay_duration"] == mac_dur
+    assert rm["modified_duration"] == mod_dur
+    assert rm["dv01"] == dv01
+    assert rm["convexity"] == conv
+    assert abs(mac_dur - dur / expected_basis) < 1e-12
+    assert abs(dv01 - pv * mod_dur * 1e-4) < 1e-12
+
+    if expected_trunc == (-1, -1, -1):
+        expected_pvs = [
+            cf * float(discount_factor(rate, t / expected_basis, comp_arg, freq, -1))
+            for t, cf in zip(times, cfs)
+        ]
+        expected_pv = sum(expected_pvs)
+        assert abs(pv - expected_pv) < 1e-10
+        assert abs(sum(row[4] for row in details) - pv) < 1e-10
+
+        eps = 1e-5
+        pv_up = bond.present_value(FlatCurve(rate + eps))
+        pv_dn = bond.present_value(FlatCurve(rate - eps))
+        fd_mod_dur = -(pv_up - pv_dn) / (2.0 * eps * pv)
+        fd_conv = (pv_up - 2.0 * pv + pv_dn) / (eps * eps * pv)
+        assert abs(mod_dur - fd_mod_dur) < 1e-7
+        assert abs(conv - fd_conv) < 1e-5
+    else:
+        assert abs(sum(row[4] for row in details) - pv) < 1e-5
+
+
+def test_generic_cashflow_bond_offshore_and_curve_conventions():
+    from bz_pricing.core.bonds import GenericCashflowBond
+    from bz_pricing.core.curves import SvenssonCurve
+    from bz_pricing.core.interpolators import MonotoneConvexInterpolator
+    from bz_pricing.curves.offshore import bootstrap_ois_curve
+    from bz_pricing.instruments import OffshoreBond
+
+    base_dt = datetime.date(2026, 10, 30)
+    corp = OffshoreBond(
+        datetime.date(2031, 8, 15),
+        coupon_rate=0.055,
+        issue_date=datetime.date(2024, 8, 15),
+        day_count="30/360",
+        freq=2,
+    )
+    ytm = 0.062
+    rm_corp = corp.risk_metrics(base_dt, ytm)
+    _, taus, amounts = corp._cashflow_times_and_amounts(base_dt)
+
+    gb_corp = GenericCashflowBond(
+        taus,
+        amounts,
+        day_count=1.0,
+        compounding="compound",
+        freq=2,
+        truncate=False,
+    )
+    rm_gb = gb_corp.risk_metrics(FlatCurve(ytm))
+    assert abs(rm_gb["present_value"] - rm_corp["dirty_price"]) < 1e-10
+    assert abs(rm_gb["macaulay_duration"] - rm_corp["macaulay_duration"]) < 1e-10
+    assert abs(rm_gb["modified_duration"] - rm_corp["modified_duration"]) < 1e-10
+    assert abs(rm_gb["dv01"] - rm_corp["dv01"]) < 1e-10
+    assert abs(rm_gb["convexity"] - rm_corp["convexity"]) < 1e-10
+
+    sofr = bootstrap_ois_curve(
+        [30, 90, 180, 360, 720, 1800],
+        [0.041, 0.0415, 0.042, 0.0425, 0.0435, 0.0445],
+        convention="ACT/360",
+    )
+    assert sofr.has_convention is True
+    assert sofr.day_count_basis == 360.0
+    assert sofr.compounding == "continuous"
+
+    dcs = np.array([90.0, 180.0, 360.0, 720.0], dtype=np.float64)
+    cfs = np.array([25.0, 25.0, 25.0, 1025.0], dtype=np.float64)
+    gb_curve = GenericCashflowBond(dcs, cfs, day_count="ACT/360", compounding="simple", use_curve_conventions=True)
+    pv_auto = gb_curve.present_value(sofr)
+    pv_expected = sum(cf * sofr.discount_factor(dc) for dc, cf in zip(dcs, cfs))
+    assert abs(pv_auto - pv_expected) < 1e-10
+
+    sv = SvenssonCurve(0.052, -0.015, -0.012, 0.018, 1.2, 4.5, day_count_basis=365.0)
+    gb_sv = GenericCashflowBond(dcs, cfs, day_count="ACT/360", compounding="simple", use_curve_conventions=True)
+    assert abs(gb_sv.present_value(sv) - sum(cf * sv.discount_factor(dc) for dc, cf in zip(dcs, cfs))) < 1e-10
+
+    fc_plain = FlatCurve(0.05)
+    assert fc_plain.has_convention is False
+    assert fc_plain.day_count_basis is None
+    assert fc_plain.compounding is None
+
+    fc_offshore = FlatCurve(0.05, day_count="ACT/360", compounding="continuous")
+    assert fc_offshore.has_convention is True
+    assert fc_offshore.day_count_basis == 360.0
+    assert fc_offshore.compounding == "continuous"
+    assert abs(fc_offshore.discount_factor(180.0) - math.exp(-0.05 * 0.5)) < 1e-12
+
+    sc_b3 = SimpleCurve(np.array([1.0, 252.0]), np.array([0.12, 0.13]), FlatForward252Interpolator(0, 0))
+    assert sc_b3.has_convention is True
+    assert sc_b3.day_count_basis == 252.0
+    assert sc_b3.compounding == "exponential"
+    assert abs(sc_b3.discount_factor(252.0) - (1.0 / 1.13)) < 1e-12
+
+    sc_mc = SimpleCurve(np.array([90.0, 360.0]), np.array([0.04, 0.045]), MonotoneConvexInterpolator(0, 1, 360.0, "continuous"))
+    assert sc_mc.has_convention is True
+    assert sc_mc.day_count_basis == 360.0
+    assert sc_mc.compounding == "continuous"
+
+
+def test_generic_cashflow_bond_edge_cases():
+    from bz_pricing.core import resolve_day_count_basis
+    from bz_pricing.core.bonds import GenericCashflowBond
+
+    empty_bond = GenericCashflowBond([], [], day_count="ACT/360", compounding="simple")
+    crv = FlatCurve(0.05)
+    assert empty_bond.present_value(crv) == 0.0
+    assert empty_bond.duration(crv) == 0.0
+    assert empty_bond.macaulay_duration(crv) == 0.0
+    assert empty_bond.modified_duration(crv) == 0.0
+    assert empty_bond.dv01(crv) == 0.0
+    assert empty_bond.convexity(crv) == 0.0
+    assert empty_bond.cashflow_details(crv) == []
+
+    past_mixed = GenericCashflowBond([-30.0, 0.0, 180.0], [50.0, 50.0, 1000.0], day_count="ACT/360", compounding="simple")
+    assert len(past_mixed.cashflow_details(FlatCurve(0.0))) == 1
+    assert abs(past_mixed.present_value(FlatCurve(0.0)) - 1000.0) < 1e-12
+
+    with pytest.raises(ValueError):
+        GenericCashflowBond([90.0, 180.0], [100.0])
+    with pytest.raises(ValueError):
+        GenericCashflowBond([90.0], [100.0], day_count="INVALID_CONV")
+    with pytest.raises(ValueError):
+        GenericCashflowBond([90.0], [100.0], compounding="invalid_comp")
+    with pytest.raises(ValueError):
+        GenericCashflowBond([90.0], [100.0], day_count=True)
+    with pytest.raises(ValueError):
+        GenericCashflowBond([90.0], [100.0], day_count=-360.0)
+    with pytest.raises(ValueError):
+        resolve_day_count_basis(False)
+
+
+def test_hazard_rate_curve_multimarket_and_custom_credit_conventions():
+    from bz_pricing.core import Compounding
+    from bz_pricing.core.credit_core import compute_custom_credit_flows, evaluate_gross_up_pv
+    from bz_pricing.instruments import HazardRateCurve
+
+    hz_360 = HazardRateCurve([180, 360], [0.02, 0.03], recovery_rate=0.40, day_count="ACT/360")
+    assert hz_360.day_count_basis == 360.0
+    assert abs(hz_360.survival_prob(180) - math.exp(-0.02 * 0.5)) < 1e-12
+    assert abs(hz_360.survival_prob_time(1.0) - math.exp(-(0.02 * 0.5 + 0.03 * 0.5))) < 1e-12
+    hz_shift = hz_360.shifted(0.01)
+    assert hz_shift.day_count_basis == 360.0
+    assert abs(hz_shift.survival_prob(180) - math.exp(-0.03 * 0.5)) < 1e-12
+
+    hz_cont = HazardRateCurve.from_credit_spreads([365, 730], [0.024, 0.030], recovery_rate=0.40, day_count="ACT/365", compounding="continuous")
+    assert hz_cont.day_count_basis == 365.0
+    assert abs(hz_cont.hazard_rate(365) - (0.024 / 0.60)) < 1e-12
+
+    du_arr = np.array([90, 180, 360], dtype=np.int32)
+    fl_arr = np.array([25.0, 25.0, 1025.0], dtype=np.float64)
+    r_val = 0.045
+    r_arr = np.full(3, r_val, dtype=np.float64)
+
+    df_arr, pv_arr, metrics = compute_custom_credit_flows(
+        du_arr,
+        fl_arr,
+        r_arr,
+        1e6,
+        day_count_basis=360.0,
+        compounding=Compounding.SIMPLE_LINEAR,
+        freq=1,
+        df_trunc_decimals=-1,
+    )
+    pu, _, dur_yrs, d_mod, _, conv = metrics
+    pv_gross = evaluate_gross_up_pv(
+        du_arr,
+        fl_arr,
+        r_val,
+        day_count_basis=360.0,
+        compounding=Compounding.SIMPLE_LINEAR,
+        freq=1,
+    )
+    assert abs(pv_gross - float(np.sum(pv_arr))) < 1e-10
+    assert abs(df_arr[0] - (1.0 + r_val * 0.25)) < 1e-12
+    assert dur_yrs > 0.8
+
+    eps = 1e-5
+    pv_center = evaluate_gross_up_pv(du_arr, fl_arr, r_val, day_count_basis=360.0, compounding=Compounding.SIMPLE_LINEAR, freq=1)
+    pv_up = evaluate_gross_up_pv(du_arr, fl_arr, r_val + eps, day_count_basis=360.0, compounding=Compounding.SIMPLE_LINEAR, freq=1)
+    pv_dn = evaluate_gross_up_pv(du_arr, fl_arr, r_val - eps, day_count_basis=360.0, compounding=Compounding.SIMPLE_LINEAR, freq=1)
+    assert abs(d_mod - (-(pv_up - pv_dn) / (2.0 * eps * pv_center))) < 1e-5
+    assert abs(conv - ((pv_up - 2.0 * pv_center + pv_dn) / (eps * eps * pv_center))) < 1e-4
+
+
 
 
 

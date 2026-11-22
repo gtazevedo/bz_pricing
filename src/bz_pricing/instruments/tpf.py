@@ -6,6 +6,7 @@ import pandas as pd
 
 from bz_pricing.core.calendars import get_calendar
 from bz_pricing.core.curves import Curve
+from bz_pricing.core.discount import compounding_factor as _cy_compounding_factor
 from bz_pricing.core.vna_engine import (
     LFT_BASE_DATE,
     LFT_BASE_VALUE,
@@ -130,7 +131,7 @@ class TituloPublico:
                 raise ValueError("Informe 'vna' positivo para avaliar custom_cashflows em base de cotação (`fluxo_cotação`).")
             du = int(self.calendar.bizdays(base_date, dt))
             rate = float(curve.get_rate(du)) if du > 0 else 0.0
-            df_comp = math.trunc(math.pow(1.0 + rate, du / 252.0) * 1e14) / 1e14 if du > 0 else 1.0
+            df_comp = _cy_compounding_factor(rate, du / 252.0, 0, 1, 14) if du > 0 else 1.0
             if is_cot:
                 pv_cot = round((val / df_comp) * 1e10) / 1e10
                 pv = math.trunc((vna_val * (pv_cot / 100.0)) * 1e6) / 1e6
@@ -198,7 +199,7 @@ class TituloPublico:
             b_dt = self._normalize_date(base_vna_date)
             du_inf = self.calendar.bizdays(b_dt, base_date)
             ipca_r = inflation_curve.get_rate(du_inf)
-            ipca_f = math.trunc(math.pow(1.0 + ipca_r, du_inf / 252.0) * 1e14) / 1e14
+            ipca_f = _cy_compounding_factor(ipca_r, du_inf / 252.0, 0, 1, 14)
             return float(math.trunc((float(base_vna) * ipca_f) * 1e6) / 1e6)
         if vna_engine is not None:
             return float(vna_engine.calculate_vna(base_date, cal=self.calendar, anniversary_day=15, ipca_proj=ipca_proj, truncate_monthly=False))
@@ -503,7 +504,7 @@ class LFT(TituloPublico):
             effective_vna = vna_val
             if effective_vna <= 0.0 and selic_curve is not None:
                 selic_r = selic_curve.get_rate(du)
-                effective_vna = math.trunc((1000.0 * math.trunc((1.0 + selic_r) ** (du / 252.0) * 1e14) / 1e14) * 1e6) / 1e6
+                effective_vna = math.trunc((1000.0 * _cy_compounding_factor(selic_r, du / 252.0, 0, 1, 14)) * 1e6) / 1e6
             return pu, self.cashflow_table(base_date, agio_curve, vna=effective_vna)
         return pu
 
@@ -906,7 +907,7 @@ class NTNC(TituloPublico):
             b_dt = self._normalize_date(base_vna_date)
             du_inf = self.calendar.bizdays(b_dt, base_dt)
             igpm_r = inflation_curve.get_rate(du_inf)
-            igpm_f = math.trunc(math.pow(1.0 + igpm_r, du_inf / 252.0) * 1e14) / 1e14
+            igpm_f = _cy_compounding_factor(igpm_r, du_inf / 252.0, 0, 1, 14)
             return float(math.trunc((float(vne) * igpm_f) * 1e6) / 1e6)
         if vna_engine is not None:
             return float(vna_engine.calculate_vna(base_dt, cal=self.calendar, anniversary_day=1, ipca_proj=igpm_proj, truncate_monthly=False))

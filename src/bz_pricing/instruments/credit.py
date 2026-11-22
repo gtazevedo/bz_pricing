@@ -13,6 +13,7 @@ from bz_pricing.core.credit_core import (
     survival_probability_piecewise as _cy_survival_prob,
 )
 from bz_pricing.core.curves import Curve
+from bz_pricing.core.discount import Compounding, coerce_compounding, resolve_day_count_basis
 from bz_pricing.core.vna_engine import VNAEngine
 from bz_pricing.data.cricra import CRICRAClient
 from bz_pricing.data.debentures import DebenturesClient
@@ -20,8 +21,8 @@ from bz_pricing.data.debentures import DebenturesClient
 
 class HazardRateCurve:
     """
-    Curva de intensidade de default (hazard rate) constante por partes em base 252 dias úteis,
-    calculada de forma integralmente offline a partir de vértices informados pelo usuário.
+    Curva de intensidade de default (hazard rate) constante por partes parametrizada pela
+    convenção de contagem de dias (`day_count`) do mercado de referência.
     """
 
     def __init__(
@@ -29,10 +30,15 @@ class HazardRateCurve:
         tenors_du: List[int],
         hazard_rates: List[float],
         recovery_rate: float = 0.40,
+        day_count: Union[str, float, int] = "BUS/252",
     ):
         if len(tenors_du) != len(hazard_rates) or not tenors_du:
             raise ValueError("tenors_du e hazard_rates devem ser não vazios e ter o mesmo comprimento.")
-        pairs = sorted(zip([float(d) / 252.0 for d in tenors_du], [max(0.0, float(h)) for h in hazard_rates]), key=lambda x: x[0])
+        self.day_count_basis = float(resolve_day_count_basis(day_count))
+        pairs = sorted(
+            zip([float(d) / self.day_count_basis for d in tenors_du], [max(0.0, float(h)) for h in hazard_rates]),
+            key=lambda x: x[0],
+        )
         self.t_nodes = np.array([p[0] for p in pairs], dtype=np.float64)
         self.lambda_nodes = np.array([p[1] for p in pairs], dtype=np.float64)
         self.tenors_du = np.array(sorted(int(d) for d in tenors_du), dtype=np.int32)
@@ -44,28 +50,47 @@ class HazardRateCurve:
         tenors_du: List[int],
         spreads: List[float],
         recovery_rate: float = 0.40,
+        day_count: Union[str, float, int] = "BUS/252",
+        compounding: Union[str, int] = "exponential",
     ) -> "HazardRateCurve":
-        """Constrói a curva de hazard rate a partir de spreads de crédito anuais (BUS/252) via lambda = ln(1 + s) / (1 - R)."""
+        """Constrói a curva de hazard rate a partir de spreads de crédito anuais e regime de capitalização."""
         lgd = max(1e-6, 1.0 - float(recovery_rate))
-        lambdas = [math.log(1.0 + max(0.0, float(s))) / lgd for s in spreads]
-        return cls(tenors_du=tenors_du, hazard_rates=lambdas, recovery_rate=recovery_rate)
+        comp_int = coerce_compounding(compounding)
+        if comp_int == Compounding.CONTINUOUS:
+            lambdas = [max(0.0, float(s)) / lgd for s in spreads]
+        else:
+            lambdas = [math.log(1.0 + max(0.0, float(s))) / lgd for s in spreads]
+        return cls(tenors_du=tenors_du, hazard_rates=lambdas, recovery_rate=recovery_rate, day_count=day_count)
 
-    def hazard_rate(self, du: int) -> float:
-        t = max(0.0, float(du) / 252.0)
+    def hazard_rate_time(self, t_years: float) -> float:
+        t = max(0.0, float(t_years))
         idx = int(np.searchsorted(self.t_nodes, t, side="left"))
         idx = min(idx, len(self.lambda_nodes) - 1)
         return float(self.lambda_nodes[idx])
 
+    def survival_prob_time(self, t_years: float) -> float:
+        return float(_cy_survival_prob(max(0.0, float(t_years)), self.t_nodes, self.lambda_nodes))
+
+    def default_prob_time(self, t_years: float) -> float:
+        return 1.0 - self.survival_prob_time(t_years)
+
+    def hazard_rate(self, du: int) -> float:
+        return self.hazard_rate_time(max(0.0, float(du) / self.day_count_basis))
+
     def survival_prob(self, du: int) -> float:
-        t = max(0.0, float(du) / 252.0)
-        return float(_cy_survival_prob(t, self.t_nodes, self.lambda_nodes))
+        return self.survival_prob_time(max(0.0, float(du) / self.day_count_basis))
 
     def default_prob(self, du: int) -> float:
         return 1.0 - self.survival_prob(du)
 
     def shifted(self, delta_lambda: float) -> "HazardRateCurve":
         shifted_lam = [max(0.0, float(h) + float(delta_lambda)) for h in self.lambda_nodes]
-        return HazardRateCurve(self.tenors_du.tolist(), shifted_lam, recovery_rate=self.recovery_rate)
+        return HazardRateCurve(
+            self.tenors_du.tolist(),
+            shifted_lam,
+            recovery_rate=self.recovery_rate,
+            day_count=self.day_count_basis,
+        )
 
 
 class Debenture:

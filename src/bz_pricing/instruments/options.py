@@ -7,6 +7,7 @@ import pandas as pd
 
 from bz_pricing.core.calendars import get_calendar
 from bz_pricing.core.curves import Curve
+from bz_pricing.core.discount import df_from_zero_rate
 from bz_pricing.core.options_core import (
     asian_price_greeks as _cy_asian_greeks,
     bachelier_price_greeks as _cy_bachelier,
@@ -81,6 +82,23 @@ class _BaseOption:
         return float(rate_or_curve)
 
     @staticmethod
+    def _is_non_b3_curve(rate_or_curve: Any) -> bool:
+        if not isinstance(rate_or_curve, Curve):
+            return False
+        interp = getattr(rate_or_curve, "interpolator", None)
+        basis = getattr(rate_or_curve, "day_count_basis", None)
+        if basis is None and interp is not None:
+            basis = getattr(interp, "day_count_basis", None)
+        comp = getattr(rate_or_curve, "compounding", None)
+        if comp is None and interp is not None:
+            comp = getattr(interp, "compounding", None)
+        if basis is not None and abs(float(basis) - 252.0) > 1e-6:
+            return True
+        if comp is not None and str(comp).strip().lower() not in ("exponential", "exponential_b3", "exp_252", "b3"):
+            return True
+        return False
+
+    @staticmethod
     def _resolve_cont_rate(
         rate_or_curve: Union[float, Curve],
         du: int,
@@ -92,15 +110,17 @@ class _BaseOption:
         t_du = du / 252.0
         if isinstance(rate_or_curve, Curve):
             interp = getattr(rate_or_curve, "interpolator", None)
-            meta = (
-                rate_or_curve
-                if hasattr(rate_or_curve, "day_count_basis")
-                else (interp if interp is not None and hasattr(interp, "day_count_basis") else None)
-            )
-            if meta is not None:
-                basis = float(meta.day_count_basis)
-                comp = str(meta.compounding).strip().lower()
-                freq = int(getattr(meta, "freq", 1))
+            basis_val = getattr(rate_or_curve, "day_count_basis", None)
+            comp_val = getattr(rate_or_curve, "compounding", None)
+            freq_val = getattr(rate_or_curve, "freq", 1)
+            if basis_val is None and interp is not None:
+                basis_val = getattr(interp, "day_count_basis", None)
+                comp_val = getattr(interp, "compounding", comp_val)
+                freq_val = getattr(interp, "freq", freq_val)
+            if basis_val is not None and comp_val is not None:
+                basis = float(basis_val)
+                comp = str(comp_val).strip().lower()
+                freq = int(freq_val)
                 if abs(basis - 252.0) > 1e-6:
                     dc_eff = float(dc) if dc > 0 else float(du) * (basis / 252.0)
                     r_val = float(rate_or_curve.get_rate(max(1.0, dc_eff), float(dc_eff)))
@@ -108,15 +128,7 @@ class _BaseOption:
                 else:
                     r_val = float(rate_or_curve.get_rate(max(1, int(du)), max(0, int(dc))))
                     tau = t_du
-                if comp in ("continuous", "cont"):
-                    df = math.exp(-r_val * tau)
-                elif comp in ("simple", "simple_linear", "linear"):
-                    df = 1.0 / max(1e-12, 1.0 + r_val * tau)
-                elif comp in ("exponential", "exponential_b3", "exp_252", "b3"):
-                    df = (1.0 + max(-0.99, r_val)) ** (-tau)
-                else:
-                    k = float(max(1, freq))
-                    df = (1.0 + max(-0.99, r_val) / k) ** (-k * tau)
+                df = float(df_from_zero_rate(r_val, tau, 1.0, comp, freq))
                 return -math.log(max(1e-12, df)) / t_du
 
         r_raw = _BaseOption._get_rate_for_du(rate_or_curve, du, dc)
@@ -1058,14 +1070,7 @@ class Swaption(_BaseOption):
         if not pay_dates:
             raise ValueError("Não há datas de pagamento do swap posteriores ao vencimento da swaption.")
 
-        if is_bus252 and self.rate_compounding == "auto" and not (
-            hasattr(pre_rate_or_curve, "day_count_basis")
-            or (
-                getattr(pre_rate_or_curve, "interpolator", None) is not None
-                and hasattr(pre_rate_or_curve.interpolator, "day_count_basis")
-                and abs(float(pre_rate_or_curve.interpolator.day_count_basis) - 252.0) > 1e-6
-            )
-        ):
+        if is_bus252 and self.rate_compounding == "auto" and not self._is_non_b3_curve(pre_rate_or_curve):
             r_exp = self._get_rate_for_du(pre_rate_or_curve, max(1, du_exp))
             df_exp = (1.0 + r_exp) ** (-du_exp / 252.0) if du_exp > 0 else 1.0
 
@@ -1272,14 +1277,7 @@ class CapFloor(_BaseOption):
         is_call = self.option_type == "CALL"
         mdl = model.strip().lower()
         is_bus252 = self.day_count == "BUS/252"
-        use_legacy_b3 = is_bus252 and self.rate_compounding == "auto" and not (
-            hasattr(pre_rate_or_curve, "day_count_basis")
-            or (
-                getattr(pre_rate_or_curve, "interpolator", None) is not None
-                and hasattr(pre_rate_or_curve.interpolator, "day_count_basis")
-                and abs(float(pre_rate_or_curve.interpolator.day_count_basis) - 252.0) > 1e-6
-            )
-        )
+        use_legacy_b3 = is_bus252 and self.rate_compounding == "auto" and not self._is_non_b3_curve(pre_rate_or_curve)
         rows = []
         for idx, (f_dt, p_dt) in enumerate(zip(self.fixing_dates, self.payment_dates)):
             if p_dt <= base_dt:

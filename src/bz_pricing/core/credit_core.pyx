@@ -7,6 +7,13 @@ from libc.math cimport pow, trunc, round, exp
 import numpy as np
 cimport numpy as np
 
+from bz_pricing.core.conventions cimport EXPONENTIAL_B3
+from bz_pricing.core.discount cimport (
+    compounding_factor_c,
+    convexity_weight_c,
+    modified_duration_weight_c,
+)
+
 
 cdef inline double _min_d(double a, double b) noexcept nogil:
     return a if a < b else b
@@ -73,7 +80,7 @@ cpdef tuple compute_credit_cashflows(
                 else:
                     taxa_desc_eff = 0.0
             else:
-                df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14
+                df_val = compounding_factor_c(r_desc, du / 252.0, EXPONENTIAL_B3, 1, 14)
                 taxa_desc_eff = r_desc
 
             if ev == 0:
@@ -161,13 +168,18 @@ cpdef double evaluate_gross_up_pv(
     int[:] du_arr,
     double[:] flows_arr,
     double rate,
+    double day_count_basis=252.0,
+    int compounding=EXPONENTIAL_B3,
+    int freq=1,
 ) noexcept nogil:
     """Avalia o valor presente de um fluxo ajustado com gross-up de IR em C puro."""
     cdef Py_ssize_t n = du_arr.shape[0]
     cdef Py_ssize_t i
     cdef double pv = 0.0
+    cdef double comp_f
     for i in range(n):
-        pv += flows_arr[i] / pow(1.0 + rate, du_arr[i] / 252.0)
+        comp_f = compounding_factor_c(rate, du_arr[i] / day_count_basis, compounding, freq, -1)
+        pv += flows_arr[i] / comp_f
     return pv
 
 
@@ -256,8 +268,12 @@ cpdef tuple compute_custom_credit_flows(
     double[:] fluxo_arr,
     double[:] r_desc_arr,
     double value_scale,
+    double day_count_basis=252.0,
+    int compounding=EXPONENTIAL_B3,
+    int freq=1,
+    int df_trunc_decimals=14,
 ):
-    """Calcula fatores de desconto T-14, valor presente e métricas de risco para fluxos customizados."""
+    """Calcula fatores de desconto, valor presente e métricas de risco para fluxos customizados."""
     cdef Py_ssize_t n = du_arr.shape[0]
     cdef np.ndarray[np.float64_t, ndim=1] out_df = np.zeros(n, dtype=np.float64)
     cdef np.ndarray[np.float64_t, ndim=1] out_pv = np.zeros(n, dtype=np.float64)
@@ -273,17 +289,17 @@ cpdef tuple compute_custom_credit_flows(
             du = du_arr[i]
             fl = fluxo_arr[i]
             r_desc = r_desc_arr[i]
-            df_val = trunc(pow(1.0 + r_desc, du / 252.0) * 1e14) / 1e14 if du > 0 else 1.0
+            t_ano = du / day_count_basis
+            df_val = compounding_factor_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0
             pv_val = fl / df_val
             out_df[i] = df_val
             out_pv[i] = pv_val
 
             total_pv += pv_val
-            t_ano = du / 252.0
             sum_du_pv += du * pv_val
             sum_t_pv += t_ano * pv_val
-            sum_dmod_pv += (t_ano / (1.0 + r_desc)) * pv_val
-            sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + r_desc) * (1.0 + r_desc))) * pv_val
+            sum_dmod_pv += modified_duration_weight_c(t_ano, r_desc, compounding, freq) * pv_val
+            sum_conv_pv += convexity_weight_c(t_ano, r_desc, compounding, freq) * pv_val
 
     cdef double pu = 0.0 if n == 0 else (trunc(total_pv * value_scale) / value_scale)
     cdef double dur_du = 0.0, dur_anos = 0.0, d_mod = 0.0, dv01 = 0.0, conv = 0.0

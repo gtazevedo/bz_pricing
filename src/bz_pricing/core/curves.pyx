@@ -6,19 +6,59 @@ from bz_pricing.core.interpolators cimport Interpolator
 import numpy as np
 from libc.math cimport round, pow, trunc, exp, log, fabs, floor, fmax
 from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, COMPOUND_ANNUAL, CONTINUOUS
+from bz_pricing.core.discount cimport (
+    coerce_compounding,
+    compounding_name,
+    discount_factor_c,
+    ln_df_to_rate_c,
+    resolve_day_count_basis,
+)
 
 cdef class Curve:
     """
-    Interface base para todas as curvas do b3quant.
-    O método get_rate resolve a taxa no tempo t (geralmente DU).
-    t_sec (geralmente DC) pode ser providenciado caso o modelo matemático exija ambos.
+    Interface base para todas as curvas do pacote bz_pricing.
+    O método get_rate resolve a taxa no tempo t (DU ou DC conforme a convenção da curva).
+    t_sec pode ser informado quando o modelo exigir prazo secundário em dias corridos.
     """
+    def __cinit__(self):
+        self._round_decimals = -1
+        self._is_trunc = False
+        self._day_count_basis = 252.0
+        self._compounding = EXPONENTIAL_B3
+        self._freq = 1
+        self._has_convention = False
+
     def __init__(self, int round_decimals=-1, str round_mode='round'):
         self._round_decimals = round_decimals
         self._is_trunc = (round_mode == 'trunc')
 
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         raise NotImplementedError("Método base get_rate")
+
+    cpdef double discount_factor(self, double t, double t_sec=0.0) except *:
+        """Calcula o fator de desconto P/F da curva no prazo t segundo sua convenção nativa."""
+        if t <= 0.0:
+            return 1.0
+        cdef double rate = self.get_rate(t, t_sec)
+        cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
+        cdef double t_eff = t_sec if (t_sec > 0.0 and self._compounding == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6) else t
+        return discount_factor_c(rate, t_eff / basis, self._compounding, self._freq, -1)
+
+    @property
+    def has_convention(self):
+        return bool(self._has_convention)
+
+    @property
+    def day_count_basis(self):
+        return self._day_count_basis if self._has_convention else None
+
+    @property
+    def compounding(self):
+        return compounding_name(self._compounding) if self._has_convention else None
+
+    @property
+    def freq(self):
+        return self._freq
 
     @property
     def round_decimals(self):
@@ -33,10 +73,28 @@ cdef class FlatCurve(Curve):
     Estrutura Tipo 1: Flat
     Retorna uma taxa constante cravada para todos os vértices.
     """
-    def __init__(self, double rate, int round_decimals=-1, str round_mode='round'):
+    def __init__(
+        self,
+        double rate,
+        int round_decimals=-1,
+        str round_mode='round',
+        object day_count=None,
+        object compounding=None,
+        int freq=1,
+    ):
         self._rate = rate
         self._round_decimals = round_decimals
         self._is_trunc = (round_mode == 'trunc')
+        if day_count is not None or compounding is not None:
+            self._day_count_basis = resolve_day_count_basis(day_count) if day_count is not None else 365.0
+            if compounding is not None:
+                self._compounding = coerce_compounding(compounding)
+            elif fabs(self._day_count_basis - 252.0) < 1e-6:
+                self._compounding = EXPONENTIAL_B3
+            else:
+                self._compounding = CONTINUOUS
+            self._freq = freq if freq > 0 else 1
+            self._has_convention = True
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double rate = self._rate
@@ -112,6 +170,31 @@ cdef class SimpleCurve(Curve):
         self._interpolator = interpolator
         self._round_decimals = round_decimals
         self._is_trunc = (round_mode == 'trunc')
+
+        cdef object b_attr = getattr(interpolator, "day_count_basis", None)
+        cdef object c_attr = getattr(interpolator, "compounding", None)
+        cdef str interp_name
+        if b_attr is not None and c_attr is not None:
+            self._day_count_basis = float(b_attr)
+            self._compounding = coerce_compounding(c_attr)
+            self._freq = max(1, int(getattr(interpolator, "freq", 1)))
+            self._has_convention = True
+        else:
+            interp_name = interpolator.__class__.__name__
+            if interp_name in ("Linear360Interpolator", "FlatForward252LinearInterpolator", "Interpolation360Interpolator"):
+                self._day_count_basis = 360.0
+                self._compounding = SIMPLE_LINEAR
+                self._freq = 1
+                self._has_convention = True
+            elif interp_name in (
+                "FlatForward252Interpolator",
+                "FlatForward252LogInterpolator",
+                "Exponential252Interpolator",
+            ):
+                self._day_count_basis = 252.0
+                self._compounding = EXPONENTIAL_B3
+                self._freq = 1
+                self._has_convention = True
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double * t_sec_ptr = NULL
@@ -461,21 +544,6 @@ cpdef tuple apply_cython_smoothing(double[:] t_nodes, double[:] y_nodes, double 
     return (np.asarray(new_t), np.asarray(new_y), np.asarray(new_dc))
 
 
-cdef inline int _coerce_curve_compounding(object compounding) except -1:
-    if isinstance(compounding, int):
-        return <int>compounding
-    cdef str c = str(compounding).strip().lower()
-    if c in ("continuous", "cont"):
-        return CONTINUOUS
-    if c in ("simple", "simple_linear", "linear"):
-        return SIMPLE_LINEAR
-    if c in ("exponential", "exponential_b3", "exp_252", "b3"):
-        return EXPONENTIAL_B3
-    if c in ("compounded", "compound", "compound_annual", "annual", "semiannual"):
-        return COMPOUND_ANNUAL
-    raise ValueError(f"Regime de capitalização inválido: {compounding}")
-
-
 cdef inline double _eval_svensson_zero_cont(
     double tau,
     double beta0,
@@ -515,22 +583,15 @@ cdef inline double _eval_svensson_fwd_cont(
 
 
 cdef inline double _cont_to_target_rate(double z_cont, double tau, int compounding, int freq) noexcept nogil:
-    cdef double ln_df = -z_cont * tau
-    cdef double k
     if compounding == CONTINUOUS or tau <= 1e-12:
         return z_cont
-    if compounding == SIMPLE_LINEAR:
-        return (exp(-ln_df) - 1.0) / tau
-    if compounding == EXPONENTIAL_B3:
-        return exp(z_cont) - 1.0
-    k = <double>(freq if freq > 0 else 1)
-    return k * (exp(z_cont / k) - 1.0)
+    return ln_df_to_rate_c(-z_cont * tau, tau, compounding, freq)
 
 
 def _target_to_cont_rates(t_arr, y_arr, day_count_basis, compounding, freq):
     taus = np.maximum(1e-8, np.asarray(t_arr, dtype=np.float64) / float(day_count_basis))
     ys = np.asarray(y_arr, dtype=np.float64)
-    c_int = _coerce_curve_compounding(compounding)
+    c_int = coerce_compounding(compounding)
     if c_int == CONTINUOUS:
         return taus, ys
     if c_int == SIMPLE_LINEAR:
@@ -577,8 +638,9 @@ cdef class NelsonSiegelCurve(Curve):
         self._beta2 = beta2
         self._lambda1 = lambda1
         self._day_count_basis = day_count_basis
-        self._compounding = _coerce_curve_compounding(compounding)
+        self._compounding = coerce_compounding(compounding)
         self._freq = max(1, freq)
+        self._has_convention = True
 
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double tau = (t if t > 1e-8 else 1e-8) / self._day_count_basis
@@ -595,7 +657,7 @@ cdef class NelsonSiegelCurve(Curve):
         cdef double tau = (t if t > 0.0 else 0.0) / self._day_count_basis
         return _eval_svensson_fwd_cont(tau, self._beta0, self._beta1, self._beta2, 0.0, self._lambda1, 1.0)
 
-    cpdef double discount_factor(self, double t) except *:
+    cpdef double discount_factor(self, double t, double t_sec=0.0) except *:
         if t <= 0.0:
             return 1.0
         cdef double tau = t / self._day_count_basis
@@ -640,24 +702,6 @@ cdef class NelsonSiegelCurve(Curve):
             "lambda1": self._lambda1,
         }
 
-    @property
-    def day_count_basis(self):
-        return self._day_count_basis
-
-    @property
-    def compounding(self):
-        if self._compounding == EXPONENTIAL_B3:
-            return "exponential"
-        if self._compounding == SIMPLE_LINEAR:
-            return "simple"
-        if self._compounding == COMPOUND_ANNUAL:
-            return "compound"
-        return "continuous"
-
-    @property
-    def freq(self):
-        return self._freq
-
 
 cdef class SvenssonCurve(Curve):
     """Curva paramétrica de Svensson (1994), padrão oficial de bancos centrais (Fed, BCE) e ANBIMA."""
@@ -686,8 +730,9 @@ cdef class SvenssonCurve(Curve):
         self._lambda1 = lambda1
         self._lambda2 = lambda2
         self._day_count_basis = day_count_basis
-        self._compounding = _coerce_curve_compounding(compounding)
+        self._compounding = coerce_compounding(compounding)
         self._freq = max(1, freq)
+        self._has_convention = True
 
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double tau = (t if t > 1e-8 else 1e-8) / self._day_count_basis
@@ -708,7 +753,7 @@ cdef class SvenssonCurve(Curve):
             tau, self._beta0, self._beta1, self._beta2, self._beta3, self._lambda1, self._lambda2
         )
 
-    cpdef double discount_factor(self, double t) except *:
+    cpdef double discount_factor(self, double t, double t_sec=0.0) except *:
         if t <= 0.0:
             return 1.0
         cdef double tau = t / self._day_count_basis
@@ -763,24 +808,6 @@ cdef class SvenssonCurve(Curve):
             "lambda2": self._lambda2,
         }
 
-    @property
-    def day_count_basis(self):
-        return self._day_count_basis
-
-    @property
-    def compounding(self):
-        if self._compounding == EXPONENTIAL_B3:
-            return "exponential"
-        if self._compounding == SIMPLE_LINEAR:
-            return "simple"
-        if self._compounding == COMPOUND_ANNUAL:
-            return "compound"
-        return "continuous"
-
-    @property
-    def freq(self):
-        return self._freq
-
 
 cdef double _cum_season_exact_c(
     const double* weights,
@@ -822,10 +849,12 @@ cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, do
 cdef int _infer_pre_compounding(Curve pre_curve, int default_comp, object pre_compounding) except -1:
     cdef str pc_str = str(pre_compounding).strip().lower() if pre_compounding is not None else "auto"
     cdef str interp_name
+    cdef object comp_attr
     if pc_str != "auto":
-        return _coerce_curve_compounding(pre_compounding)
-    if hasattr(pre_curve, "compounding"):
-        return _coerce_curve_compounding(pre_curve.compounding)
+        return coerce_compounding(pre_compounding)
+    comp_attr = getattr(pre_curve, "compounding", None)
+    if comp_attr is not None:
+        return coerce_compounding(comp_attr)
     if isinstance(pre_curve, SimpleCurve):
         interp_name = pre_curve.interpolator.__class__.__name__
         if interp_name in (
@@ -893,7 +922,9 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         self._is_index = is_index
         self._start_bin_frac = start_bin_frac
         self._day_count_basis = day_count_basis
-        self._compounding = _coerce_curve_compounding(compounding)
+        self._compounding = coerce_compounding(compounding)
+        self._freq = 1
+        self._has_convention = True
         self._pre_compounding = _infer_pre_compounding(pre_curve, self._compounding, pre_compounding)
 
         t_arr = np.asarray(t_nodes, dtype=np.float64).ravel()
@@ -1405,7 +1436,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             dc_tmp = DividendCurveBBG(is_index=bool(is_index))
             s_weights = dc_tmp.fit_seasonality(seasonality_dates, seasonality_amounts)
 
-        pre_comp_int = _infer_pre_compounding(pre_curve, _coerce_curve_compounding(compounding), pre_compounding)
+        pre_comp_int = _infer_pre_compounding(pre_curve, coerce_compounding(compounding), pre_compounding)
 
         def _r_cont_at(t_v):
             return _curve_pre_cont(pre_curve, pre_comp_int, float(t_v), 0.0, float(t_v) / day_count_basis)
@@ -1638,10 +1669,6 @@ cdef class BloombergConvenienceYieldCurve(Curve):
     @property
     def start_bin_frac(self):
         return self._start_bin_frac
-
-    @property
-    def day_count_basis(self):
-        return self._day_count_basis
 
     @property
     def long_fwd_yield(self):
