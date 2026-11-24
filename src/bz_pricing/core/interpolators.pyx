@@ -1,6 +1,7 @@
 # cython: language_level=3
 # cython: boundscheck=False
 # cython: wraparound=False
+# cython: cdivision=True
 from libc.math cimport pow, log, exp, fabs, sqrt
 from libc.stdlib cimport malloc, free
 

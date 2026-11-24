@@ -7,6 +7,7 @@ from scipy.optimize import brentq, least_squares
 from bz_pricing.core.curves import Curve
 from bz_pricing.core.options_core import (
     bachelier_price_greeks as _cy_bachelier,
+    price_bachelier_batch as _cy_bachelier_batch,
     sabr_shifted_alpha_from_atm_vol as _cy_sabr_shifted_alpha,
     sabr_shifted_eval_vec as _cy_sabr_shifted_vec,
     sabr_shifted_implied_vol as _cy_sabr_shifted_vol,
@@ -238,22 +239,119 @@ def _audit_bachelier_slice(
     is_payer_or_call: bool = True,
 ) -> Tuple[int, int]:
     """Verifica monotonicidade em strike e convexidade de borboleta sob preços de Bachelier."""
-    strikes = sl.F + spreads
-    vols = sl.implied_vol(strikes)
-    prices = np.array(
-        [_cy_bachelier(sl.F, float(k), float(df), sl.T, float(v), is_payer_or_call)[0] for k, v in zip(strikes, vols)],
-        dtype=np.float64,
+    strikes = np.ascontiguousarray(sl.F + spreads, dtype=np.float64)
+    vols = np.ascontiguousarray(sl.implied_vol(strikes), dtype=np.float64)
+    n = len(strikes)
+    prices, _, _, _, _ = _cy_bachelier_batch(
+        np.full(n, 1 if is_payer_or_call else 0, dtype=np.int32),
+        np.full(n, sl.F, dtype=np.float64),
+        strikes,
+        np.full(n, float(df), dtype=np.float64),
+        np.full(n, sl.T, dtype=np.float64),
+        vols,
+        np.ones(n, dtype=np.float64),
     )
     mono_viol = int(np.sum(np.diff(prices) > 1e-10))
     bfly_viol = 0
-    for i in range(1, len(strikes) - 1):
-        dk1 = strikes[i] - strikes[i - 1]
-        dk2 = strikes[i + 1] - strikes[i]
-        slope1 = (prices[i] - prices[i - 1]) / max(1e-12, dk1)
-        slope2 = (prices[i + 1] - prices[i]) / max(1e-12, dk2)
+    for i in range(1, n - 1):
+        slope1 = (prices[i] - prices[i - 1]) / max(1e-12, strikes[i] - strikes[i - 1])
+        slope2 = (prices[i + 1] - prices[i]) / max(1e-12, strikes[i + 1] - strikes[i])
         if slope2 - slope1 < -1e-9:
             bfly_viol += 1
     return mono_viol, bfly_viol
+
+
+def _build_caplet_schedule(
+    max_mat: float,
+    discount_curve: Curve,
+    delta: float,
+    basis: float,
+    in_arrears: bool,
+    mean_reversion: float,
+    t_first: float,
+) -> Dict[str, np.ndarray]:
+    """Gera arrays contíguos do cronograma de caplets até `max_mat`."""
+    t2_list, fwd_list, w_list, teff_list = [], [], [], []
+    t1 = t_first
+    while t1 + delta <= max_mat + 1e-9:
+        t2 = t1 + delta
+        df1 = 1.0 if t1 <= 0.0 else float(discount_curve.discount_factor(t1 * basis))
+        df2 = float(discount_curve.discount_factor(t2 * basis))
+        fwd = (df1 / max(1e-15, df2) - 1.0) / delta
+        t_eff = float(_cy_sofr_eff_time(t1, t2, mean_reversion)) if in_arrears else max(1e-6, t1)
+        t2_list.append(t2)
+        fwd_list.append(fwd)
+        w_list.append(df2 * delta)
+        teff_list.append(max(1e-6, t_eff))
+        t1 = t2
+    if not t2_list:
+        raise ValueError("Nenhum caplet gerado para as maturidades e periodicidade informadas.")
+    return {
+        "t_end": np.asarray(t2_list, dtype=np.float64),
+        "fwd": np.asarray(fwd_list, dtype=np.float64),
+        "scale": np.asarray(w_list, dtype=np.float64),
+        "t_eff": np.asarray(teff_list, dtype=np.float64),
+    }
+
+
+def _strip_bucket_vols(
+    mats: List[float],
+    spreads: np.ndarray,
+    vols_mat: np.ndarray,
+    sched: Dict[str, np.ndarray],
+) -> Tuple[Dict[float, np.ndarray], Dict[float, float], Dict[float, float]]:
+    """Executa o stripping bucket a bucket usando `price_bachelier_batch` em Cython."""
+    t_end = sched["t_end"]
+    fwd = sched["fwd"]
+    scale = sched["scale"]
+    t_eff = sched["t_eff"]
+
+    stripped_by_bucket: Dict[float, np.ndarray] = {}
+    fwd_by_bucket: Dict[float, float] = {}
+    teff_by_bucket: Dict[float, float] = {}
+    cum_pv = np.zeros(len(spreads), dtype=np.float64)
+    prev_mat = 0.0
+
+    for m_idx, mat_t in enumerate(mats):
+        b_mask = (t_end > prev_mat + 1e-9) & (t_end <= mat_t + 1e-9)
+        a_mask = t_end <= mat_t + 1e-9
+        if not np.any(b_mask):
+            raise ValueError(f"Bucket vazio até a maturidade {mat_t}.")
+
+        f_all, s_all, te_all = fwd[a_mask], scale[a_mask], t_eff[a_mask]
+        f_b, s_b, te_b = fwd[b_mask], scale[b_mask], t_eff[b_mask]
+        ic_all = np.ones(len(f_all), dtype=np.int32)
+        ones_all = np.ones(len(f_all), dtype=np.float64)
+        ic_b = np.ones(len(f_b), dtype=np.int32)
+        ones_b = np.ones(len(f_b), dtype=np.float64)
+
+        bucket_vols = np.empty(len(spreads), dtype=np.float64)
+        for s_idx, sp in enumerate(spreads):
+            k_all = f_all + float(sp)
+            v_flat = np.full(len(f_all), float(vols_mat[m_idx, s_idx]), dtype=np.float64)
+            cap_mkt = float(np.sum(_cy_bachelier_batch(ic_all, f_all, k_all, ones_all, te_all, v_flat, s_all)[0]))
+            target_bucket = cap_mkt - float(cum_pv[s_idx])
+            k_b = f_b + float(sp)
+
+            def _bucket_err(sig_cand: float) -> float:
+                v_cand = np.full(len(f_b), float(sig_cand), dtype=np.float64)
+                val = float(np.sum(_cy_bachelier_batch(ic_b, f_b, k_b, ones_b, te_b, v_cand, s_b)[0]))
+                return val - target_bucket
+
+            if target_bucket <= 0.0 or _bucket_err(1e-6) >= 0.0:
+                raise ValueError(
+                    f"Arbitragem de calendário na cotação do Cap em T={mat_t}, spread={sp}: valor incremental abaixo do intrínseco."
+                )
+            bucket_vols[s_idx] = float(brentq(_bucket_err, 1e-6, 0.50, xtol=1e-11))
+            cum_pv[s_idx] += target_bucket
+
+        rep_t = float(t_end[b_mask][-1])
+        stripped_by_bucket[rep_t] = bucket_vols
+        fwd_by_bucket[rep_t] = float(f_b[-1])
+        teff_by_bucket[rep_t] = float(te_b[-1])
+        prev_mat = mat_t
+
+    return stripped_by_bucket, fwd_by_bucket, teff_by_bucket
 
 
 class SOFRCapletVolSurface:
@@ -332,70 +430,8 @@ class SOFRCapletVolSurface:
         inc_first = (mats[0] <= delta + 1e-6) if include_first_period is None else bool(include_first_period)
         t_first = 0.0 if inc_first else delta
 
-        def _df_at(t_yrs: float) -> float:
-            if t_yrs <= 0.0:
-                return 1.0
-            return float(discount_curve.discount_factor(t_yrs * basis))
-
-        # Pré-computa todos os períodos de caplet até o vencimento máximo
-        max_mat = mats[-1]
-        caplets: List[Tuple[float, float, float, float, float]] = []
-        t1 = t_first
-        while t1 + delta <= max_mat + 1e-9:
-            t2 = t1 + delta
-            df1 = _df_at(t1)
-            df2 = _df_at(t2)
-            fwd = (df1 / max(1e-15, df2) - 1.0) / delta
-            t_eff = float(_cy_sofr_eff_time(t1, t2, mean_reversion)) if in_arrears else max(1e-6, t1)
-            caplets.append((t1, t2, df2, fwd, max(1e-6, t_eff)))
-            t1 = t2
-
-        if not caplets:
-            raise ValueError("Nenhum caplet gerado para as maturidades e periodicidade informadas.")
-
-        stripped_by_bucket: Dict[float, np.ndarray] = {}
-        fwd_by_bucket: Dict[float, float] = {}
-        teff_by_bucket: Dict[float, float] = {}
-
-        # Stripping por spread de strike
-        cum_pv = np.zeros(len(spreads), dtype=np.float64)
-        prev_mat = 0.0
-        for m_idx, mat_t in enumerate(mats):
-            bucket_cpls = [c for c in caplets if prev_mat + 1e-9 < c[1] <= mat_t + 1e-9]
-            all_cpls = [c for c in caplets if c[1] <= mat_t + 1e-9]
-            if not bucket_cpls:
-                raise ValueError(f"Bucket vazio até a maturidade {mat_t}.")
-
-            bucket_vols = np.empty(len(spreads), dtype=np.float64)
-            for s_idx, sp in enumerate(spreads):
-                sig_flat = float(vols_mat[m_idx, s_idx])
-                cap_mkt = sum(
-                    df2 * delta * float(_cy_bachelier(fwd, fwd + float(sp), 1.0, t_eff, sig_flat, True)[0])
-                    for _, _, df2, fwd, t_eff in all_cpls
-                )
-                target_bucket = cap_mkt - float(cum_pv[s_idx])
-
-                def _bucket_err(sig_cand: float) -> float:
-                    val = sum(
-                        df2 * delta * float(_cy_bachelier(fwd, fwd + float(sp), 1.0, t_eff, sig_cand, True)[0])
-                        for _, _, df2, fwd, t_eff in bucket_cpls
-                    )
-                    return val - target_bucket
-
-                if target_bucket <= 0.0 or _bucket_err(1e-6) >= 0.0:
-                    raise ValueError(
-                        f"Arbitragem de calendário na cotação do Cap em T={mat_t}, spread={sp}: valor incremental abaixo do intrínseco."
-                    )
-
-                sig_b = float(brentq(_bucket_err, 1e-6, 0.50, xtol=1e-11))
-                bucket_vols[s_idx] = sig_b
-                cum_pv[s_idx] += target_bucket
-
-            rep_t = bucket_cpls[-1][1]
-            stripped_by_bucket[rep_t] = bucket_vols
-            fwd_by_bucket[rep_t] = bucket_cpls[-1][3]
-            teff_by_bucket[rep_t] = bucket_cpls[-1][4]
-            prev_mat = mat_t
+        sched = _build_caplet_schedule(mats[-1], discount_curve, delta, basis, in_arrears, mean_reversion, t_first)
+        stripped_by_bucket, fwd_by_bucket, teff_by_bucket = _strip_bucket_vols(mats, spreads, vols_mat, sched)
 
         slices_out: Dict[float, ShiftedSABRSlice] = {}
         atm_idx = int(np.argmin(np.abs(spreads)))

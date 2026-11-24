@@ -608,7 +608,7 @@ def test_curve_vectorized_get_rates_and_discount_factors():
 
 
 def test_bizdays_batch_parity_with_scalar():
-    from bz_pricing.core.calendars import bizdays_batch, get_calendar
+    from bz_pricing.core.calendars import bizdays_batch, bizdays_pairs_batch, get_calendar
 
     pairs_dates = [
         datetime.date(2026, 3, 18),  # Quarta
@@ -616,19 +616,24 @@ def test_bizdays_batch_parity_with_scalar():
         datetime.date(2026, 3, 22),  # Domingo
         datetime.date(2026, 3, 23),  # Segunda
         datetime.date(2026, 4, 2),   # Quinta antes da Sexta-Feira Santa
-        datetime.date(2026, 4, 3),   # Sexta-Feira Santa (feriado ANBIMA e US/SIFMA? check parity)
+        datetime.date(2026, 4, 3),   # Sexta-Feira Santa
         datetime.date(2026, 4, 6),   # Segunda pós-feriado
         datetime.date(2026, 12, 25), # Natal
         datetime.date(2028, 1, 3),
         datetime.date(2026, 1, 2),   # Data anterior à base (du negativo)
     ]
     base_candidates = [datetime.date(2026, 3, 18), datetime.date(2026, 3, 21), datetime.date(2026, 4, 3)]
+    end_pairs = [pairs_dates[(i + 3) % len(pairs_dates)] for i in range(len(pairs_dates))]
     for cal_name in ("B3", "US", "ACTUAL"):
         cal = get_calendar(cal_name)
         for base_dt in base_candidates:
             got = bizdays_batch(cal, base_dt, pairs_dates)
             exp = np.array([int(cal.bizdays(base_dt, d)) for d in pairs_dates], dtype=np.int32)
             assert np.array_equal(got, exp), f"Falha em {cal_name} para base={base_dt}"
+
+        got_pairs = bizdays_pairs_batch(cal, pairs_dates, end_pairs)
+        exp_pairs = np.array([int(cal.bizdays(s, e)) for s, e in zip(pairs_dates, end_pairs)], dtype=np.int32)
+        assert np.array_equal(got_pairs, exp_pairs), f"Falha bizdays_pairs_batch em {cal_name}"
 
 
 def test_reprice_with_curve_and_key_rate_dv01():

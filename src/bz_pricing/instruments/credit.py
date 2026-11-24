@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from bz_pricing.core.calendars import bizdays_batch, get_calendar
+from bz_pricing.core.calendars import bizdays_batch, bizdays_pairs_batch, get_calendar
 from bz_pricing.core.credit_core import (
     compute_credit_cashflows as _cy_compute_credit_cashflows,
     compute_custom_credit_flows as _cy_compute_custom_credit_flows,
@@ -679,16 +679,14 @@ class Debenture:
         if not self._is_di_linked() and self.coupon_rate <= 0.0:
             return vna
 
-        # Identifica a data do último pagamento de cupom anterior a base_date
+        # Identifica a data do último pagamento de cupom anterior a base_date sem filtrar DataFrame
         if last_coupon_date is not None:
             last_date = self._normalize_date(last_coupon_date)
         elif self.cashflows_df is not None and not self.cashflows_df.empty:
-            past_coupons = self.cashflows_df[
-                (self.cashflows_df["data_pagamento"] <= base_date) &
-                (self.cashflows_df["evento"].str.contains("Juros", case=False, na=False))
-            ]
-            if not past_coupons.empty:
-                last_date = past_coupons["data_pagamento"].iloc[-1]
+            sched = self._get_compiled_schedule()
+            juros_idx = np.flatnonzero((sched["pay_ords"] <= base_date.toordinal()) & (sched["ev_codes"] == 0))
+            if len(juros_idx) > 0:
+                last_date = sched["pay_dates"][int(juros_idx[-1])]
             else:
                 last_date = self.issue_date if self.issue_date else base_date
         else:
@@ -772,6 +770,31 @@ class Debenture:
             raise TypeError(f"Formato não suportado para custom_cashflows: {type(custom_cashflows)}")
         return sorted(rows, key=lambda x: x[0])
 
+    @staticmethod
+    def _empty_eval_result(vna_val: float, pu_val: float, build_df: bool) -> Dict[str, Any]:
+        metrics_empty = (float(vna_val), 0.0, 0.0, 0.0, 0.0, 0.0)
+        df_empty = (
+            pd.DataFrame(columns=[
+                "data_evento", "data_pagamento", "du", "evento", "tipo",
+                "taxa_cupom", "fluxo_nominal", "taxa_desconto", "fator_desconto", "valor_presente",
+            ])
+            if build_df
+            else None
+        )
+        if df_empty is not None:
+            df_empty.attrs["cython_metrics"] = metrics_empty
+        return {
+            "empty": True,
+            "vna": float(vna_val),
+            "pu": float(pu_val),
+            "pv_sum": 0.0,
+            "metrics": metrics_empty,
+            "df": df_empty,
+            "du_arr": np.empty(0, dtype=np.int32),
+            "fluxo_arr": np.empty(0, dtype=np.float64),
+            "taxa_desc_arr": np.empty(0, dtype=np.float64),
+        }
+
     def _evaluate_cashflows_core(
         self,
         base_date: Union[datetime.date, str],
@@ -797,24 +820,8 @@ class Debenture:
             parsed = self._parse_custom_cashflows(cf)
             filtered = [(dt, tipo, fl_nom) for dt, tipo, fl_nom in parsed if dt > base_dt]
             if not filtered:
-                df_empty = pd.DataFrame(columns=[
-                    "data_evento", "data_pagamento", "du", "evento", "tipo",
-                    "taxa_cupom", "fluxo_nominal", "taxa_desconto", "fator_desconto", "valor_presente"
-                ]) if build_df else None
-                metrics_empty = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-                if df_empty is not None:
-                    df_empty.attrs["cython_metrics"] = metrics_empty
-                return {
-                    "empty": True,
-                    "vna": float(vna) if vna is not None else float(self.nominal_value),
-                    "pu": 0.0,
-                    "pv_sum": 0.0,
-                    "metrics": metrics_empty,
-                    "df": df_empty,
-                    "du_arr": np.empty(0, dtype=np.int32),
-                    "fluxo_arr": np.empty(0, dtype=np.float64),
-                    "taxa_desc_arr": np.empty(0, dtype=np.float64),
-                }
+                vna_fallback = float(vna) if vna is not None else float(self.nominal_value)
+                return self._empty_eval_result(vna_fallback, 0.0, build_df)
 
             d_list = [x[0] for x in filtered]
             tipo_list_c = [x[1] for x in filtered]
@@ -880,24 +887,7 @@ class Debenture:
             fut_idx = np.flatnonzero(pay_ords > base_ord)
 
         if len(fut_idx) == 0:
-            df_empty = pd.DataFrame(columns=[
-                "data_evento", "data_pagamento", "du", "evento", "tipo",
-                "taxa_cupom", "fluxo_nominal", "taxa_desconto", "fator_desconto", "valor_presente"
-            ]) if build_df else None
-            metrics_empty = (float(vna_val), 0.0, 0.0, 0.0, 0.0, 0.0)
-            if df_empty is not None:
-                df_empty.attrs["cython_metrics"] = metrics_empty
-            return {
-                "empty": True,
-                "vna": float(vna_val),
-                "pu": float(vna_val),
-                "pv_sum": 0.0,
-                "metrics": metrics_empty,
-                "df": df_empty,
-                "du_arr": np.empty(0, dtype=np.int32),
-                "fluxo_arr": np.empty(0, dtype=np.float64),
-                "taxa_desc_arr": np.empty(0, dtype=np.float64),
-            }
+            return self._empty_eval_result(vna_val, vna_val, build_df)
 
         if last_coupon_date is not None:
             prev_event_date = self._normalize_date(last_coupon_date)
@@ -926,35 +916,27 @@ class Debenture:
         ev_codes_all = sched["ev_codes"]
         keep_idx = fut_idx[ev_codes_all[fut_idx] >= 0]
         if len(keep_idx) == 0:
-            df_empty = pd.DataFrame(columns=[
-                "data_evento", "data_pagamento", "du", "evento", "tipo",
-                "taxa_cupom", "fluxo_nominal", "taxa_desconto", "fator_desconto", "valor_presente"
-            ]) if build_df else None
-            metrics_empty = (float(vna_val), 0.0, 0.0, 0.0, 0.0, 0.0)
-            if df_empty is not None:
-                df_empty.attrs["cython_metrics"] = metrics_empty
-            return {
-                "empty": True,
-                "vna": float(vna_val),
-                "pu": float(vna_val),
-                "pv_sum": 0.0,
-                "metrics": metrics_empty,
-                "df": df_empty,
-                "du_arr": np.empty(0, dtype=np.int32),
-                "fluxo_arr": np.empty(0, dtype=np.float64),
-                "taxa_desc_arr": np.empty(0, dtype=np.float64),
-            }
+            return self._empty_eval_result(vna_val, vna_val, build_df)
 
         du_arr = bizdays_batch(self.calendar, base_dt, pay_ords[keep_idx])
         ev_arr = np.ascontiguousarray(ev_codes_all[keep_idx], dtype=np.int32)
         perc_arr = np.ascontiguousarray(sched["perc_arr"][keep_idx], dtype=np.float64)
         yf_arr = np.zeros(len(keep_idx), dtype=np.float64)
         if not is_di:
-            prev_dt = prev_event_date
-            for pos_i in np.flatnonzero(ev_arr == 0):
-                d_pg = pay_dates[int(keep_idx[pos_i])]
-                yf_arr[pos_i] = self._coupon_year_fraction(prev_dt, d_pg)
-                prev_dt = d_pg
+            cpn_pos = np.flatnonzero(ev_arr == 0)
+            if len(cpn_pos) > 0:
+                if self.coupon_day_count in ("BUS/252", "DU/252"):
+                    end_ords = pay_ords[keep_idx[cpn_pos]]
+                    start_ords = np.empty_like(end_ords)
+                    start_ords[0] = prev_event_date.toordinal()
+                    start_ords[1:] = end_ords[:-1]
+                    yf_arr[cpn_pos] = np.maximum(0, bizdays_pairs_batch(self.calendar, start_ords, end_ords)).astype(np.float64) / 252.0
+                else:
+                    prev_dt = prev_event_date
+                    for pos_i in cpn_pos:
+                        d_pg = pay_dates[int(keep_idx[pos_i])]
+                        yf_arr[pos_i] = self._coupon_year_fraction(prev_dt, d_pg)
+                        prev_dt = d_pg
 
         r_desc_arr = self._get_rate_array_for_dus(discount_rate_or_curve, du_arr)
         r_di_arr = self._get_rate_array_for_dus(di_curve, du_arr) if is_di else np.zeros(len(keep_idx), dtype=np.float64)
@@ -1346,25 +1328,22 @@ class Debenture:
         if df_flows.empty or pu_target <= 0.0:
             return float(discount_rate)
 
-        adjusted_flows = []
-        du_arr = df_flows["du"].to_numpy(dtype=float)
-        for _, row in df_flows.iterrows():
-            fluxo = float(row["fluxo_nominal"])
-            if "juros" in str(row["evento"]).lower():
-                d_pg = self._normalize_date(row["data_pagamento"])
-                dc = max(1, (d_pg - base_dt).days)
+        du_arr = df_flows["du"].to_numpy(dtype=np.float64)
+        flows_arr = df_flows["fluxo_nominal"].to_numpy(dtype=np.float64).copy()
+        is_juros = df_flows["evento"].astype(str).str.lower().str.contains("juros", regex=False).to_numpy()
+        if np.any(is_juros):
+            pay_dates_s = df_flows["data_pagamento"].iloc[np.flatnonzero(is_juros)]
+            for idx_j, d_raw in zip(np.flatnonzero(is_juros), pay_dates_s):
+                dc = max(1, (self._normalize_date(d_raw) - base_dt).days)
                 aliq = self._ir_regressive_rate(dc)
-                adjusted_flows.append(fluxo / (1.0 - aliq))
-            else:
-                adjusted_flows.append(fluxo)
+                flows_arr[idx_j] /= 1.0 - aliq
 
-        flows_arr = np.asarray(adjusted_flows, dtype=np.float64)
         du_i32 = du_arr.astype(np.int32)
         is_di = self._is_di_linked()
         is_pct_di = self._is_pct_di()
 
         if is_di and di_curve is not None:
-            r_di_arr = np.array([self._get_rate_for_du(di_curve, int(d)) for d in du_i32], dtype=np.float64)
+            r_di_arr = self._get_rate_array_for_dus(di_curve, du_i32)
             f_di_arr = np.power(1.0 + r_di_arr, du_arr / 252.0)
             di_daily_arr = np.power(1.0 + r_di_arr, 1.0 / 252.0) - 1.0
 

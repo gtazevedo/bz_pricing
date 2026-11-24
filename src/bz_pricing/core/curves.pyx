@@ -1,6 +1,7 @@
 # cython: language_level=3
 # cython: boundscheck=False
 # cython: wraparound=False
+# cython: cdivision=True
 
 from bz_pricing.core.interpolators cimport Interpolator
 import numpy as np

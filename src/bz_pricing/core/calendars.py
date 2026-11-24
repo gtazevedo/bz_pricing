@@ -1,5 +1,8 @@
 import datetime
+import hashlib
+import json
 import os
+import tempfile
 from typing import Dict, Optional, Sequence, Tuple, Union
 
 import bizdays
@@ -33,6 +36,48 @@ def _load_embedded_anbima_holidays():
     return [datetime.date.fromisoformat(s) for s in ANBIMA_HOLIDAYS_ISO]
 
 
+def _load_xls_holidays_cached(xls_path: str) -> Optional[list]:
+    """Lê feriados de arquivo `.xls` reutilizando sidecar JSON em diretório temporário do sistema."""
+    abs_path = os.path.abspath(xls_path)
+    st = os.stat(abs_path)
+    digest = hashlib.sha256(abs_path.encode("utf-8")).hexdigest()[:16]
+    cache_path = os.path.join(tempfile.gettempdir(), f"bz_pricing_hols_{digest}.json")
+
+    try:
+        if os.path.exists(cache_path):
+            with open(cache_path, "r", encoding="utf-8") as fp:
+                payload = json.load(fp)
+            if (
+                payload.get("path") == abs_path
+                and payload.get("mtime_ns") == st.st_mtime_ns
+                and payload.get("size") == st.st_size
+            ):
+                return [datetime.date.fromisoformat(s) for s in payload["dates"]]
+    except Exception:
+        pass
+
+    df = pd.read_excel(abs_path)
+    df["Data"] = pd.to_datetime(df["Data"], errors="coerce")
+    df = df.dropna(subset=["Data"])
+    hol_dates = [d.date() for d in df["Data"]]
+
+    try:
+        with open(cache_path, "w", encoding="utf-8") as fp:
+            json.dump(
+                {
+                    "path": abs_path,
+                    "mtime_ns": st.st_mtime_ns,
+                    "size": st.st_size,
+                    "dates": [d.isoformat() for d in hol_dates],
+                },
+                fp,
+            )
+    except Exception:
+        pass
+
+    return hol_dates
+
+
 def get_calendar(
     calendar_name: str = "B3",
     data_dir: str = "dados/b3",
@@ -48,9 +93,6 @@ def get_calendar(
     - 'TARGET', 'EUR', 'EU', 'ECB': sistema TARGET2 da Zona do Euro;
     - 'UK', 'GBP', 'SONIA', 'LCH': praça financeira de Londres;
     - 'ACTUAL', 'DC', 'CALENDAR': dias corridos sem exclusão de feriados.
-
-    Se `holidays` for informado, constrói um calendário dedicado com essa lista
-    sem sobrescrever o cache dos calendários padrão.
     """
     cal_key = str(calendar_name).strip().upper()
     if holidays is not None:
@@ -86,10 +128,7 @@ def get_calendar(
         holidays_dates = None
         if os.path.exists(xls_path):
             try:
-                df = pd.read_excel(xls_path)
-                df["Data"] = pd.to_datetime(df["Data"], errors="coerce")
-                df = df.dropna(subset=["Data"])
-                holidays_dates = [d.date() for d in df["Data"]]
+                holidays_dates = _load_xls_holidays_cached(xls_path)
             except Exception:
                 holidays_dates = None
 
@@ -104,10 +143,7 @@ def get_calendar(
                 if response.status_code == 200:
                     with open(xls_path, "wb") as f:
                         f.write(response.content)
-                    df = pd.read_excel(xls_path)
-                    df["Data"] = pd.to_datetime(df["Data"], errors="coerce")
-                    df = df.dropna(subset=["Data"])
-                    holidays_dates = [d.date() for d in df["Data"]]
+                    holidays_dates = _load_xls_holidays_cached(xls_path)
             except Exception:
                 holidays_dates = None
 
@@ -134,6 +170,26 @@ def get_calendar(
     return cal
 
 
+def _coerce_date(d: Union[datetime.date, str]) -> datetime.date:
+    if isinstance(d, str):
+        return pd.to_datetime(d, dayfirst="/" in d).date()
+    if isinstance(d, datetime.datetime):
+        return d.date()
+    return d
+
+
+def _to_ordinals(dates_or_ords: Union[Sequence[Union[datetime.date, str]], np.ndarray]) -> np.ndarray:
+    if isinstance(dates_or_ords, np.ndarray) and np.issubdtype(dates_or_ords.dtype, np.integer):
+        return np.asarray(dates_or_ords, dtype=np.int64).ravel()
+    n = len(dates_or_ords)
+    if n == 0:
+        return np.empty(0, dtype=np.int64)
+    out = np.empty(n, dtype=np.int64)
+    for i, item in enumerate(dates_or_ords):
+        out[i] = _coerce_date(item).toordinal()
+    return out
+
+
 def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndarray]:
     """Retorna e armazena em cache o vetor ordenado de ordinais de dias úteis do calendário."""
     start_ord = cal.startdate.toordinal()
@@ -146,22 +202,14 @@ def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndar
     mask = np.ones(end_ord - start_ord + 1, dtype=bool)
     all_ords = np.arange(start_ord, end_ord + 1, dtype=np.int64)
     if cal.weekdays:
-        wk_days = {
-            _WEEKDAY_IDX[str(w).strip().lower()]
-            for w in cal.weekdays
-            if str(w).strip().lower() in _WEEKDAY_IDX
-        }
+        wk_days = {_WEEKDAY_IDX[str(w).strip().lower()] for w in cal.weekdays if str(w).strip().lower() in _WEEKDAY_IDX}
         if wk_days:
             wdays = (all_ords - 1) % 7
             for wd in wk_days:
                 mask &= (wdays != wd)
 
     if len(cal.holidays) > 0:
-        hol_ords = np.fromiter(
-            (h.toordinal() for h in cal.holidays),
-            dtype=np.int64,
-            count=len(cal.holidays),
-        )
+        hol_ords = np.fromiter((h.toordinal() for h in cal.holidays), dtype=np.int64, count=len(cal.holidays))
         in_range = (hol_ords >= start_ord) & (hol_ords <= end_ord)
         if np.any(in_range):
             mask[hol_ords[in_range] - start_ord] = False
@@ -171,63 +219,67 @@ def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndar
     return start_ord, end_ord, biz_ords
 
 
+def _count_bizdays_ords(cal: bizdays.Calendar, start_ords: np.ndarray, end_ords: np.ndarray) -> np.ndarray:
+    """Conta dias úteis entre pares alinhados de ordinais preservando exatamente `cal.bizdays`."""
+    n = len(end_ords)
+    if n == 0:
+        return np.empty(0, dtype=np.int32)
+    if len(cal.holidays) == 0 and not cal.weekdays:
+        return (end_ords - start_ords).astype(np.int32)
+
+    s_min, s_max, biz_ords = _get_calendar_biz_ordinals(cal)
+    out_range = (
+        (start_ords < s_min)
+        | (start_ords > s_max)
+        | (end_ords < s_min)
+        | (end_ords > s_max)
+    )
+    if np.any(out_range):
+        return np.array(
+            [
+                int(cal.bizdays(datetime.date.fromordinal(int(s)), datetime.date.fromordinal(int(e))))
+                for s, e in zip(start_ords, end_ords)
+            ],
+            dtype=np.int32,
+        )
+
+    out = np.zeros(n, dtype=np.int32)
+    fwd = end_ords >= start_ords
+    if np.any(fwd):
+        i1 = np.searchsorted(biz_ords, start_ords[fwd], side="left")
+        i2 = np.searchsorted(biz_ords, end_ords[fwd], side="right") - 1
+        out[fwd] = np.maximum(0, i2 - i1).astype(np.int32)
+
+    rev = ~fwd
+    if np.any(rev):
+        i1_r = np.searchsorted(biz_ords, end_ords[rev], side="left")
+        i2_r = np.searchsorted(biz_ords, start_ords[rev], side="right") - 1
+        out[rev] = (-np.maximum(0, i2_r - i1_r)).astype(np.int32)
+    return out
+
+
 def bizdays_batch(
     cal: bizdays.Calendar,
     base_date: Union[datetime.date, str],
     target_dates: Union[Sequence[Union[datetime.date, str]], np.ndarray],
 ) -> np.ndarray:
-    """
-    Calcula dias úteis em lote entre `base_date` e `target_dates` via busca binária NumPy,
-    preservando exatamente a convenção de fronteira de `bizdays.Calendar.bizdays`.
-    """
-    if isinstance(base_date, str):
-        base_dt = pd.to_datetime(base_date, dayfirst="/" in base_date).date()
-    elif isinstance(base_date, datetime.datetime):
-        base_dt = base_date.date()
-    else:
-        base_dt = base_date
-
-    if isinstance(target_dates, np.ndarray) and np.issubdtype(target_dates.dtype, np.integer):
-        target_ords = np.asarray(target_dates, dtype=np.int64).ravel()
-    else:
-        n_t = len(target_dates)
-        if n_t == 0:
-            return np.empty(0, dtype=np.int32)
-        target_ords = np.empty(n_t, dtype=np.int64)
-        for i, d in enumerate(target_dates):
-            if isinstance(d, datetime.date) and not isinstance(d, datetime.datetime):
-                target_ords[i] = d.toordinal()
-            elif isinstance(d, datetime.datetime):
-                target_ords[i] = d.date().toordinal()
-            else:
-                target_ords[i] = pd.to_datetime(str(d), dayfirst="/" in str(d)).date().toordinal()
-
-    if len(target_ords) == 0:
+    """Calcula dias úteis em lote entre `base_date` e cada data de `target_dates`."""
+    end_ords = _to_ordinals(target_dates)
+    if len(end_ords) == 0:
         return np.empty(0, dtype=np.int32)
+    base_ord = _coerce_date(base_date).toordinal()
+    start_ords = np.full(len(end_ords), base_ord, dtype=np.int64)
+    return _count_bizdays_ords(cal, start_ords, end_ords)
 
-    base_ord = base_dt.toordinal()
-    if len(cal.holidays) == 0 and not cal.weekdays:
-        return (target_ords - base_ord).astype(np.int32)
 
-    start_ord, end_ord, biz_ords = _get_calendar_biz_ordinals(cal)
-    if base_ord < start_ord or base_ord > end_ord or np.any((target_ords < start_ord) | (target_ords > end_ord)):
-        return np.array(
-            [int(cal.bizdays(base_dt, datetime.date.fromordinal(int(o)))) for o in target_ords],
-            dtype=np.int32,
-        )
-
-    out = np.zeros(len(target_ords), dtype=np.int32)
-    fwd = target_ords >= base_ord
-    if np.any(fwd):
-        i1 = int(np.searchsorted(biz_ords, base_ord, side="left"))
-        i2 = np.searchsorted(biz_ords, target_ords[fwd], side="right") - 1
-        out[fwd] = np.maximum(0, i2 - i1).astype(np.int32)
-
-    rev = ~fwd
-    if np.any(rev):
-        t_rev = target_ords[rev]
-        i1_r = np.searchsorted(biz_ords, t_rev, side="left")
-        i2_r = int(np.searchsorted(biz_ords, base_ord, side="right")) - 1
-        out[rev] = (-np.maximum(0, i2_r - i1_r)).astype(np.int32)
-
-    return out
+def bizdays_pairs_batch(
+    cal: bizdays.Calendar,
+    start_dates: Union[Sequence[Union[datetime.date, str]], np.ndarray],
+    end_dates: Union[Sequence[Union[datetime.date, str]], np.ndarray],
+) -> np.ndarray:
+    """Calcula dias úteis em lote para pares alinhados `(start_dates[i], end_dates[i])`."""
+    start_ords = _to_ordinals(start_dates)
+    end_ords = _to_ordinals(end_dates)
+    if len(start_ords) != len(end_ords):
+        raise ValueError("start_dates e end_dates devem possuir o mesmo comprimento.")
+    return _count_bizdays_ords(cal, start_ords, end_ords)
