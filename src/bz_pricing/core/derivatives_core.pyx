@@ -3,7 +3,7 @@
 # cython: wraparound=False
 # cython: cdivision=True
 
-from libc.math cimport pow, round
+from libc.math cimport exp, fabs, log, pow, round
 import numpy as np
 cimport numpy as np
 
@@ -169,3 +169,211 @@ cpdef tuple price_di1_batch(
             pus[i] = p
             dv01s[i] = d * contracts[i]
     return pus, dv01s
+
+
+cdef inline double _hw_B(double u, double a) noexcept nogil:
+    if u <= 0.0:
+        return 0.0
+    if a > 1e-7:
+        return (1.0 - exp(-a * u)) / a
+    return u * (1.0 - 0.5 * a * u + (a * a * u * u) / 6.0)
+
+
+cdef inline double _hw_int_B2(double t, double a) noexcept nogil:
+    """Integral de 0 a t de B(u, t)^2 du sob Hull-White 1F."""
+    if t <= 0.0:
+        return 0.0
+    if a > 1e-5:
+        return (t - 2.0 * _hw_B(t, a) + _hw_B(t, 2.0 * a)) / (a * a)
+    return (t * t * t / 3.0) * (1.0 - 0.75 * a * t + 0.35 * a * a * t * t)
+
+
+cpdef double sofr_convexity_z_hw(
+    double t1,
+    double t2,
+    double sigma_n,
+    double mean_reversion=0.0,
+    bint is_in_arrears=True,
+) noexcept nogil:
+    """
+    Expoente de convexidade Z(t1, t2) sob Hull-White 1-Fator (ou Ho-Lee quando mean_reversion -> 0)
+    entre o início do período de acúmulo t1 e o vencimento t2 (em anos).
+    """
+    if sigma_n <= 0.0 or t2 <= 0.0 or t2 <= t1:
+        return 0.0
+    cdef double t1_eff = t1 if t1 > 0.0 else 0.0
+    cdef double delta = t2 - t1_eff
+    cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+    cdef double s2 = sigma_n * sigma_n
+    cdef double b_d = _hw_B(delta, a)
+    cdef double b_t1 = _hw_B(t1_eff, a)
+    cdef double b2_t1 = _hw_B(t1_eff, 2.0 * a)
+    cdef double z_fwd = 0.5 * s2 * b_d * b_t1 * b_t1 + s2 * b_d * b_d * b2_t1
+    if not is_in_arrears:
+        return z_fwd
+    cdef double v_acc = s2 * _hw_int_B2(delta, a)
+    return z_fwd + v_acc
+
+
+cpdef double sofr_convexity_adjustment_hw(
+    double t1,
+    double t2,
+    double sigma_n,
+    double mean_reversion=0.0,
+    double rate_ref=0.0,
+    bint is_in_arrears=True,
+    bint from_futures_rate=True,
+) noexcept nogil:
+    """
+    Ajuste de convexidade em taxa (F_fut - F_fwd) sob Hull-White 1-Fator para futuros de taxa
+    (forward-looking ou composto in-arrears como CME SR3).
+    """
+    cdef double t1_eff = t1 if t1 > 0.0 else 0.0
+    cdef double delta = t2 - t1_eff
+    if delta <= 0.0 or sigma_n <= 0.0:
+        return 0.0
+    cdef double z = sofr_convexity_z_hw(t1_eff, t2, sigma_n, mean_reversion, is_in_arrears)
+    cdef double base_term = rate_ref + (1.0 / delta)
+    if from_futures_rate:
+        return base_term * (1.0 - exp(-z))
+    return base_term * (exp(z) - 1.0)
+
+
+cpdef double sr1_arithmetic_convexity_adj(
+    double t1,
+    double t2,
+    double sigma_n,
+    double mean_reversion=0.0,
+) noexcept nogil:
+    """
+    Ajuste de convexidade para o futuro CME SR1 (média aritmética mensal de SOFR),
+    correspondente a (sigma^2 / (2 * delta)) * (I(t2, a) - I(t1, a)).
+    """
+    cdef double t1_eff = t1 if t1 > 0.0 else 0.0
+    cdef double delta = t2 - t1_eff
+    if delta <= 0.0 or sigma_n <= 0.0:
+        return 0.0
+    cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+    cdef double s2 = sigma_n * sigma_n
+    return (0.5 * s2 / delta) * (_hw_int_B2(t2, a) - _hw_int_B2(t1_eff, a))
+
+
+cpdef tuple price_sofr_futures_batch(
+    double[:] t1_arr,
+    double[:] t2_arr,
+    double[:] df_start_arr,
+    double[:] df_end_arr,
+    double[:] accrued_arr,
+    double[:] sigma_n_arr,
+    int[:] is_sr1_arr,
+    double[:] multipliers,
+    double[:] contracts,
+    double mean_reversion=0.0,
+    double[:] tau_arr=None,
+):
+    """Precifica em lote futuros SOFR (SR3 composto e SR1 aritmético) com ajuste de convexidade HW1F."""
+    cdef Py_ssize_t n = t1_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out_rates = np.zeros(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_prices = np.zeros(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_ca = np.zeros(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_dv01 = np.zeros(n, dtype=np.float64)
+
+    cdef Py_ssize_t i
+    cdef bint has_tau = tau_arr is not None
+    cdef double t1, t2, tau, df_s, df_e, ratio, base_r, ca, r_fut
+    with nogil:
+        for i in range(n):
+            t1 = t1_arr[i]
+            t2 = t2_arr[i]
+            tau = tau_arr[i] if has_tau else (t2 - t1)
+            if tau <= 1e-12:
+                tau = 1e-12
+            df_s = df_start_arr[i] if t1 > 0.0 else accrued_arr[i]
+            df_e = df_end_arr[i] if df_end_arr[i] > 1e-15 else 1e-15
+            ratio = df_s / df_e
+            if is_sr1_arr[i]:
+                base_r = log(ratio if ratio > 1e-12 else 1e-12) / tau
+                ca = sr1_arithmetic_convexity_adj(t1, t2, sigma_n_arr[i], mean_reversion)
+            else:
+                base_r = (ratio - 1.0) / tau
+                ca = sofr_convexity_adjustment_hw(t1, t2, sigma_n_arr[i], mean_reversion, base_r, True, False)
+            r_fut = base_r + ca
+            out_rates[i] = r_fut
+            out_prices[i] = 100.0 * (1.0 - r_fut)
+            out_ca[i] = ca
+            out_dv01[i] = multipliers[i] * 0.01 * contracts[i]
+
+    return (out_rates, out_prices, out_ca, out_dv01)
+
+
+cpdef double cme_conversion_factor(
+    double coupon_rate,
+    int months_to_maturity,
+    bint round_to_quarter=True,
+    bint round_4=True,
+) noexcept nogil:
+    """
+    Calcula o Fator de Conversão oficial da CME/CBOT (cupom nocional de 6,00% a.a. semestral)
+    a partir da taxa de cupom e do prazo remanescente em meses inteiros na data de entrega.
+    """
+    if months_to_maturity <= 0:
+        return 1.0
+    cdef int m_round = (months_to_maturity // 3) * 3 if round_to_quarter else months_to_maturity
+    cdef int n = m_round // 12
+    cdef int z = m_round % 12
+    cdef int v = z if z < 7 else (z - 6)
+    cdef double a = 1.0 / pow(1.03, (<double>v) / 6.0)
+    cdef double b = (coupon_rate * 0.5) * ((6.0 - <double>v) / 6.0)
+    cdef int exp_c = (2 * n) if z < 7 else (2 * n + 1)
+    cdef double c_term = 1.0 / pow(1.03, <double>exp_c)
+    cdef double d = (coupon_rate / 0.06) * (1.0 - c_term)
+    cdef double cf = a * (coupon_rate * 0.5 + c_term + d) - b
+    if round_4:
+        return round(cf * 10000.0) / 10000.0
+    return cf
+
+
+cpdef tuple evaluate_ust_basket_batch(
+    double futures_price,
+    double[:] clean_prices,
+    double[:] accrued_settle,
+    double[:] accrued_delivery,
+    double[:] interim_coupon_fv,
+    double[:] conversion_factors,
+    double[:] repo_rates,
+    double dc_to_delivery,
+):
+    """
+    Avalia em lote toda a cesta elegível de entrega de um futuro de US Treasury,
+    retornando invoice_price, gross_basis, carry, net_basis e implied_repo_rate.
+    """
+    cdef Py_ssize_t n = clean_prices.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out_inv = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_gb = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_carry = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_nb = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_irr = np.empty(n, dtype=np.float64)
+
+    cdef Py_ssize_t i
+    cdef double tau_repo = dc_to_delivery / 360.0 if dc_to_delivery > 0.0 else 0.0
+    cdef double dirty_s, inv_p, gb, fin_cost, carry, nb, irr
+
+    with nogil:
+        for i in range(n):
+            dirty_s = clean_prices[i] + accrued_settle[i]
+            inv_p = futures_price * conversion_factors[i] + accrued_delivery[i]
+            gb = clean_prices[i] - futures_price * conversion_factors[i]
+            fin_cost = dirty_s * repo_rates[i] * tau_repo
+            carry = (accrued_delivery[i] - accrued_settle[i] + interim_coupon_fv[i]) - fin_cost
+            nb = gb - carry
+            if dc_to_delivery > 0.0 and dirty_s > 1e-12:
+                irr = ((inv_p + interim_coupon_fv[i] - dirty_s) / dirty_s) * (360.0 / dc_to_delivery)
+            else:
+                irr = 0.0
+            out_inv[i] = inv_p
+            out_gb[i] = gb
+            out_carry[i] = carry
+            out_nb[i] = nb
+            out_irr[i] = irr
+
+    return (out_inv, out_gb, out_carry, out_nb, out_irr)

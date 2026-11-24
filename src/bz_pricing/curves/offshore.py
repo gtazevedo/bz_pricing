@@ -12,6 +12,7 @@ from bz_pricing.core.curves import (
     SimpleCurve,
     SvenssonCurve,
 )
+from bz_pricing.core.derivatives_core import sofr_convexity_adjustment_hw
 from bz_pricing.core.discount import (
     df_from_zero_rate,
     resolve_day_count_basis,
@@ -227,6 +228,10 @@ def bootstrap_ois_curve(
     base_date: Optional[Union[datetime.date, str]] = None,
     round_decimals: int = -1,
     round_mode: str = "round",
+    convexity_sigma: float = 0.0,
+    convexity_mean_reversion: float = 0.0,
+    convexity_in_arrears: bool = True,
+    convexity_adj_fn: Optional[Any] = None,
 ) -> Curve:
     """
     Constrói curva zero cupom OIS (SOFR, €STR, SONIA, F-TIIE) por bootstrapping
@@ -243,6 +248,11 @@ def bootstrap_ois_curve(
     compounding : regime de representação da taxa zero retornada ('continuous', 'simple', 'compounded').
     futures_pillars : sequência opcional de tuplas (dc_inicio, dc_fim, taxa_forward_ou_preco).
                       Se valor > 20, interpreta como preço futuro (100 - taxa_pct).
+    convexity_sigma : volatilidade normal anual (ex.: 0.01 para 100 bps) usada no cálculo automático
+                      do ajuste de convexidade Hull-White 1F sobre `futures_pillars`.
+    convexity_mean_reversion : parâmetro de reversão à média `a` de Hull-White 1F (0.0 para Ho-Lee).
+    convexity_in_arrears : True para futuros compostos in-arrears (SOFR SR3) ou False para forward-looking.
+    convexity_adj_fn : função opcional `(dc_start, dc_end, fut_rate) -> ajuste` em decimal.
     """
     basis = resolve_day_count_basis(convention)
     dc_arr, r_arr = _normalize_dc_and_rates(pillars_dc, par_rates, base_date=base_date)
@@ -281,12 +291,28 @@ def bootstrap_ois_curve(
     for dc_v, kind, payload in all_nodes:
         if kind == "fut":
             dc_s, fwd_r = payload
+            ca = 0.0
+            if convexity_adj_fn is not None:
+                ca = float(convexity_adj_fn(dc_s, dc_v, fwd_r))
+            elif convexity_sigma > 0.0:
+                ca = float(
+                    sofr_convexity_adjustment_hw(
+                        float(dc_s) / 365.0,
+                        float(dc_v) / 365.0,
+                        float(convexity_sigma),
+                        float(convexity_mean_reversion),
+                        float(fwd_r),
+                        bool(convexity_in_arrears),
+                        True,
+                    )
+                )
+            eff_fwd = fwd_r - ca
             if dc_s <= 0.0 or not settled_dc:
-                df_start = 1.0 / (1.0 + fwd_r * (max(0.0, dc_s) / basis))
+                df_start = 1.0 / (1.0 + eff_fwd * (max(0.0, dc_s) / basis))
             else:
                 temp_crv = SimpleCurve(np.asarray(settled_dc, dtype=np.float64), np.asarray(settled_y, dtype=np.float64), interp)
                 df_start = _df_from_zero_rate(temp_crv.get_rate(dc_s), dc_s, basis, compounding)
-            df_end = df_start / (1.0 + fwd_r * ((dc_v - dc_s) / basis))
+            df_end = df_start / (1.0 + eff_fwd * ((dc_v - dc_s) / basis))
             y_sol = _zero_rate_from_df(df_end, dc_v, basis, compounding)
         else:
             par_r = float(payload)

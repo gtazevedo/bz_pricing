@@ -2046,6 +2046,10 @@ struct __pyx_opt_args_10bz_pricing_4core_12options_core_longest_monotonic_subseq
 struct __pyx_opt_args_10bz_pricing_4core_12options_core_implied_vol_american_crr;
 struct __pyx_opt_args_10bz_pricing_4core_12options_core_bloomberg_mixture_prices_vec;
 struct __pyx_opt_args_10bz_pricing_4core_12options_core_bloomberg_mixture_prices_and_jac;
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol;
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol;
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec;
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sofr_caplet_effective_time;
 
 /* "bz_pricing/core/options_core.pyx":158
  * 
@@ -2333,6 +2337,57 @@ struct __pyx_opt_args_10bz_pricing_4core_12options_core_bloomberg_mixture_prices
 struct __pyx_opt_args_10bz_pricing_4core_12options_core_bloomberg_mixture_prices_and_jac {
   int __pyx_n;
   double fixed_q_default;
+};
+
+/* "bz_pricing/core/options_core.pyx":1998
+ * 
+ * 
+ * cpdef double sabr_shifted_implied_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double K,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol {
+  int __pyx_n;
+  double shift;
+  int is_normal;
+};
+
+/* "bz_pricing/core/options_core.pyx":2015
+ * 
+ * 
+ * cpdef double sabr_shifted_alpha_from_atm_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double T,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol {
+  int __pyx_n;
+  double shift;
+  int is_normal;
+};
+
+/* "bz_pricing/core/options_core.pyx":2029
+ * 
+ * 
+ * cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double[:] K_arr,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec {
+  int __pyx_n;
+  double shift;
+  int is_normal;
+};
+
+/* "bz_pricing/core/options_core.pyx":2054
+ * 
+ * 
+ * cpdef double sofr_caplet_effective_time(             # <<<<<<<<<<<<<<
+ *     double t_start,
+ *     double t_end,
+*/
+struct __pyx_opt_args_10bz_pricing_4core_12options_core_sofr_caplet_effective_time {
+  int __pyx_n;
+  double mean_reversion;
 };
 
 /* "View.MemoryView":128
@@ -4007,6 +4062,11 @@ static PyArrayObject *__pyx_f_10bz_pricing_4core_12options_core_longest_monotoni
 static double __pyx_f_10bz_pricing_4core_12options_core_implied_vol_american_crr(double, double, double, double, double, double, int, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_implied_vol_american_crr *__pyx_optional_args); /*proto*/
 static PyArrayObject *__pyx_f_10bz_pricing_4core_12options_core_bloomberg_mixture_prices_vec(__Pyx_memviewslice, PyArrayObject *, double, double, double, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_bloomberg_mixture_prices_vec *__pyx_optional_args); /*proto*/
 static PyObject *__pyx_f_10bz_pricing_4core_12options_core_bloomberg_mixture_prices_and_jac(__Pyx_memviewslice, PyArrayObject *, double, double, double, __Pyx_memviewslice, int, int, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_bloomberg_mixture_prices_and_jac *__pyx_optional_args); /*proto*/
+static double __pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol(double, double, double, double, double, double, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol *__pyx_optional_args); /*proto*/
+static double __pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol(double, double, double, double, double, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol *__pyx_optional_args); /*proto*/
+static PyArrayObject *__pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec(double, __Pyx_memviewslice, double, double, double, double, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec *__pyx_optional_args); /*proto*/
+static double __pyx_f_10bz_pricing_4core_12options_core_sofr_caplet_effective_time(double, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sofr_caplet_effective_time *__pyx_optional_args); /*proto*/
+static PyObject *__pyx_f_10bz_pricing_4core_12options_core_price_bachelier_batch(__Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, __Pyx_memviewslice, int __pyx_skip_dispatch); /*proto*/
 static int __pyx_array_allocate_buffer(struct __pyx_array_obj *); /*proto*/
 static struct __pyx_array_obj *__pyx_array_new(PyObject *, Py_ssize_t, char *, char const *, char *); /*proto*/
 static PyObject *__pyx_memoryview_new(PyObject *, int, int, __Pyx_TypeInfo const *); /*proto*/
@@ -4152,6 +4212,11 @@ static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_58longest_monotonic_
 static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_60implied_vol_american_crr(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_target_price, double __pyx_v_S, double __pyx_v_K, double __pyx_v_r, double __pyx_v_q, double __pyx_v_T, int __pyx_v_is_call, int __pyx_v_steps, PyObject *__pyx_v_div_times, PyObject *__pyx_v_div_amounts, PyObject *__pyx_v_prop_div_times, PyObject *__pyx_v_prop_div_yields, double __pyx_v_tol, int __pyx_v_max_iter); /* proto */
 static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_62bloomberg_mixture_prices_vec(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_strikes, PyArrayObject *__pyx_v_is_call, double __pyx_v_F, double __pyx_v_r, double __pyx_v_T, __Pyx_memviewslice __pyx_v_p_weights, __Pyx_memviewslice __pyx_v_xis, __Pyx_memviewslice __pyx_v_sigmas_total, double __pyx_v_q_default, double __pyx_v_beta_sigma); /* proto */
 static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_64bloomberg_mixture_prices_and_jac(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_strikes, PyArrayObject *__pyx_v_is_call, double __pyx_v_F, double __pyx_v_r, double __pyx_v_T, __Pyx_memviewslice __pyx_v_vec, int __pyx_v_n_components, int __pyx_v_allow_default, double __pyx_v_fixed_q_default); /* proto */
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_66sabr_shifted_implied_vol(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_F, double __pyx_v_K, double __pyx_v_T, double __pyx_v_alpha, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, double __pyx_v_shift, int __pyx_v_is_normal); /* proto */
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_68sabr_shifted_alpha_from_atm_vol(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_F, double __pyx_v_T, double __pyx_v_sigma_atm, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, double __pyx_v_shift, int __pyx_v_is_normal); /* proto */
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_70sabr_shifted_eval_vec(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_F, __Pyx_memviewslice __pyx_v_K_arr, double __pyx_v_T, double __pyx_v_alpha, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, double __pyx_v_shift, int __pyx_v_is_normal); /* proto */
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_72sofr_caplet_effective_time(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_t_start, double __pyx_v_t_end, double __pyx_v_mean_reversion); /* proto */
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_74price_bachelier_batch(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_is_call_arr, __Pyx_memviewslice __pyx_v_F_arr, __Pyx_memviewslice __pyx_v_K_arr, __Pyx_memviewslice __pyx_v_df_arr, __Pyx_memviewslice __pyx_v_T_arr, __Pyx_memviewslice __pyx_v_sigma_n_arr, __Pyx_memviewslice __pyx_v_scale_arr); /* proto */
 static PyObject *__pyx_tp_new__initialisation_array(PyObject *o, 
 #if CYTHON_VECTORCALL_TPNEW
     PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames
@@ -4301,9 +4366,9 @@ namespace {
     __Pyx_CachedCFunction __pyx_umethod_PyDict_Type_pop;
     __Pyx_CachedCFunction __pyx_umethod_PyDict_Type_values;
     PyObject *__pyx_slice[1];
-    PyObject *__pyx_tuple[17];
-    PyObject *__pyx_codeobj_tab[33];
-    PyObject *__pyx_string_tab[238];
+    PyObject *__pyx_tuple[21];
+    PyObject *__pyx_codeobj_tab[38];
+    PyObject *__pyx_string_tab[254];
     PyObject *__pyx_number_tab[11];
 /* #### Code section: module_state_contents ### */
 /* PyFrozenDict.module_state_decls */
@@ -4457,140 +4522,156 @@ static __pyx_mstatetype * const __pyx_mstate_global = &__pyx_mstate_global_stati
 #define __pyx_n_u_crr_american_price __pyx_string_tab[101]
 #define __pyx_n_u_crr_american_price_greeks __pyx_string_tab[102]
 #define __pyx_n_u_crr_steps __pyx_string_tab[103]
-#define __pyx_n_u_df_r __pyx_string_tab[104]
-#define __pyx_n_u_div_amounts __pyx_string_tab[105]
-#define __pyx_n_u_div_times __pyx_string_tab[106]
-#define __pyx_n_u_dtype __pyx_string_tab[107]
-#define __pyx_n_u_dtype_is_object __pyx_string_tab[108]
-#define __pyx_n_u_empty __pyx_string_tab[109]
-#define __pyx_n_u_encode __pyx_string_tab[110]
-#define __pyx_n_u_enumerate __pyx_string_tab[111]
-#define __pyx_n_u_error __pyx_string_tab[112]
-#define __pyx_n_u_exp_smile_eval __pyx_string_tab[113]
-#define __pyx_n_u_fixed_q_default __pyx_string_tab[114]
-#define __pyx_n_u_flags __pyx_string_tab[115]
-#define __pyx_n_u_float64 __pyx_string_tab[116]
-#define __pyx_n_u_format __pyx_string_tab[117]
-#define __pyx_n_u_fortran __pyx_string_tab[118]
-#define __pyx_n_u_id __pyx_string_tab[119]
-#define __pyx_n_u_implied_vol_american_crr __pyx_string_tab[120]
-#define __pyx_n_u_implied_vol_bachelier __pyx_string_tab[121]
-#define __pyx_n_u_implied_vol_black76 __pyx_string_tab[122]
-#define __pyx_n_u_implied_vol_bsm __pyx_string_tab[123]
-#define __pyx_n_u_index __pyx_string_tab[124]
-#define __pyx_n_u_int64 __pyx_string_tab[125]
-#define __pyx_n_u_is_american_arr __pyx_string_tab[126]
-#define __pyx_n_u_is_call __pyx_string_tab[127]
-#define __pyx_n_u_is_call_arr __pyx_string_tab[128]
-#define __pyx_n_u_is_geometric __pyx_string_tab[129]
-#define __pyx_n_u_is_normal __pyx_string_tab[130]
-#define __pyx_n_u_is_out __pyx_string_tab[131]
-#define __pyx_n_u_is_up __pyx_string_tab[132]
-#define __pyx_n_u_items __pyx_string_tab[133]
-#define __pyx_n_u_itemsize __pyx_string_tab[134]
-#define __pyx_n_u_k __pyx_string_tab[135]
-#define __pyx_n_u_k_arr __pyx_string_tab[136]
-#define __pyx_n_u_kappa3 __pyx_string_tab[137]
-#define __pyx_n_u_kappa4 __pyx_string_tab[138]
-#define __pyx_n_u_longest_monotonic_subsequence __pyx_string_tab[139]
-#define __pyx_n_u_m __pyx_string_tab[140]
-#define __pyx_n_u_max_iter __pyx_string_tab[141]
-#define __pyx_n_u_memview __pyx_string_tab[142]
-#define __pyx_n_u_mode __pyx_string_tab[143]
-#define __pyx_n_u_monotone_cubic_eval __pyx_string_tab[144]
-#define __pyx_n_u_n_components __pyx_string_tab[145]
-#define __pyx_n_u_n_fixings __pyx_string_tab[146]
-#define __pyx_n_u_name __pyx_string_tab[147]
-#define __pyx_n_u_ndim __pyx_string_tab[148]
-#define __pyx_n_u_non_increasing __pyx_string_tab[149]
-#define __pyx_n_u_norm_cdf __pyx_string_tab[150]
-#define __pyx_n_u_norm_pdf __pyx_string_tab[151]
-#define __pyx_n_u_norm_ppf __pyx_string_tab[152]
-#define __pyx_n_u_np __pyx_string_tab[153]
-#define __pyx_n_u_nu __pyx_string_tab[154]
-#define __pyx_n_u_numpy __pyx_string_tab[155]
-#define __pyx_n_u_obj __pyx_string_tab[156]
-#define __pyx_n_u_p __pyx_string_tab[157]
-#define __pyx_n_u_p_weights __pyx_string_tab[158]
-#define __pyx_n_u_pack __pyx_string_tab[159]
-#define __pyx_n_u_pop __pyx_string_tab[160]
-#define __pyx_n_u_price_black76_batch __pyx_string_tab[161]
-#define __pyx_n_u_price_options_batch __pyx_string_tab[162]
-#define __pyx_n_u_prop_div_times __pyx_string_tab[163]
-#define __pyx_n_u_prop_div_yields __pyx_string_tab[164]
-#define __pyx_n_u_q __pyx_string_tab[165]
-#define __pyx_n_u_q_arr __pyx_string_tab[166]
-#define __pyx_n_u_q_default __pyx_string_tab[167]
-#define __pyx_n_u_r __pyx_string_tab[168]
-#define __pyx_n_u_r_arr __pyx_string_tab[169]
-#define __pyx_n_u_rebate __pyx_string_tab[170]
-#define __pyx_n_u_register __pyx_string_tab[171]
-#define __pyx_n_u_rho __pyx_string_tab[172]
-#define __pyx_n_u_sabr_alpha_from_atm_vol __pyx_string_tab[173]
-#define __pyx_n_u_sabr_eval_vec __pyx_string_tab[174]
-#define __pyx_n_u_sabr_implied_vol __pyx_string_tab[175]
-#define __pyx_n_u_sabr_normal_implied_vol __pyx_string_tab[176]
-#define __pyx_n_u_scale_arr __pyx_string_tab[177]
-#define __pyx_n_u_setdefault __pyx_string_tab[178]
-#define __pyx_n_u_shape __pyx_string_tab[179]
-#define __pyx_n_u_sigma __pyx_string_tab[180]
-#define __pyx_n_u_sigma_arr __pyx_string_tab[181]
-#define __pyx_n_u_sigma_atm __pyx_string_tab[182]
-#define __pyx_n_u_sigma_n __pyx_string_tab[183]
-#define __pyx_n_u_sigmas_total __pyx_string_tab[184]
-#define __pyx_n_u_size __pyx_string_tab[185]
-#define __pyx_n_u_start __pyx_string_tab[186]
-#define __pyx_n_u_step __pyx_string_tab[187]
-#define __pyx_n_u_steps __pyx_string_tab[188]
-#define __pyx_n_u_stop __pyx_string_tab[189]
-#define __pyx_n_u_strikes __pyx_string_tab[190]
-#define __pyx_n_u_struct __pyx_string_tab[191]
-#define __pyx_n_u_svi_eval_vec __pyx_string_tab[192]
-#define __pyx_n_u_svi_total_variance __pyx_string_tab[193]
-#define __pyx_n_u_target_price __pyx_string_tab[194]
-#define __pyx_n_u_tol __pyx_string_tab[195]
-#define __pyx_n_u_unpack __pyx_string_tab[196]
-#define __pyx_n_u_update __pyx_string_tab[197]
-#define __pyx_n_u_values __pyx_string_tab[198]
-#define __pyx_n_u_vec __pyx_string_tab[199]
-#define __pyx_n_u_x __pyx_string_tab[200]
-#define __pyx_n_u_x_eval __pyx_string_tab[201]
-#define __pyx_n_u_x_nodes __pyx_string_tab[202]
-#define __pyx_n_u_xis __pyx_string_tab[203]
-#define __pyx_n_u_y_nodes __pyx_string_tab[204]
-#define __pyx_n_b_O __pyx_string_tab[205]
-#define __pyx_kp_b_iso88591_9AQ __pyx_string_tab[206]
-#define __pyx_kp_b_iso88591_r_A_q_r_A_q_Q_a_Q_a_Q_a_Q_a_Q_a __pyx_string_tab[207]
-#define __pyx_kp_b_iso88591_fF_1_r_A_r_q_6_1_7_2Q_wfARr_s_U __pyx_string_tab[208]
-#define __pyx_kp_b_iso88591_gV1A_r_A_q_r_Bc_7_1_waq_wc_2Q_w_2 __pyx_string_tab[209]
-#define __pyx_kp_b_iso88591_gV1A_r_A_q_r_Bc_7_1_waq_wc_2Q_w __pyx_string_tab[210]
-#define __pyx_kp_b_iso88591_Cs_S_a __pyx_string_tab[211]
-#define __pyx_kp_b_iso88591_r_D_5_1_q_E_D_2S_T_BcQR_Bj_q_Cz __pyx_string_tab[212]
-#define __pyx_kp_b_iso88591_s_S_7_WAWAWAV1G1E_G7_we7_2 __pyx_string_tab[213]
-#define __pyx_kp_b_iso88591_q_3fCy_QRRXXYYZ_G7_q __pyx_string_tab[214]
-#define __pyx_kp_b_iso88591_Q_Q_q_3c_CwiwavQfTUUV_6_A_1Cs_S __pyx_string_tab[215]
-#define __pyx_kp_b_iso88591_r_D_2S_Cr_A_q_s_1Bb_s_1Bb_D_2U __pyx_string_tab[216]
-#define __pyx_kp_b_iso88591_m_VW_T_Rq_Q_Q_T_Ba_1_S_3c_r_4t6 __pyx_string_tab[217]
-#define __pyx_kp_b_iso88591_r_D_6_D_2S_Cr_A_t1Bb_8_ARr_A_Bb __pyx_string_tab[218]
-#define __pyx_kp_b_iso88591_r_D_6_D_2S_Cr_A_t1Bb_8_ARr_A_Bb_2 __pyx_string_tab[219]
-#define __pyx_kp_b_iso88591_s_S_7_WAWAWAV1G1E_G7_we7 __pyx_string_tab[220]
-#define __pyx_kp_b_iso88591_z_A_q_vRq_r_Rq_A_5R_Qd_7RVVW_Qd __pyx_string_tab[221]
-#define __pyx_kp_b_iso88591_V1A_0_F_A_1_E_aq_q_Cs_s_1 __pyx_string_tab[222]
-#define __pyx_kp_b_iso88591_m_VW_t1Bb_T_r_E_9E_U_A_Q_Q_T_Ba __pyx_string_tab[223]
-#define __pyx_kp_b_iso88591_r_D_6_D_2S_Cr_D_2S_q_s_1Bb_s_1B __pyx_string_tab[224]
-#define __pyx_kp_b_iso88591_V1A_0_F_A_1_E_aq_q_Qe_2_3e1D_7 __pyx_string_tab[225]
-#define __pyx_kp_b_iso88591_Rr_2Rr_D_Rt1Cr_BfBa __pyx_string_tab[226]
-#define __pyx_kp_b_iso88591_r_D_6_A_t1Bb_8_ARr_A_Qc_Cs_WF_Q __pyx_string_tab[227]
-#define __pyx_kp_b_iso88591_m_VW_T_Rq_Q_Q_T_Ba_Cs_S_xxq_2Rt __pyx_string_tab[228]
-#define __pyx_kp_b_iso88591_V1A_7b_as_6b_as_6b_as_5RvQc_r_6 __pyx_string_tab[229]
-#define __pyx_kp_b_iso88591_gV1A_2Rr_2Rr_1_r_2S_S_as_Yc_gV1 __pyx_string_tab[230]
-#define __pyx_kp_b_iso88591_r_D_2S_Cr_D_6_A_q_Rq_t1Bb_2Q_AS __pyx_string_tab[231]
-#define __pyx_kp_b_iso88591_r_D_6_A_q_uBd_r_D_2S_q_a_2Q_a_R __pyx_string_tab[232]
-#define __pyx_kp_b_iso88591_V1A_7b_as_6b_as_6b_as_5RvQc_r_6_2 __pyx_string_tab[233]
-#define __pyx_kp_b_iso88591_gV1A_ivQa_uG6_S_U_V1Cs_CuLPVVWW __pyx_string_tab[234]
-#define __pyx_kp_b_iso88591_U_6_e_q_9AV6_7_avV2WA_r_6_m_VW __pyx_string_tab[235]
-#define __pyx_kp_b_iso88591_q_q_3c_CwiwawawVWWX_6_A_1Cs_S_7 __pyx_string_tab[236]
-#define __pyx_kp_b_iso88591_Q_r_D_2S_Cr_D_1_q_D_2S_T_Bc_e_C __pyx_string_tab[237]
+#define __pyx_n_u_df_arr __pyx_string_tab[104]
+#define __pyx_n_u_df_r __pyx_string_tab[105]
+#define __pyx_n_u_div_amounts __pyx_string_tab[106]
+#define __pyx_n_u_div_times __pyx_string_tab[107]
+#define __pyx_n_u_dtype __pyx_string_tab[108]
+#define __pyx_n_u_dtype_is_object __pyx_string_tab[109]
+#define __pyx_n_u_empty __pyx_string_tab[110]
+#define __pyx_n_u_encode __pyx_string_tab[111]
+#define __pyx_n_u_enumerate __pyx_string_tab[112]
+#define __pyx_n_u_error __pyx_string_tab[113]
+#define __pyx_n_u_exp_smile_eval __pyx_string_tab[114]
+#define __pyx_n_u_fixed_q_default __pyx_string_tab[115]
+#define __pyx_n_u_flags __pyx_string_tab[116]
+#define __pyx_n_u_float64 __pyx_string_tab[117]
+#define __pyx_n_u_format __pyx_string_tab[118]
+#define __pyx_n_u_fortran __pyx_string_tab[119]
+#define __pyx_n_u_id __pyx_string_tab[120]
+#define __pyx_n_u_implied_vol_american_crr __pyx_string_tab[121]
+#define __pyx_n_u_implied_vol_bachelier __pyx_string_tab[122]
+#define __pyx_n_u_implied_vol_black76 __pyx_string_tab[123]
+#define __pyx_n_u_implied_vol_bsm __pyx_string_tab[124]
+#define __pyx_n_u_index __pyx_string_tab[125]
+#define __pyx_n_u_int64 __pyx_string_tab[126]
+#define __pyx_n_u_is_american_arr __pyx_string_tab[127]
+#define __pyx_n_u_is_call __pyx_string_tab[128]
+#define __pyx_n_u_is_call_arr __pyx_string_tab[129]
+#define __pyx_n_u_is_geometric __pyx_string_tab[130]
+#define __pyx_n_u_is_normal __pyx_string_tab[131]
+#define __pyx_n_u_is_out __pyx_string_tab[132]
+#define __pyx_n_u_is_up __pyx_string_tab[133]
+#define __pyx_n_u_items __pyx_string_tab[134]
+#define __pyx_n_u_itemsize __pyx_string_tab[135]
+#define __pyx_n_u_k __pyx_string_tab[136]
+#define __pyx_n_u_k_arr __pyx_string_tab[137]
+#define __pyx_n_u_kappa3 __pyx_string_tab[138]
+#define __pyx_n_u_kappa4 __pyx_string_tab[139]
+#define __pyx_n_u_longest_monotonic_subsequence __pyx_string_tab[140]
+#define __pyx_n_u_m __pyx_string_tab[141]
+#define __pyx_n_u_max_iter __pyx_string_tab[142]
+#define __pyx_n_u_mean_reversion __pyx_string_tab[143]
+#define __pyx_n_u_memview __pyx_string_tab[144]
+#define __pyx_n_u_mode __pyx_string_tab[145]
+#define __pyx_n_u_monotone_cubic_eval __pyx_string_tab[146]
+#define __pyx_n_u_n_components __pyx_string_tab[147]
+#define __pyx_n_u_n_fixings __pyx_string_tab[148]
+#define __pyx_n_u_name __pyx_string_tab[149]
+#define __pyx_n_u_ndim __pyx_string_tab[150]
+#define __pyx_n_u_non_increasing __pyx_string_tab[151]
+#define __pyx_n_u_norm_cdf __pyx_string_tab[152]
+#define __pyx_n_u_norm_pdf __pyx_string_tab[153]
+#define __pyx_n_u_norm_ppf __pyx_string_tab[154]
+#define __pyx_n_u_np __pyx_string_tab[155]
+#define __pyx_n_u_nu __pyx_string_tab[156]
+#define __pyx_n_u_numpy __pyx_string_tab[157]
+#define __pyx_n_u_obj __pyx_string_tab[158]
+#define __pyx_n_u_p __pyx_string_tab[159]
+#define __pyx_n_u_p_weights __pyx_string_tab[160]
+#define __pyx_n_u_pack __pyx_string_tab[161]
+#define __pyx_n_u_pop __pyx_string_tab[162]
+#define __pyx_n_u_price_bachelier_batch __pyx_string_tab[163]
+#define __pyx_n_u_price_black76_batch __pyx_string_tab[164]
+#define __pyx_n_u_price_options_batch __pyx_string_tab[165]
+#define __pyx_n_u_prop_div_times __pyx_string_tab[166]
+#define __pyx_n_u_prop_div_yields __pyx_string_tab[167]
+#define __pyx_n_u_q __pyx_string_tab[168]
+#define __pyx_n_u_q_arr __pyx_string_tab[169]
+#define __pyx_n_u_q_default __pyx_string_tab[170]
+#define __pyx_n_u_r __pyx_string_tab[171]
+#define __pyx_n_u_r_arr __pyx_string_tab[172]
+#define __pyx_n_u_rebate __pyx_string_tab[173]
+#define __pyx_n_u_register __pyx_string_tab[174]
+#define __pyx_n_u_rho __pyx_string_tab[175]
+#define __pyx_n_u_sabr_alpha_from_atm_vol __pyx_string_tab[176]
+#define __pyx_n_u_sabr_eval_vec __pyx_string_tab[177]
+#define __pyx_n_u_sabr_implied_vol __pyx_string_tab[178]
+#define __pyx_n_u_sabr_normal_implied_vol __pyx_string_tab[179]
+#define __pyx_n_u_sabr_shifted_alpha_from_atm_vol __pyx_string_tab[180]
+#define __pyx_n_u_sabr_shifted_eval_vec __pyx_string_tab[181]
+#define __pyx_n_u_sabr_shifted_implied_vol __pyx_string_tab[182]
+#define __pyx_n_u_scale_arr __pyx_string_tab[183]
+#define __pyx_n_u_setdefault __pyx_string_tab[184]
+#define __pyx_n_u_shape __pyx_string_tab[185]
+#define __pyx_n_u_shift __pyx_string_tab[186]
+#define __pyx_n_u_sigma __pyx_string_tab[187]
+#define __pyx_n_u_sigma_arr __pyx_string_tab[188]
+#define __pyx_n_u_sigma_atm __pyx_string_tab[189]
+#define __pyx_n_u_sigma_n __pyx_string_tab[190]
+#define __pyx_n_u_sigma_n_arr __pyx_string_tab[191]
+#define __pyx_n_u_sigmas_total __pyx_string_tab[192]
+#define __pyx_n_u_size __pyx_string_tab[193]
+#define __pyx_n_u_sofr_caplet_effective_time __pyx_string_tab[194]
+#define __pyx_n_u_start __pyx_string_tab[195]
+#define __pyx_n_u_step __pyx_string_tab[196]
+#define __pyx_n_u_steps __pyx_string_tab[197]
+#define __pyx_n_u_stop __pyx_string_tab[198]
+#define __pyx_n_u_strikes __pyx_string_tab[199]
+#define __pyx_n_u_struct __pyx_string_tab[200]
+#define __pyx_n_u_svi_eval_vec __pyx_string_tab[201]
+#define __pyx_n_u_svi_total_variance __pyx_string_tab[202]
+#define __pyx_n_u_t_end __pyx_string_tab[203]
+#define __pyx_n_u_t_start __pyx_string_tab[204]
+#define __pyx_n_u_target_price __pyx_string_tab[205]
+#define __pyx_n_u_tol __pyx_string_tab[206]
+#define __pyx_n_u_unpack __pyx_string_tab[207]
+#define __pyx_n_u_update __pyx_string_tab[208]
+#define __pyx_n_u_values __pyx_string_tab[209]
+#define __pyx_n_u_vec __pyx_string_tab[210]
+#define __pyx_n_u_x __pyx_string_tab[211]
+#define __pyx_n_u_x_eval __pyx_string_tab[212]
+#define __pyx_n_u_x_nodes __pyx_string_tab[213]
+#define __pyx_n_u_xis __pyx_string_tab[214]
+#define __pyx_n_u_y_nodes __pyx_string_tab[215]
+#define __pyx_n_b_O __pyx_string_tab[216]
+#define __pyx_kp_b_iso88591_9AQ __pyx_string_tab[217]
+#define __pyx_kp_b_iso88591_r_A_q_r_A_q_Q_a_Q_a_Q_a_Q_a_Q_a __pyx_string_tab[218]
+#define __pyx_kp_b_iso88591_fF_1_r_A_r_q_6_1_7_2Q_wfARr_s_U __pyx_string_tab[219]
+#define __pyx_kp_b_iso88591_vS_q_1_b_vS_q_oRy_r_A_s_V2U_T_5 __pyx_string_tab[220]
+#define __pyx_kp_b_iso88591_gV1A_r_A_q_r_Bc_7_1_waq_wc_2Q_w_2 __pyx_string_tab[221]
+#define __pyx_kp_b_iso88591_gV1A_r_A_q_r_Bc_7_1_waq_wc_2Q_w __pyx_string_tab[222]
+#define __pyx_kp_b_iso88591_Cs_S_a __pyx_string_tab[223]
+#define __pyx_kp_b_iso88591_r_D_5_1_q_E_D_2S_T_BcQR_Bj_q_Cz __pyx_string_tab[224]
+#define __pyx_kp_b_iso88591_s_S_7_WAWAWAV1G1E_G7_we7_2 __pyx_string_tab[225]
+#define __pyx_kp_b_iso88591_q_3fCy_QRRXXYYZ_G7_q __pyx_string_tab[226]
+#define __pyx_kp_b_iso88591_Q_Q_q_3c_CwiwavQfTUUV_6_A_1Cs_S __pyx_string_tab[227]
+#define __pyx_kp_b_iso88591_r_D_2S_Cr_A_q_s_1Bb_s_1Bb_D_2U __pyx_string_tab[228]
+#define __pyx_kp_b_iso88591_m_VW_T_Rq_Q_Q_T_Ba_1_S_3c_r_4t6 __pyx_string_tab[229]
+#define __pyx_kp_b_iso88591_r_D_6_D_2S_Cr_A_t1Bb_8_ARr_A_Bb __pyx_string_tab[230]
+#define __pyx_kp_b_iso88591_r_D_6_D_2S_Cr_A_t1Bb_8_ARr_A_Bb_2 __pyx_string_tab[231]
+#define __pyx_kp_b_iso88591_2Rwc_F_t1 __pyx_string_tab[232]
+#define __pyx_kp_b_iso88591_s_S_7_WAWAWAV1G1E_G7_we7 __pyx_string_tab[233]
+#define __pyx_kp_b_iso88591_z_A_q_vRq_r_Rq_A_5R_Qd_7RVVW_Qd __pyx_string_tab[234]
+#define __pyx_kp_b_iso88591_V1A_0_F_A_1_E_aq_q_Cs_s_1 __pyx_string_tab[235]
+#define __pyx_kp_b_iso88591_m_VW_t1Bb_T_r_E_9E_U_A_Q_Q_T_Ba __pyx_string_tab[236]
+#define __pyx_kp_b_iso88591_r_D_6_D_2S_Cr_D_2S_q_s_1Bb_s_1B __pyx_string_tab[237]
+#define __pyx_kp_b_iso88591_q_ar_7_BgS_vURS_1Bb_r_7_WF_q __pyx_string_tab[238]
+#define __pyx_kp_b_iso88591_V1A_0_F_A_1_E_aq_q_Qe_2_2Rwe1Cr __pyx_string_tab[239]
+#define __pyx_kp_b_iso88591_V1A_0_F_A_1_E_aq_q_Qe_2_3e1D_7 __pyx_string_tab[240]
+#define __pyx_kp_b_iso88591_Rr_2Rr_D_Rt1Cr_BfBa __pyx_string_tab[241]
+#define __pyx_kp_b_iso88591_r_D_6_A_t1Bb_8_ARr_A_Qc_Cs_WF_Q __pyx_string_tab[242]
+#define __pyx_kp_b_iso88591_m_VW_T_Rq_Q_Q_T_Ba_Cs_S_xxq_2Rt __pyx_string_tab[243]
+#define __pyx_kp_b_iso88591_V1A_7b_as_6b_as_6b_as_5RvQc_r_6 __pyx_string_tab[244]
+#define __pyx_kp_b_iso88591_gV1A_2Rr_2Rr_1_r_2S_S_as_Yc_gV1 __pyx_string_tab[245]
+#define __pyx_kp_b_iso88591_r_D_2S_Cr_D_6_A_q_Rq_t1Bb_2Q_AS __pyx_string_tab[246]
+#define __pyx_kp_b_iso88591_r_D_6_A_q_uBd_r_D_2S_q_a_2Q_a_R __pyx_string_tab[247]
+#define __pyx_kp_b_iso88591_V1A_7b_as_6b_as_6b_as_5RvQc_r_6_2 __pyx_string_tab[248]
+#define __pyx_kp_b_iso88591_V1A_7b_as_6b_as_6b_as_5RvQc_r_6_3 __pyx_string_tab[249]
+#define __pyx_kp_b_iso88591_gV1A_ivQa_uG6_S_U_V1Cs_CuLPVVWW __pyx_string_tab[250]
+#define __pyx_kp_b_iso88591_U_6_e_q_9AV6_7_avV2WA_r_6_m_VW __pyx_string_tab[251]
+#define __pyx_kp_b_iso88591_q_q_3c_CwiwawawVWWX_6_A_1Cs_S_7 __pyx_string_tab[252]
+#define __pyx_kp_b_iso88591_Q_r_D_2S_Cr_D_1_q_D_2S_T_Bc_e_C __pyx_string_tab[253]
 #define __pyx_float_0_0 __pyx_number_tab[0]
 #define __pyx_float_1_0 __pyx_number_tab[1]
 #define __pyx_float_1eneg_7 __pyx_number_tab[2]
@@ -4644,9 +4725,9 @@ static CYTHON_SMALL_CODE int __pyx_m_clear(PyObject *m) {
   Py_CLEAR(clear_module_state->__pyx_umethod_PyDict_Type_pop.method);
   Py_CLEAR(clear_module_state->__pyx_umethod_PyDict_Type_values.method);
   for (int i=0; i<1; ++i) { Py_CLEAR(clear_module_state->__pyx_slice[i]); }
-  for (int i=0; i<17; ++i) { Py_CLEAR(clear_module_state->__pyx_tuple[i]); }
-  for (int i=0; i<33; ++i) { Py_CLEAR(clear_module_state->__pyx_codeobj_tab[i]); }
-  for (int i=0; i<238; ++i) { Py_CLEAR(clear_module_state->__pyx_string_tab[i]); }
+  for (int i=0; i<21; ++i) { Py_CLEAR(clear_module_state->__pyx_tuple[i]); }
+  for (int i=0; i<38; ++i) { Py_CLEAR(clear_module_state->__pyx_codeobj_tab[i]); }
+  for (int i=0; i<254; ++i) { Py_CLEAR(clear_module_state->__pyx_string_tab[i]); }
   for (int i=0; i<11; ++i) { Py_CLEAR(clear_module_state->__pyx_number_tab[i]); }
 /* #### Code section: module_state_clear_contents ### */
 /* CommonTypesMetaclass.module_state_clear */
@@ -4698,9 +4779,9 @@ static CYTHON_SMALL_CODE int __pyx_m_traverse(PyObject *m, visitproc visit, void
   Py_VISIT(traverse_module_state->__pyx_umethod_PyDict_Type_pop.method);
   Py_VISIT(traverse_module_state->__pyx_umethod_PyDict_Type_values.method);
   for (int i=0; i<1; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_slice[i]); }
-  for (int i=0; i<17; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_tuple[i]); }
-  for (int i=0; i<33; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_codeobj_tab[i]); }
-  for (int i=0; i<238; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_string_tab[i]); }
+  for (int i=0; i<21; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_tuple[i]); }
+  for (int i=0; i<38; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_codeobj_tab[i]); }
+  for (int i=0; i<254; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_string_tab[i]); }
   for (int i=0; i<11; ++i) { __Pyx_VISIT_CONST(traverse_module_state->__pyx_number_tab[i]); }
 /* #### Code section: module_state_traverse_contents ### */
 /* CommonTypesMetaclass.module_state_traverse */
@@ -48355,6 +48436,7 @@ static PyObject *__pyx_f_10bz_pricing_4core_12options_core_bloomberg_mixture_pri
  *     free(sig_t); free(b_vals); free(delta_vals); free(vega_vals)
  *     return (prices_out, jac_out)             # <<<<<<<<<<<<<<
  * 
+ * 
 */
   __pyx_t_5 = PyTuple_New(2); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 1995, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
@@ -48697,6 +48779,2480 @@ static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_64bloomberg_mixture_
   __pyx_L2:;
 
 
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "bz_pricing/core/options_core.pyx":1998
+ * 
+ * 
+ * cpdef double sabr_shifted_implied_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double K,
+*/
+
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_67sabr_shifted_implied_vol(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+static double __pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol(double __pyx_v_F, double __pyx_v_K, double __pyx_v_T, double __pyx_v_alpha, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, CYTHON_UNUSED int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol *__pyx_optional_args) {
+  double __pyx_v_shift = ((double)0.0);
+
+  /* "bz_pricing/core/options_core.pyx":2007
+ *     double nu,
+ *     double shift=0.0,
+ *     bint is_normal=True,             # <<<<<<<<<<<<<<
+ * ) noexcept nogil:
+ *     """Avalia volatilidade implcita SABR deslocada (Shifted-SABR) em conveno normal ou lognormal."""
+*/
+  int __pyx_v_is_normal = ((int)1);
+  double __pyx_r;
+  if (__pyx_optional_args) {
+    if (__pyx_optional_args->__pyx_n > 0) {
+      __pyx_v_shift = __pyx_optional_args->shift;
+      if (__pyx_optional_args->__pyx_n > 1) {
+        __pyx_v_is_normal = __pyx_optional_args->is_normal;
+      }
+    }
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2010
+ * ) noexcept nogil:
+ *     """Avalia volatilidade implcita SABR deslocada (Shifted-SABR) em conveno normal ou lognormal."""
+ *     if is_normal:             # <<<<<<<<<<<<<<
+ *         return sabr_normal_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+ *     return sabr_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+*/
+  if (__pyx_v_is_normal) {
+
+    /* "bz_pricing/core/options_core.pyx":2011
+ *     """Avalia volatilidade implcita SABR deslocada (Shifted-SABR) em conveno normal ou lognormal."""
+ *     if is_normal:
+ *         return sabr_normal_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)             # <<<<<<<<<<<<<<
+ *     return sabr_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+ * 
+*/
+    {
+
+      __pyx_r = __pyx_f_10bz_pricing_4core_12options_core_sabr_normal_implied_vol((__pyx_v_F + __pyx_v_shift), (__pyx_v_K + __pyx_v_shift), __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 0);
+    }
+    goto __pyx_L0;
+
+    /* "bz_pricing/core/options_core.pyx":2010
+ * ) noexcept nogil:
+ *     """Avalia volatilidade implcita SABR deslocada (Shifted-SABR) em conveno normal ou lognormal."""
+ *     if is_normal:             # <<<<<<<<<<<<<<
+ *         return sabr_normal_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+ *     return sabr_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+*/
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2012
+ *     if is_normal:
+ *         return sabr_normal_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+ *     return sabr_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)             # <<<<<<<<<<<<<<
+ * 
+ * 
+*/
+  {
+
+    __pyx_r = __pyx_f_10bz_pricing_4core_12options_core_sabr_implied_vol((__pyx_v_F + __pyx_v_shift), (__pyx_v_K + __pyx_v_shift), __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 0);
+  }
+  goto __pyx_L0;
+
+  /* "bz_pricing/core/options_core.pyx":1998
+ * 
+ * 
+ * cpdef double sabr_shifted_implied_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double K,
+*/
+
+  /* function exit code */
+  __pyx_L0:;
+  return __pyx_r;
+}
+
+/* Python wrapper */
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_67sabr_shifted_implied_vol(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+PyDoc_STRVAR(__pyx_doc_10bz_pricing_4core_12options_core_66sabr_shifted_implied_vol, "Avalia volatilidade impl\303\255cita SABR deslocada (Shifted-SABR) em conven\303\247\303\243o normal ou lognormal.");
+static PyMethodDef __pyx_mdef_10bz_pricing_4core_12options_core_67sabr_shifted_implied_vol = {"sabr_shifted_implied_vol", (PyCFunction)(void(*)(void))(__Pyx_PyCFunction_FastCallWithKeywords)__pyx_pw_10bz_pricing_4core_12options_core_67sabr_shifted_implied_vol, __Pyx_METH_FASTCALL|METH_KEYWORDS, __pyx_doc_10bz_pricing_4core_12options_core_66sabr_shifted_implied_vol};
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_67sabr_shifted_implied_vol(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+) {
+  double __pyx_v_F;
+  double __pyx_v_K;
+  double __pyx_v_T;
+  double __pyx_v_alpha;
+  double __pyx_v_beta;
+  double __pyx_v_rho;
+  double __pyx_v_nu;
+  double __pyx_v_shift;
+  int __pyx_v_is_normal;
+  #if !CYTHON_VECTORCALL
+  CYTHON_UNUSED Py_ssize_t __pyx_nargs;
+  #endif
+  CYTHON_UNUSED PyObject *const *__pyx_kwvalues;
+  PyObject* values[9] = {0,0,0,0,0,0,0,0,0};
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("sabr_shifted_implied_vol (wrapper)", 0);
+  #if !CYTHON_VECTORCALL
+  #if CYTHON_ASSUME_SAFE_SIZE
+  __pyx_nargs = PyTuple_GET_SIZE(__pyx_args);
+  #else
+  __pyx_nargs = PyTuple_Size(__pyx_args); if (unlikely(__pyx_nargs < 0)) return NULL;
+  #endif
+  #endif
+  __pyx_kwvalues = __Pyx_KwValues_FASTCALL(__pyx_args, __pyx_nargs);
+  {
+    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_F,&__pyx_mstate_global->__pyx_n_u_K,&__pyx_mstate_global->__pyx_n_u_T,&__pyx_mstate_global->__pyx_n_u_alpha,&__pyx_mstate_global->__pyx_n_u_beta,&__pyx_mstate_global->__pyx_n_u_rho,&__pyx_mstate_global->__pyx_n_u_nu,&__pyx_mstate_global->__pyx_n_u_shift,&__pyx_mstate_global->__pyx_n_u_is_normal,0};
+    const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 1998, __pyx_L3_error)
+    if (__pyx_kwds_len > 0) {
+      switch (__pyx_nargs) {
+        case  9:
+        values[8] = __Pyx_ArgRef_FASTCALL(__pyx_args, 8);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  4:
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  3:
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  2:
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  1:
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  0: break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+      const Py_ssize_t kwd_pos_args = __pyx_nargs;
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "sabr_shifted_implied_vol", 0) < (0)) __PYX_ERR(0, 1998, __pyx_L3_error)
+      for (Py_ssize_t i = __pyx_nargs; i < 7; i++) {
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("sabr_shifted_implied_vol", 0, 7, 9, i); __PYX_ERR(0, 1998, __pyx_L3_error) }
+      }
+    } else {
+      switch (__pyx_nargs) {
+        case  9:
+        values[8] = __Pyx_ArgRef_FASTCALL(__pyx_args, 8);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 1998, __pyx_L3_error)
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+    }
+    __pyx_v_F = __Pyx_PyFloat_AsDouble(values[0]); if (unlikely((__pyx_v_F == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 1999, __pyx_L3_error)
+    __pyx_v_K = __Pyx_PyFloat_AsDouble(values[1]); if (unlikely((__pyx_v_K == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2000, __pyx_L3_error)
+    __pyx_v_T = __Pyx_PyFloat_AsDouble(values[2]); if (unlikely((__pyx_v_T == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2001, __pyx_L3_error)
+    __pyx_v_alpha = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_alpha == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2002, __pyx_L3_error)
+    __pyx_v_beta = __Pyx_PyFloat_AsDouble(values[4]); if (unlikely((__pyx_v_beta == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2003, __pyx_L3_error)
+    __pyx_v_rho = __Pyx_PyFloat_AsDouble(values[5]); if (unlikely((__pyx_v_rho == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2004, __pyx_L3_error)
+    __pyx_v_nu = __Pyx_PyFloat_AsDouble(values[6]); if (unlikely((__pyx_v_nu == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2005, __pyx_L3_error)
+    if (values[7]) {
+      __pyx_v_shift = __Pyx_PyFloat_AsDouble(values[7]); if (unlikely((__pyx_v_shift == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2006, __pyx_L3_error)
+    } else {
+      __pyx_v_shift = ((double)0.0);
+    }
+    if (values[8]) {
+      __pyx_v_is_normal = __Pyx_PyObject_IsTrue(values[8]); if (unlikely((__pyx_v_is_normal == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 2007, __pyx_L3_error)
+    } else {
+
+      /* "bz_pricing/core/options_core.pyx":2007
+ *     double nu,
+ *     double shift=0.0,
+ *     bint is_normal=True,             # <<<<<<<<<<<<<<
+ * ) noexcept nogil:
+ *     """Avalia volatilidade implcita SABR deslocada (Shifted-SABR) em conveno normal ou lognormal."""
+*/
+      __pyx_v_is_normal = ((int)1);
+    }
+  }
+  goto __pyx_L6_skip;
+  __pyx_L5_argtuple_error:;
+  __Pyx_RaiseArgtupleInvalid("sabr_shifted_implied_vol", 0, 7, 9, __pyx_nargs); __PYX_ERR(0, 1998, __pyx_L3_error)
+  __pyx_L6_skip:;
+  goto __pyx_L4_argument_unpacking_done;
+  __pyx_L3_error:;
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sabr_shifted_implied_vol", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __Pyx_RefNannyFinishContext();
+  return NULL;
+  __pyx_L4_argument_unpacking_done:;
+  __pyx_r = __pyx_pf_10bz_pricing_4core_12options_core_66sabr_shifted_implied_vol(__pyx_self, __pyx_v_F, __pyx_v_K, __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, __pyx_v_shift, __pyx_v_is_normal);
+
+  /* "bz_pricing/core/options_core.pyx":1998
+ * 
+ * 
+ * cpdef double sabr_shifted_implied_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double K,
+*/
+
+  /* function exit code */
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+
+
+
+
+
+
+
+
+
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_66sabr_shifted_implied_vol(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_F, double __pyx_v_K, double __pyx_v_T, double __pyx_v_alpha, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, double __pyx_v_shift, int __pyx_v_is_normal) {
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  double __pyx_t_1;
+  struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol __pyx_t_2;
+  PyObject *__pyx_t_3 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("sabr_shifted_implied_vol", 0);
+  __pyx_t_2.__pyx_n = 2;
+  __pyx_t_2.shift = __pyx_v_shift;
+  __pyx_t_2.is_normal = __pyx_v_is_normal;
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_implied_vol(__pyx_v_F, __pyx_v_K, __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 1, &__pyx_t_2); 
+  __pyx_t_3 = PyFloat_FromDouble(__pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 1998, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+
+  {
+    PyObject *__pyx_temp;
+    {
+      __pyx_temp = __pyx_r;
+      __pyx_r = __pyx_t_3;
+    }
+    __Pyx_XDECREF(__pyx_temp);
+  }
+  __pyx_t_3 = 0;
+  goto __pyx_L0;
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sabr_shifted_implied_vol", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "bz_pricing/core/options_core.pyx":2015
+ * 
+ * 
+ * cpdef double sabr_shifted_alpha_from_atm_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double T,
+*/
+
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_69sabr_shifted_alpha_from_atm_vol(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+static double __pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol(double __pyx_v_F, double __pyx_v_T, double __pyx_v_sigma_atm, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, CYTHON_UNUSED int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol *__pyx_optional_args) {
+  double __pyx_v_shift = ((double)0.0);
+
+  /* "bz_pricing/core/options_core.pyx":2023
+ *     double nu,
+ *     double shift=0.0,
+ *     bint is_normal=True,             # <<<<<<<<<<<<<<
+ * ) noexcept nogil:
+ *     """Resolve o parmetro alpha para Shifted-SABR com ancoragem na volatilidade ATM."""
+*/
+  int __pyx_v_is_normal = ((int)1);
+  double __pyx_r;
+  double __pyx_t_1;
+  struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_alpha_from_atm_vol __pyx_t_2;
+  if (__pyx_optional_args) {
+    if (__pyx_optional_args->__pyx_n > 0) {
+      __pyx_v_shift = __pyx_optional_args->shift;
+      if (__pyx_optional_args->__pyx_n > 1) {
+        __pyx_v_is_normal = __pyx_optional_args->is_normal;
+      }
+    }
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2026
+ * ) noexcept nogil:
+ *     """Resolve o parmetro alpha para Shifted-SABR com ancoragem na volatilidade ATM."""
+ *     return sabr_alpha_from_atm_vol(F + shift, T, sigma_atm, beta, rho, nu, is_normal)             # <<<<<<<<<<<<<<
+ * 
+ * 
+*/
+  __pyx_t_2.__pyx_n = 1;
+  __pyx_t_2.is_normal = __pyx_v_is_normal;
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_12options_core_sabr_alpha_from_atm_vol((__pyx_v_F + __pyx_v_shift), __pyx_v_T, __pyx_v_sigma_atm, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 0, &__pyx_t_2); 
+  {
+    __pyx_r = __pyx_t_1;
+  }
+  goto __pyx_L0;
+
+  /* "bz_pricing/core/options_core.pyx":2015
+ * 
+ * 
+ * cpdef double sabr_shifted_alpha_from_atm_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double T,
+*/
+
+  /* function exit code */
+  __pyx_L0:;
+  return __pyx_r;
+}
+
+/* Python wrapper */
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_69sabr_shifted_alpha_from_atm_vol(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+PyDoc_STRVAR(__pyx_doc_10bz_pricing_4core_12options_core_68sabr_shifted_alpha_from_atm_vol, "Resolve o par\303\242metro alpha para Shifted-SABR com ancoragem na volatilidade ATM.");
+static PyMethodDef __pyx_mdef_10bz_pricing_4core_12options_core_69sabr_shifted_alpha_from_atm_vol = {"sabr_shifted_alpha_from_atm_vol", (PyCFunction)(void(*)(void))(__Pyx_PyCFunction_FastCallWithKeywords)__pyx_pw_10bz_pricing_4core_12options_core_69sabr_shifted_alpha_from_atm_vol, __Pyx_METH_FASTCALL|METH_KEYWORDS, __pyx_doc_10bz_pricing_4core_12options_core_68sabr_shifted_alpha_from_atm_vol};
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_69sabr_shifted_alpha_from_atm_vol(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+) {
+  double __pyx_v_F;
+  double __pyx_v_T;
+  double __pyx_v_sigma_atm;
+  double __pyx_v_beta;
+  double __pyx_v_rho;
+  double __pyx_v_nu;
+  double __pyx_v_shift;
+  int __pyx_v_is_normal;
+  #if !CYTHON_VECTORCALL
+  CYTHON_UNUSED Py_ssize_t __pyx_nargs;
+  #endif
+  CYTHON_UNUSED PyObject *const *__pyx_kwvalues;
+  PyObject* values[8] = {0,0,0,0,0,0,0,0};
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("sabr_shifted_alpha_from_atm_vol (wrapper)", 0);
+  #if !CYTHON_VECTORCALL
+  #if CYTHON_ASSUME_SAFE_SIZE
+  __pyx_nargs = PyTuple_GET_SIZE(__pyx_args);
+  #else
+  __pyx_nargs = PyTuple_Size(__pyx_args); if (unlikely(__pyx_nargs < 0)) return NULL;
+  #endif
+  #endif
+  __pyx_kwvalues = __Pyx_KwValues_FASTCALL(__pyx_args, __pyx_nargs);
+  {
+    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_F,&__pyx_mstate_global->__pyx_n_u_T,&__pyx_mstate_global->__pyx_n_u_sigma_atm,&__pyx_mstate_global->__pyx_n_u_beta,&__pyx_mstate_global->__pyx_n_u_rho,&__pyx_mstate_global->__pyx_n_u_nu,&__pyx_mstate_global->__pyx_n_u_shift,&__pyx_mstate_global->__pyx_n_u_is_normal,0};
+    const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 2015, __pyx_L3_error)
+    if (__pyx_kwds_len > 0) {
+      switch (__pyx_nargs) {
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  4:
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  3:
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  2:
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  1:
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  0: break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+      const Py_ssize_t kwd_pos_args = __pyx_nargs;
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "sabr_shifted_alpha_from_atm_vol", 0) < (0)) __PYX_ERR(0, 2015, __pyx_L3_error)
+      for (Py_ssize_t i = __pyx_nargs; i < 6; i++) {
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("sabr_shifted_alpha_from_atm_vol", 0, 6, 8, i); __PYX_ERR(0, 2015, __pyx_L3_error) }
+      }
+    } else {
+      switch (__pyx_nargs) {
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2015, __pyx_L3_error)
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+    }
+    __pyx_v_F = __Pyx_PyFloat_AsDouble(values[0]); if (unlikely((__pyx_v_F == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2016, __pyx_L3_error)
+    __pyx_v_T = __Pyx_PyFloat_AsDouble(values[1]); if (unlikely((__pyx_v_T == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2017, __pyx_L3_error)
+    __pyx_v_sigma_atm = __Pyx_PyFloat_AsDouble(values[2]); if (unlikely((__pyx_v_sigma_atm == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2018, __pyx_L3_error)
+    __pyx_v_beta = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_beta == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2019, __pyx_L3_error)
+    __pyx_v_rho = __Pyx_PyFloat_AsDouble(values[4]); if (unlikely((__pyx_v_rho == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2020, __pyx_L3_error)
+    __pyx_v_nu = __Pyx_PyFloat_AsDouble(values[5]); if (unlikely((__pyx_v_nu == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2021, __pyx_L3_error)
+    if (values[6]) {
+      __pyx_v_shift = __Pyx_PyFloat_AsDouble(values[6]); if (unlikely((__pyx_v_shift == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2022, __pyx_L3_error)
+    } else {
+      __pyx_v_shift = ((double)0.0);
+    }
+    if (values[7]) {
+      __pyx_v_is_normal = __Pyx_PyObject_IsTrue(values[7]); if (unlikely((__pyx_v_is_normal == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 2023, __pyx_L3_error)
+    } else {
+
+      /* "bz_pricing/core/options_core.pyx":2023
+ *     double nu,
+ *     double shift=0.0,
+ *     bint is_normal=True,             # <<<<<<<<<<<<<<
+ * ) noexcept nogil:
+ *     """Resolve o parmetro alpha para Shifted-SABR com ancoragem na volatilidade ATM."""
+*/
+      __pyx_v_is_normal = ((int)1);
+    }
+  }
+  goto __pyx_L6_skip;
+  __pyx_L5_argtuple_error:;
+  __Pyx_RaiseArgtupleInvalid("sabr_shifted_alpha_from_atm_vol", 0, 6, 8, __pyx_nargs); __PYX_ERR(0, 2015, __pyx_L3_error)
+  __pyx_L6_skip:;
+  goto __pyx_L4_argument_unpacking_done;
+  __pyx_L3_error:;
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sabr_shifted_alpha_from_atm_vol", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __Pyx_RefNannyFinishContext();
+  return NULL;
+  __pyx_L4_argument_unpacking_done:;
+  __pyx_r = __pyx_pf_10bz_pricing_4core_12options_core_68sabr_shifted_alpha_from_atm_vol(__pyx_self, __pyx_v_F, __pyx_v_T, __pyx_v_sigma_atm, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, __pyx_v_shift, __pyx_v_is_normal);
+
+  /* "bz_pricing/core/options_core.pyx":2015
+ * 
+ * 
+ * cpdef double sabr_shifted_alpha_from_atm_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double T,
+*/
+
+  /* function exit code */
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+
+
+
+
+
+
+
+
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_68sabr_shifted_alpha_from_atm_vol(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_F, double __pyx_v_T, double __pyx_v_sigma_atm, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, double __pyx_v_shift, int __pyx_v_is_normal) {
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  double __pyx_t_1;
+  struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol __pyx_t_2;
+  PyObject *__pyx_t_3 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("sabr_shifted_alpha_from_atm_vol", 0);
+  __pyx_t_2.__pyx_n = 2;
+  __pyx_t_2.shift = __pyx_v_shift;
+  __pyx_t_2.is_normal = __pyx_v_is_normal;
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_alpha_from_atm_vol(__pyx_v_F, __pyx_v_T, __pyx_v_sigma_atm, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 1, &__pyx_t_2); 
+  __pyx_t_3 = PyFloat_FromDouble(__pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2015, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+
+  {
+    PyObject *__pyx_temp;
+    {
+      __pyx_temp = __pyx_r;
+      __pyx_r = __pyx_t_3;
+    }
+    __Pyx_XDECREF(__pyx_temp);
+  }
+  __pyx_t_3 = 0;
+  goto __pyx_L0;
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sabr_shifted_alpha_from_atm_vol", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "bz_pricing/core/options_core.pyx":2029
+ * 
+ * 
+ * cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double[:] K_arr,
+*/
+
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_71sabr_shifted_eval_vec(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+static PyArrayObject *__pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec(double __pyx_v_F, __Pyx_memviewslice __pyx_v_K_arr, double __pyx_v_T, double __pyx_v_alpha, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, CYTHON_UNUSED int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec *__pyx_optional_args) {
+  double __pyx_v_shift = ((double)0.0);
+
+  /* "bz_pricing/core/options_core.pyx":2038
+ *     double nu,
+ *     double shift=0.0,
+ *     bint is_normal=True,             # <<<<<<<<<<<<<<
+ * ):
+ *     """Avalia vetor de strikes sob Shifted-SABR em Cython (`nogil`)."""
+*/
+  int __pyx_v_is_normal = ((int)1);
+  Py_ssize_t __pyx_v_n;
+  Py_ssize_t __pyx_v_i;
+  PyArrayObject *__pyx_v_out = 0;
+  __Pyx_memviewslice __pyx_v_out_v = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_LocalBuf_ND __pyx_pybuffernd_out;
+  __Pyx_Buffer __pyx_pybuffer_out;
+  PyArrayObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  PyObject *__pyx_t_2 = NULL;
+  PyObject *__pyx_t_3 = NULL;
+  PyObject *__pyx_t_4 = NULL;
+  PyObject *__pyx_t_5 = NULL;
+  PyObject *__pyx_t_6 = NULL;
+  size_t __pyx_t_7;
+  __Pyx_memviewslice __pyx_t_8 = { 0, 0, { 0 }, { 0 }, { 0 } };
+  Py_ssize_t __pyx_t_9;
+  Py_ssize_t __pyx_t_10;
+  Py_ssize_t __pyx_t_11;
+  Py_ssize_t __pyx_t_12;
+  Py_ssize_t __pyx_t_13;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("sabr_shifted_eval_vec", 0);
+  if (__pyx_optional_args) {
+    if (__pyx_optional_args->__pyx_n > 0) {
+      __pyx_v_shift = __pyx_optional_args->shift;
+      if (__pyx_optional_args->__pyx_n > 1) {
+        __pyx_v_is_normal = __pyx_optional_args->is_normal;
+      }
+    }
+  }
+  __pyx_pybuffer_out.pybuffer.buf = NULL;
+  __pyx_pybuffer_out.refcount = 0;
+  __pyx_pybuffernd_out.data = NULL;
+  __pyx_pybuffernd_out.rcbuffer = &__pyx_pybuffer_out;
+
+  /* "bz_pricing/core/options_core.pyx":2041
+ * ):
+ *     """Avalia vetor de strikes sob Shifted-SABR em Cython (`nogil`)."""
+ *     cdef Py_ssize_t n = K_arr.shape[0]             # <<<<<<<<<<<<<<
+ *     cdef Py_ssize_t i
+ *     cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+*/
+  __pyx_v_n = (__pyx_v_K_arr.shape[0]);
+
+  /* "bz_pricing/core/options_core.pyx":2043
+ *     cdef Py_ssize_t n = K_arr.shape[0]
+ *     cdef Py_ssize_t i
+ *     cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)             # <<<<<<<<<<<<<<
+ *     cdef double[:] out_v = out
+ *     with nogil:
+*/
+  __pyx_t_2 = NULL;
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2043, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_empty); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2043, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2043, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2043, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 2043, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __pyx_t_7 = 1;
+  #if CYTHON_UNPACK_METHODS
+  if (unlikely(PyMethod_Check(__pyx_t_4))) {
+    __pyx_t_2 = PyMethod_GET_SELF(__pyx_t_4);
+    assert(__pyx_t_2);
+    PyObject* __pyx__function = PyMethod_GET_FUNCTION(__pyx_t_4);
+    __Pyx_INCREF(__pyx_t_2);
+    __Pyx_INCREF(__pyx__function);
+    __Pyx_DECREF_SET(__pyx_t_4, __pyx__function);
+    __pyx_t_7 = 0;
+  }
+  #endif
+  {
+    PyObject *__pyx_callargs[3] = {__pyx_t_2, __pyx_t_3, __pyx_t_6};
+    #if CYTHON_VECTORCALL
+    __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2043, __pyx_L1_error)
+    __Pyx_INCREF(__pyx_t_5);
+    #else
+    {
+      PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
+      __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2043, __pyx_L1_error)
+      __Pyx_GOTREF(__pyx_t_5);
+    }
+    #endif
+    __pyx_t_1 = __Pyx_Object_VectorcallKwds((PyObject*)__pyx_t_4, __pyx_callargs+__pyx_t_7, (2-__pyx_t_7) | (__pyx_t_7*__Pyx_PY_VECTORCALL_ARGUMENTS_OFFSET), __pyx_t_5);
+    __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2043, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+  }
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 2043, __pyx_L1_error)
+  {
+    __Pyx_BufFmt_StackElem __pyx_stack[1];
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
+      __pyx_v_out = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out.rcbuffer->pybuffer.buf = NULL;
+      __PYX_ERR(0, 2043, __pyx_L1_error)
+    } else {__pyx_pybuffernd_out.diminfo[0].strides = __pyx_pybuffernd_out.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out.diminfo[0].shape = __pyx_pybuffernd_out.rcbuffer->pybuffer.shape[0];
+    }
+  }
+  __pyx_v_out = ((PyArrayObject *)__pyx_t_1);
+  __pyx_t_1 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2044
+ *     cdef Py_ssize_t i
+ *     cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+ *     cdef double[:] out_v = out             # <<<<<<<<<<<<<<
+ *     with nogil:
+ *         for i in range(n):
+*/
+  __pyx_t_8 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(((PyObject *)__pyx_v_out), PyBUF_WRITABLE); if (unlikely(!__pyx_t_8.memview)) __PYX_ERR(0, 2044, __pyx_L1_error)
+  __pyx_v_out_v = __pyx_t_8;
+  __pyx_t_8.memview = NULL;
+  __pyx_t_8.data = NULL;
+
+  /* "bz_pricing/core/options_core.pyx":2045
+ *     cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+ *     cdef double[:] out_v = out
+ *     with nogil:             # <<<<<<<<<<<<<<
+ *         for i in range(n):
+ *             if is_normal:
+*/
+  {
+      PyThreadState * _save;
+      _save = PyEval_SaveThread();
+      __Pyx_FastGIL_Remember();
+      /*try:*/ {
+
+        /* "bz_pricing/core/options_core.pyx":2046
+ *     cdef double[:] out_v = out
+ *     with nogil:
+ *         for i in range(n):             # <<<<<<<<<<<<<<
+ *             if is_normal:
+ *                 out_v[i] = sabr_normal_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+*/
+
+        __pyx_t_9 = __pyx_v_n;
+        __pyx_t_10 = __pyx_t_9;
+
+        for (__pyx_t_11 = 0; __pyx_t_11 < __pyx_t_10; __pyx_t_11+=1) {
+          __pyx_v_i = __pyx_t_11;
+
+          /* "bz_pricing/core/options_core.pyx":2047
+ *     with nogil:
+ *         for i in range(n):
+ *             if is_normal:             # <<<<<<<<<<<<<<
+ *                 out_v[i] = sabr_normal_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+ *             else:
+*/
+          if (__pyx_v_is_normal) {
+
+            /* "bz_pricing/core/options_core.pyx":2048
+ *         for i in range(n):
+ *             if is_normal:
+ *                 out_v[i] = sabr_normal_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)             # <<<<<<<<<<<<<<
+ *             else:
+ *                 out_v[i] = sabr_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+*/
+            __pyx_t_12 = __pyx_v_i;
+            __pyx_t_13 = __pyx_v_i;
+            *((double *) ( /* dim=0 */ (__pyx_v_out_v.data + __pyx_t_13 * __pyx_v_out_v.strides[0]) )) = __pyx_f_10bz_pricing_4core_12options_core_sabr_normal_implied_vol((__pyx_v_F + __pyx_v_shift), ((*((double *) ( /* dim=0 */ (__pyx_v_K_arr.data + __pyx_t_12 * __pyx_v_K_arr.strides[0]) ))) + __pyx_v_shift), __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 0);
+
+            /* "bz_pricing/core/options_core.pyx":2047
+ *     with nogil:
+ *         for i in range(n):
+ *             if is_normal:             # <<<<<<<<<<<<<<
+ *                 out_v[i] = sabr_normal_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+ *             else:
+*/
+            goto __pyx_L8;
+          }
+
+          /* "bz_pricing/core/options_core.pyx":2050
+ *                 out_v[i] = sabr_normal_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+ *             else:
+ *                 out_v[i] = sabr_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)             # <<<<<<<<<<<<<<
+ *     return out
+ * 
+*/
+          /*else*/ {
+            __pyx_t_12 = __pyx_v_i;
+            __pyx_t_13 = __pyx_v_i;
+            *((double *) ( /* dim=0 */ (__pyx_v_out_v.data + __pyx_t_13 * __pyx_v_out_v.strides[0]) )) = __pyx_f_10bz_pricing_4core_12options_core_sabr_implied_vol((__pyx_v_F + __pyx_v_shift), ((*((double *) ( /* dim=0 */ (__pyx_v_K_arr.data + __pyx_t_12 * __pyx_v_K_arr.strides[0]) ))) + __pyx_v_shift), __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 0);
+          }
+          __pyx_L8:;
+        }
+
+      }
+
+      /* "bz_pricing/core/options_core.pyx":2045
+ *     cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+ *     cdef double[:] out_v = out
+ *     with nogil:             # <<<<<<<<<<<<<<
+ *         for i in range(n):
+ *             if is_normal:
+*/
+      /*finally:*/ {
+        /*normal exit:*/{
+          __Pyx_FastGIL_Forget();
+          PyEval_RestoreThread(_save);
+          goto __pyx_L5;
+        }
+        __pyx_L5:;
+      }
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2051
+ *             else:
+ *                 out_v[i] = sabr_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+ *     return out             # <<<<<<<<<<<<<<
+ * 
+ * 
+*/
+  {
+    PyArrayObject *__pyx_temp;
+    {
+      __pyx_temp = __pyx_r;
+      __Pyx_INCREF((PyObject *)__pyx_v_out);
+      __pyx_r = ((PyArrayObject *)__pyx_v_out);
+    }
+    __Pyx_XDECREF((PyObject *)__pyx_temp);
+  }
+  goto __pyx_L0;
+
+  /* "bz_pricing/core/options_core.pyx":2029
+ * 
+ * 
+ * cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double[:] K_arr,
+*/
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_XDECREF(__pyx_t_2);
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_4);
+  __Pyx_XDECREF(__pyx_t_5);
+  __Pyx_XDECREF(__pyx_t_6);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_t_8, 1);
+  { PyObject *__pyx_type, *__pyx_value, *__pyx_tb;
+    __Pyx_PyThreadState_declare
+    __Pyx_PyThreadState_assign
+    __Pyx_ErrFetch(&__pyx_type, &__pyx_value, &__pyx_tb);
+    __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out.rcbuffer->pybuffer);
+  __Pyx_ErrRestore(__pyx_type, __pyx_value, __pyx_tb);}
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sabr_shifted_eval_vec", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = 0;
+  goto __pyx_L2;
+  __pyx_L0:;
+  __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out.rcbuffer->pybuffer);
+  __pyx_L2:;
+
+
+  __Pyx_XDECREF((PyObject *)__pyx_v_out);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_out_v, 1);
+
+
+  __Pyx_XGIVEREF((PyObject *)__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* Python wrapper */
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_71sabr_shifted_eval_vec(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+PyDoc_STRVAR(__pyx_doc_10bz_pricing_4core_12options_core_70sabr_shifted_eval_vec, "Avalia vetor de strikes sob Shifted-SABR em Cython (`nogil`).");
+static PyMethodDef __pyx_mdef_10bz_pricing_4core_12options_core_71sabr_shifted_eval_vec = {"sabr_shifted_eval_vec", (PyCFunction)(void(*)(void))(__Pyx_PyCFunction_FastCallWithKeywords)__pyx_pw_10bz_pricing_4core_12options_core_71sabr_shifted_eval_vec, __Pyx_METH_FASTCALL|METH_KEYWORDS, __pyx_doc_10bz_pricing_4core_12options_core_70sabr_shifted_eval_vec};
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_71sabr_shifted_eval_vec(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+) {
+  double __pyx_v_F;
+  __Pyx_memviewslice __pyx_v_K_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  double __pyx_v_T;
+  double __pyx_v_alpha;
+  double __pyx_v_beta;
+  double __pyx_v_rho;
+  double __pyx_v_nu;
+  double __pyx_v_shift;
+  int __pyx_v_is_normal;
+  #if !CYTHON_VECTORCALL
+  CYTHON_UNUSED Py_ssize_t __pyx_nargs;
+  #endif
+  CYTHON_UNUSED PyObject *const *__pyx_kwvalues;
+  PyObject* values[9] = {0,0,0,0,0,0,0,0,0};
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("sabr_shifted_eval_vec (wrapper)", 0);
+  #if !CYTHON_VECTORCALL
+  #if CYTHON_ASSUME_SAFE_SIZE
+  __pyx_nargs = PyTuple_GET_SIZE(__pyx_args);
+  #else
+  __pyx_nargs = PyTuple_Size(__pyx_args); if (unlikely(__pyx_nargs < 0)) return NULL;
+  #endif
+  #endif
+  __pyx_kwvalues = __Pyx_KwValues_FASTCALL(__pyx_args, __pyx_nargs);
+  {
+    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_F,&__pyx_mstate_global->__pyx_n_u_K_arr,&__pyx_mstate_global->__pyx_n_u_T,&__pyx_mstate_global->__pyx_n_u_alpha,&__pyx_mstate_global->__pyx_n_u_beta,&__pyx_mstate_global->__pyx_n_u_rho,&__pyx_mstate_global->__pyx_n_u_nu,&__pyx_mstate_global->__pyx_n_u_shift,&__pyx_mstate_global->__pyx_n_u_is_normal,0};
+    const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 2029, __pyx_L3_error)
+    if (__pyx_kwds_len > 0) {
+      switch (__pyx_nargs) {
+        case  9:
+        values[8] = __Pyx_ArgRef_FASTCALL(__pyx_args, 8);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  4:
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  3:
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  2:
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  1:
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  0: break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+      const Py_ssize_t kwd_pos_args = __pyx_nargs;
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "sabr_shifted_eval_vec", 0) < (0)) __PYX_ERR(0, 2029, __pyx_L3_error)
+      for (Py_ssize_t i = __pyx_nargs; i < 7; i++) {
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("sabr_shifted_eval_vec", 0, 7, 9, i); __PYX_ERR(0, 2029, __pyx_L3_error) }
+      }
+    } else {
+      switch (__pyx_nargs) {
+        case  9:
+        values[8] = __Pyx_ArgRef_FASTCALL(__pyx_args, 8);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[8])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  8:
+        values[7] = __Pyx_ArgRef_FASTCALL(__pyx_args, 7);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[7])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2029, __pyx_L3_error)
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+    }
+    __pyx_v_F = __Pyx_PyFloat_AsDouble(values[0]); if (unlikely((__pyx_v_F == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2030, __pyx_L3_error)
+    __pyx_v_K_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_K_arr.memview)) __PYX_ERR(0, 2031, __pyx_L3_error)
+    __pyx_v_T = __Pyx_PyFloat_AsDouble(values[2]); if (unlikely((__pyx_v_T == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2032, __pyx_L3_error)
+    __pyx_v_alpha = __Pyx_PyFloat_AsDouble(values[3]); if (unlikely((__pyx_v_alpha == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2033, __pyx_L3_error)
+    __pyx_v_beta = __Pyx_PyFloat_AsDouble(values[4]); if (unlikely((__pyx_v_beta == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2034, __pyx_L3_error)
+    __pyx_v_rho = __Pyx_PyFloat_AsDouble(values[5]); if (unlikely((__pyx_v_rho == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2035, __pyx_L3_error)
+    __pyx_v_nu = __Pyx_PyFloat_AsDouble(values[6]); if (unlikely((__pyx_v_nu == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2036, __pyx_L3_error)
+    if (values[7]) {
+      __pyx_v_shift = __Pyx_PyFloat_AsDouble(values[7]); if (unlikely((__pyx_v_shift == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2037, __pyx_L3_error)
+    } else {
+      __pyx_v_shift = ((double)0.0);
+    }
+    if (values[8]) {
+      __pyx_v_is_normal = __Pyx_PyObject_IsTrue(values[8]); if (unlikely((__pyx_v_is_normal == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 2038, __pyx_L3_error)
+    } else {
+
+      /* "bz_pricing/core/options_core.pyx":2038
+ *     double nu,
+ *     double shift=0.0,
+ *     bint is_normal=True,             # <<<<<<<<<<<<<<
+ * ):
+ *     """Avalia vetor de strikes sob Shifted-SABR em Cython (`nogil`)."""
+*/
+      __pyx_v_is_normal = ((int)1);
+    }
+  }
+  goto __pyx_L6_skip;
+  __pyx_L5_argtuple_error:;
+  __Pyx_RaiseArgtupleInvalid("sabr_shifted_eval_vec", 0, 7, 9, __pyx_nargs); __PYX_ERR(0, 2029, __pyx_L3_error)
+  __pyx_L6_skip:;
+  goto __pyx_L4_argument_unpacking_done;
+  __pyx_L3_error:;
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_K_arr, 1);
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sabr_shifted_eval_vec", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __Pyx_RefNannyFinishContext();
+  return NULL;
+  __pyx_L4_argument_unpacking_done:;
+  __pyx_r = __pyx_pf_10bz_pricing_4core_12options_core_70sabr_shifted_eval_vec(__pyx_self, __pyx_v_F, __pyx_v_K_arr, __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, __pyx_v_shift, __pyx_v_is_normal);
+
+  /* "bz_pricing/core/options_core.pyx":2029
+ * 
+ * 
+ * cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double[:] K_arr,
+*/
+
+  /* function exit code */
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_K_arr, 1);
+
+
+
+
+
+
+
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_70sabr_shifted_eval_vec(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_F, __Pyx_memviewslice __pyx_v_K_arr, double __pyx_v_T, double __pyx_v_alpha, double __pyx_v_beta, double __pyx_v_rho, double __pyx_v_nu, double __pyx_v_shift, int __pyx_v_is_normal) {
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  struct __pyx_opt_args_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec __pyx_t_2;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("sabr_shifted_eval_vec", 0);
+  if (unlikely(!__pyx_v_K_arr.memview)) { __Pyx_RaiseUnboundLocalError("K_arr"); __PYX_ERR(0, 2029, __pyx_L1_error) }
+  __pyx_t_2.__pyx_n = 2;
+  __pyx_t_2.shift = __pyx_v_shift;
+  __pyx_t_2.is_normal = __pyx_v_is_normal;
+  __pyx_t_1 = ((PyObject *)__pyx_f_10bz_pricing_4core_12options_core_sabr_shifted_eval_vec(__pyx_v_F, __pyx_v_K_arr, __pyx_v_T, __pyx_v_alpha, __pyx_v_beta, __pyx_v_rho, __pyx_v_nu, 1, &__pyx_t_2)); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2029, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  {
+    PyObject *__pyx_temp;
+    {
+      __pyx_temp = __pyx_r;
+      __pyx_r = __pyx_t_1;
+    }
+    __Pyx_XDECREF(__pyx_temp);
+  }
+  __pyx_t_1 = 0;
+  goto __pyx_L0;
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sabr_shifted_eval_vec", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "bz_pricing/core/options_core.pyx":2054
+ * 
+ * 
+ * cpdef double sofr_caplet_effective_time(             # <<<<<<<<<<<<<<
+ *     double t_start,
+ *     double t_end,
+*/
+
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_73sofr_caplet_effective_time(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+static double __pyx_f_10bz_pricing_4core_12options_core_sofr_caplet_effective_time(double __pyx_v_t_start, double __pyx_v_t_end, CYTHON_UNUSED int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_12options_core_sofr_caplet_effective_time *__pyx_optional_args) {
+  double __pyx_v_mean_reversion = ((double)0.0);
+  double __pyx_v_t1;
+  double __pyx_v_delta;
+  double __pyx_v_a;
+  double __pyx_v_b_d;
+  double __pyx_v_b2_t1;
+  double __pyx_v_b2_d;
+  double __pyx_v_var_pre;
+  double __pyx_v_var_acc;
+  double __pyx_r;
+  int __pyx_t_1;
+  double __pyx_t_2;
+  if (__pyx_optional_args) {
+    if (__pyx_optional_args->__pyx_n > 0) {
+      __pyx_v_mean_reversion = __pyx_optional_args->mean_reversion;
+    }
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2063
+ *     sobre [t_start, t_end] sob Hull-White 1-Fator (reduz para t_start + delta/3 quando a -> 0).
+ *     """
+ *     if t_end <= 0.0:             # <<<<<<<<<<<<<<
+ *         return 0.0
+ *     cdef double t1 = t_start if t_start > 0.0 else 0.0
+*/
+  __pyx_t_1 = (__pyx_v_t_end <= 0.0);
+
+  if (__pyx_t_1) {
+
+
+    /* "bz_pricing/core/options_core.pyx":2064
+ *     """
+ *     if t_end <= 0.0:
+ *         return 0.0             # <<<<<<<<<<<<<<
+ *     cdef double t1 = t_start if t_start > 0.0 else 0.0
+ *     cdef double delta = t_end - t1
+*/
+    {
+
+      __pyx_r = 0.0;
+    }
+    goto __pyx_L0;
+
+    /* "bz_pricing/core/options_core.pyx":2063
+ *     sobre [t_start, t_end] sob Hull-White 1-Fator (reduz para t_start + delta/3 quando a -> 0).
+ *     """
+ *     if t_end <= 0.0:             # <<<<<<<<<<<<<<
+ *         return 0.0
+ *     cdef double t1 = t_start if t_start > 0.0 else 0.0
+*/
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2065
+ *     if t_end <= 0.0:
+ *         return 0.0
+ *     cdef double t1 = t_start if t_start > 0.0 else 0.0             # <<<<<<<<<<<<<<
+ *     cdef double delta = t_end - t1
+ *     if delta <= 1e-12:
+*/
+  __pyx_t_1 = (__pyx_v_t_start > 0.0);
+
+  if (__pyx_t_1) {
+
+    __pyx_t_2 = __pyx_v_t_start;
+  } else {
+
+    __pyx_t_2 = 0.0;
+  }
+
+  __pyx_v_t1 = __pyx_t_2;
+
+  /* "bz_pricing/core/options_core.pyx":2066
+ *         return 0.0
+ *     cdef double t1 = t_start if t_start > 0.0 else 0.0
+ *     cdef double delta = t_end - t1             # <<<<<<<<<<<<<<
+ *     if delta <= 1e-12:
+ *         return t1
+*/
+  __pyx_v_delta = (__pyx_v_t_end - __pyx_v_t1);
+
+  /* "bz_pricing/core/options_core.pyx":2067
+ *     cdef double t1 = t_start if t_start > 0.0 else 0.0
+ *     cdef double delta = t_end - t1
+ *     if delta <= 1e-12:             # <<<<<<<<<<<<<<
+ *         return t1
+ *     cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+*/
+  __pyx_t_1 = (__pyx_v_delta <= 1e-12);
+
+  if (__pyx_t_1) {
+
+
+    /* "bz_pricing/core/options_core.pyx":2068
+ *     cdef double delta = t_end - t1
+ *     if delta <= 1e-12:
+ *         return t1             # <<<<<<<<<<<<<<
+ *     cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+ *     if a <= 1e-5:
+*/
+    {
+
+      __pyx_r = __pyx_v_t1;
+    }
+    goto __pyx_L0;
+
+    /* "bz_pricing/core/options_core.pyx":2067
+ *     cdef double t1 = t_start if t_start > 0.0 else 0.0
+ *     cdef double delta = t_end - t1
+ *     if delta <= 1e-12:             # <<<<<<<<<<<<<<
+ *         return t1
+ *     cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+*/
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2069
+ *     if delta <= 1e-12:
+ *         return t1
+ *     cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0             # <<<<<<<<<<<<<<
+ *     if a <= 1e-5:
+ *         return t1 + (delta / 3.0) * (1.0 - 0.75 * a * delta + 0.35 * a * a * delta * delta)
+*/
+  __pyx_t_1 = (__pyx_v_mean_reversion > 0.0);
+
+  if (__pyx_t_1) {
+
+    __pyx_t_2 = __pyx_v_mean_reversion;
+  } else {
+
+    __pyx_t_2 = 0.0;
+  }
+
+  __pyx_v_a = __pyx_t_2;
+
+  /* "bz_pricing/core/options_core.pyx":2070
+ *         return t1
+ *     cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+ *     if a <= 1e-5:             # <<<<<<<<<<<<<<
+ *         return t1 + (delta / 3.0) * (1.0 - 0.75 * a * delta + 0.35 * a * a * delta * delta)
+ *     cdef double b_d = (1.0 - exp(-a * delta)) / a
+*/
+  __pyx_t_1 = (__pyx_v_a <= 1e-5);
+
+  if (__pyx_t_1) {
+
+
+    /* "bz_pricing/core/options_core.pyx":2071
+ *     cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+ *     if a <= 1e-5:
+ *         return t1 + (delta / 3.0) * (1.0 - 0.75 * a * delta + 0.35 * a * a * delta * delta)             # <<<<<<<<<<<<<<
+ *     cdef double b_d = (1.0 - exp(-a * delta)) / a
+ *     cdef double b2_t1 = (1.0 - exp(-2.0 * a * t1)) / (2.0 * a)
+*/
+    {
+
+      __pyx_r = (__pyx_v_t1 + ((__pyx_v_delta / 3.0) * ((1.0 - ((0.75 * __pyx_v_a) * __pyx_v_delta)) + ((((0.35 * __pyx_v_a) * __pyx_v_a) * __pyx_v_delta) * __pyx_v_delta))));
+    }
+    goto __pyx_L0;
+
+    /* "bz_pricing/core/options_core.pyx":2070
+ *         return t1
+ *     cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+ *     if a <= 1e-5:             # <<<<<<<<<<<<<<
+ *         return t1 + (delta / 3.0) * (1.0 - 0.75 * a * delta + 0.35 * a * a * delta * delta)
+ *     cdef double b_d = (1.0 - exp(-a * delta)) / a
+*/
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2072
+ *     if a <= 1e-5:
+ *         return t1 + (delta / 3.0) * (1.0 - 0.75 * a * delta + 0.35 * a * a * delta * delta)
+ *     cdef double b_d = (1.0 - exp(-a * delta)) / a             # <<<<<<<<<<<<<<
+ *     cdef double b2_t1 = (1.0 - exp(-2.0 * a * t1)) / (2.0 * a)
+ *     cdef double b2_d = (1.0 - exp(-2.0 * a * delta)) / (2.0 * a)
+*/
+  __pyx_v_b_d = ((1.0 - exp(((-__pyx_v_a) * __pyx_v_delta))) / __pyx_v_a);
+
+  /* "bz_pricing/core/options_core.pyx":2073
+ *         return t1 + (delta / 3.0) * (1.0 - 0.75 * a * delta + 0.35 * a * a * delta * delta)
+ *     cdef double b_d = (1.0 - exp(-a * delta)) / a
+ *     cdef double b2_t1 = (1.0 - exp(-2.0 * a * t1)) / (2.0 * a)             # <<<<<<<<<<<<<<
+ *     cdef double b2_d = (1.0 - exp(-2.0 * a * delta)) / (2.0 * a)
+ *     cdef double var_pre = b_d * b_d * b2_t1
+*/
+  __pyx_v_b2_t1 = ((1.0 - exp(((-2.0 * __pyx_v_a) * __pyx_v_t1))) / (2.0 * __pyx_v_a));
+
+  /* "bz_pricing/core/options_core.pyx":2074
+ *     cdef double b_d = (1.0 - exp(-a * delta)) / a
+ *     cdef double b2_t1 = (1.0 - exp(-2.0 * a * t1)) / (2.0 * a)
+ *     cdef double b2_d = (1.0 - exp(-2.0 * a * delta)) / (2.0 * a)             # <<<<<<<<<<<<<<
+ *     cdef double var_pre = b_d * b_d * b2_t1
+ *     cdef double var_acc = (delta - 2.0 * b_d + b2_d) / (a * a)
+*/
+  __pyx_v_b2_d = ((1.0 - exp(((-2.0 * __pyx_v_a) * __pyx_v_delta))) / (2.0 * __pyx_v_a));
+
+  /* "bz_pricing/core/options_core.pyx":2075
+ *     cdef double b2_t1 = (1.0 - exp(-2.0 * a * t1)) / (2.0 * a)
+ *     cdef double b2_d = (1.0 - exp(-2.0 * a * delta)) / (2.0 * a)
+ *     cdef double var_pre = b_d * b_d * b2_t1             # <<<<<<<<<<<<<<
+ *     cdef double var_acc = (delta - 2.0 * b_d + b2_d) / (a * a)
+ *     return (var_pre + var_acc) / (delta * delta)
+*/
+  __pyx_v_var_pre = ((__pyx_v_b_d * __pyx_v_b_d) * __pyx_v_b2_t1);
+
+  /* "bz_pricing/core/options_core.pyx":2076
+ *     cdef double b2_d = (1.0 - exp(-2.0 * a * delta)) / (2.0 * a)
+ *     cdef double var_pre = b_d * b_d * b2_t1
+ *     cdef double var_acc = (delta - 2.0 * b_d + b2_d) / (a * a)             # <<<<<<<<<<<<<<
+ *     return (var_pre + var_acc) / (delta * delta)
+ * 
+*/
+  __pyx_v_var_acc = (((__pyx_v_delta - (2.0 * __pyx_v_b_d)) + __pyx_v_b2_d) / (__pyx_v_a * __pyx_v_a));
+
+  /* "bz_pricing/core/options_core.pyx":2077
+ *     cdef double var_pre = b_d * b_d * b2_t1
+ *     cdef double var_acc = (delta - 2.0 * b_d + b2_d) / (a * a)
+ *     return (var_pre + var_acc) / (delta * delta)             # <<<<<<<<<<<<<<
+ * 
+ * 
+*/
+  {
+
+    __pyx_r = ((__pyx_v_var_pre + __pyx_v_var_acc) / (__pyx_v_delta * __pyx_v_delta));
+  }
+  goto __pyx_L0;
+
+  /* "bz_pricing/core/options_core.pyx":2054
+ * 
+ * 
+ * cpdef double sofr_caplet_effective_time(             # <<<<<<<<<<<<<<
+ *     double t_start,
+ *     double t_end,
+*/
+
+  /* function exit code */
+  __pyx_L0:;
+
+
+
+
+
+
+
+
+  return __pyx_r;
+}
+
+/* Python wrapper */
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_73sofr_caplet_effective_time(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+PyDoc_STRVAR(__pyx_doc_10bz_pricing_4core_12options_core_72sofr_caplet_effective_time, "\n    Calcula o tempo efetivo de vari\303\242ncia normal T_eff para caplet SOFR composto in-arrears\n    sobre [t_start, t_end] sob Hull-White 1-Fator (reduz para t_start + delta/3 quando a -> 0).\n    ");
+static PyMethodDef __pyx_mdef_10bz_pricing_4core_12options_core_73sofr_caplet_effective_time = {"sofr_caplet_effective_time", (PyCFunction)(void(*)(void))(__Pyx_PyCFunction_FastCallWithKeywords)__pyx_pw_10bz_pricing_4core_12options_core_73sofr_caplet_effective_time, __Pyx_METH_FASTCALL|METH_KEYWORDS, __pyx_doc_10bz_pricing_4core_12options_core_72sofr_caplet_effective_time};
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_73sofr_caplet_effective_time(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+) {
+  double __pyx_v_t_start;
+  double __pyx_v_t_end;
+  double __pyx_v_mean_reversion;
+  #if !CYTHON_VECTORCALL
+  CYTHON_UNUSED Py_ssize_t __pyx_nargs;
+  #endif
+  CYTHON_UNUSED PyObject *const *__pyx_kwvalues;
+  PyObject* values[3] = {0,0,0};
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("sofr_caplet_effective_time (wrapper)", 0);
+  #if !CYTHON_VECTORCALL
+  #if CYTHON_ASSUME_SAFE_SIZE
+  __pyx_nargs = PyTuple_GET_SIZE(__pyx_args);
+  #else
+  __pyx_nargs = PyTuple_Size(__pyx_args); if (unlikely(__pyx_nargs < 0)) return NULL;
+  #endif
+  #endif
+  __pyx_kwvalues = __Pyx_KwValues_FASTCALL(__pyx_args, __pyx_nargs);
+  {
+    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_t_start,&__pyx_mstate_global->__pyx_n_u_t_end,&__pyx_mstate_global->__pyx_n_u_mean_reversion,0};
+    const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 2054, __pyx_L3_error)
+    if (__pyx_kwds_len > 0) {
+      switch (__pyx_nargs) {
+        case  3:
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2054, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  2:
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2054, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  1:
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2054, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  0: break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+      const Py_ssize_t kwd_pos_args = __pyx_nargs;
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "sofr_caplet_effective_time", 0) < (0)) __PYX_ERR(0, 2054, __pyx_L3_error)
+      for (Py_ssize_t i = __pyx_nargs; i < 2; i++) {
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("sofr_caplet_effective_time", 0, 2, 3, i); __PYX_ERR(0, 2054, __pyx_L3_error) }
+      }
+    } else {
+      switch (__pyx_nargs) {
+        case  3:
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2054, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  2:
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2054, __pyx_L3_error)
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2054, __pyx_L3_error)
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+    }
+    __pyx_v_t_start = __Pyx_PyFloat_AsDouble(values[0]); if (unlikely((__pyx_v_t_start == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2055, __pyx_L3_error)
+    __pyx_v_t_end = __Pyx_PyFloat_AsDouble(values[1]); if (unlikely((__pyx_v_t_end == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2056, __pyx_L3_error)
+    if (values[2]) {
+      __pyx_v_mean_reversion = __Pyx_PyFloat_AsDouble(values[2]); if (unlikely((__pyx_v_mean_reversion == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 2057, __pyx_L3_error)
+    } else {
+      __pyx_v_mean_reversion = ((double)0.0);
+    }
+  }
+  goto __pyx_L6_skip;
+  __pyx_L5_argtuple_error:;
+  __Pyx_RaiseArgtupleInvalid("sofr_caplet_effective_time", 0, 2, 3, __pyx_nargs); __PYX_ERR(0, 2054, __pyx_L3_error)
+  __pyx_L6_skip:;
+  goto __pyx_L4_argument_unpacking_done;
+  __pyx_L3_error:;
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sofr_caplet_effective_time", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __Pyx_RefNannyFinishContext();
+  return NULL;
+  __pyx_L4_argument_unpacking_done:;
+  __pyx_r = __pyx_pf_10bz_pricing_4core_12options_core_72sofr_caplet_effective_time(__pyx_self, __pyx_v_t_start, __pyx_v_t_end, __pyx_v_mean_reversion);
+
+  /* function exit code */
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+
+
+
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_72sofr_caplet_effective_time(CYTHON_UNUSED PyObject *__pyx_self, double __pyx_v_t_start, double __pyx_v_t_end, double __pyx_v_mean_reversion) {
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  double __pyx_t_1;
+  struct __pyx_opt_args_10bz_pricing_4core_12options_core_sofr_caplet_effective_time __pyx_t_2;
+  PyObject *__pyx_t_3 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("sofr_caplet_effective_time", 0);
+  __pyx_t_2.__pyx_n = 1;
+  __pyx_t_2.mean_reversion = __pyx_v_mean_reversion;
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_12options_core_sofr_caplet_effective_time(__pyx_v_t_start, __pyx_v_t_end, 1, &__pyx_t_2); 
+  __pyx_t_3 = PyFloat_FromDouble(__pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2054, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+
+  {
+    PyObject *__pyx_temp;
+    {
+      __pyx_temp = __pyx_r;
+      __pyx_r = __pyx_t_3;
+    }
+    __Pyx_XDECREF(__pyx_temp);
+  }
+  __pyx_t_3 = 0;
+  goto __pyx_L0;
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_AddTraceback("bz_pricing.core.options_core.sofr_caplet_effective_time", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "bz_pricing/core/options_core.pyx":2080
+ * 
+ * 
+ * cpdef tuple price_bachelier_batch(             # <<<<<<<<<<<<<<
+ *     int[:] is_call_arr,
+ *     double[:] F_arr,
+*/
+
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_75price_bachelier_batch(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+static PyObject *__pyx_f_10bz_pricing_4core_12options_core_price_bachelier_batch(__Pyx_memviewslice __pyx_v_is_call_arr, __Pyx_memviewslice __pyx_v_F_arr, __Pyx_memviewslice __pyx_v_K_arr, __Pyx_memviewslice __pyx_v_df_arr, __Pyx_memviewslice __pyx_v_T_arr, __Pyx_memviewslice __pyx_v_sigma_n_arr, __Pyx_memviewslice __pyx_v_scale_arr, CYTHON_UNUSED int __pyx_skip_dispatch) {
+  Py_ssize_t __pyx_v_n;
+  Py_ssize_t __pyx_v_i;
+  PyArrayObject *__pyx_v_out_price = 0;
+  PyArrayObject *__pyx_v_out_delta = 0;
+  PyArrayObject *__pyx_v_out_gamma = 0;
+  PyArrayObject *__pyx_v_out_vega = 0;
+  PyArrayObject *__pyx_v_out_theta = 0;
+  __Pyx_memviewslice __pyx_v_pv = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_dv = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_gv = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_vv = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_tv = { 0, 0, { 0 }, { 0 }, { 0 } };
+  double __pyx_v_price;
+  double __pyx_v_delta;
+  double __pyx_v_gamma;
+  double __pyx_v_vega;
+  double __pyx_v_theta;
+  double __pyx_v_sc;
+  int __pyx_v_call_flag;
+  __Pyx_LocalBuf_ND __pyx_pybuffernd_out_delta;
+  __Pyx_Buffer __pyx_pybuffer_out_delta;
+  __Pyx_LocalBuf_ND __pyx_pybuffernd_out_gamma;
+  __Pyx_Buffer __pyx_pybuffer_out_gamma;
+  __Pyx_LocalBuf_ND __pyx_pybuffernd_out_price;
+  __Pyx_Buffer __pyx_pybuffer_out_price;
+  __Pyx_LocalBuf_ND __pyx_pybuffernd_out_theta;
+  __Pyx_Buffer __pyx_pybuffer_out_theta;
+  __Pyx_LocalBuf_ND __pyx_pybuffernd_out_vega;
+  __Pyx_Buffer __pyx_pybuffer_out_vega;
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  PyObject *__pyx_t_2 = NULL;
+  PyObject *__pyx_t_3 = NULL;
+  PyObject *__pyx_t_4 = NULL;
+  PyObject *__pyx_t_5 = NULL;
+  PyObject *__pyx_t_6 = NULL;
+  size_t __pyx_t_7;
+  __Pyx_memviewslice __pyx_t_8 = { 0, 0, { 0 }, { 0 }, { 0 } };
+  Py_ssize_t __pyx_t_9;
+  Py_ssize_t __pyx_t_10;
+  Py_ssize_t __pyx_t_11;
+  Py_ssize_t __pyx_t_12;
+  Py_ssize_t __pyx_t_13;
+  Py_ssize_t __pyx_t_14;
+  Py_ssize_t __pyx_t_15;
+  Py_ssize_t __pyx_t_16;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("price_bachelier_batch", 0);
+  __pyx_pybuffer_out_price.pybuffer.buf = NULL;
+  __pyx_pybuffer_out_price.refcount = 0;
+  __pyx_pybuffernd_out_price.data = NULL;
+  __pyx_pybuffernd_out_price.rcbuffer = &__pyx_pybuffer_out_price;
+  __pyx_pybuffer_out_delta.pybuffer.buf = NULL;
+  __pyx_pybuffer_out_delta.refcount = 0;
+  __pyx_pybuffernd_out_delta.data = NULL;
+  __pyx_pybuffernd_out_delta.rcbuffer = &__pyx_pybuffer_out_delta;
+  __pyx_pybuffer_out_gamma.pybuffer.buf = NULL;
+  __pyx_pybuffer_out_gamma.refcount = 0;
+  __pyx_pybuffernd_out_gamma.data = NULL;
+  __pyx_pybuffernd_out_gamma.rcbuffer = &__pyx_pybuffer_out_gamma;
+  __pyx_pybuffer_out_vega.pybuffer.buf = NULL;
+  __pyx_pybuffer_out_vega.refcount = 0;
+  __pyx_pybuffernd_out_vega.data = NULL;
+  __pyx_pybuffernd_out_vega.rcbuffer = &__pyx_pybuffer_out_vega;
+  __pyx_pybuffer_out_theta.pybuffer.buf = NULL;
+  __pyx_pybuffer_out_theta.refcount = 0;
+  __pyx_pybuffernd_out_theta.data = NULL;
+  __pyx_pybuffernd_out_theta.rcbuffer = &__pyx_pybuffer_out_theta;
+
+  /* "bz_pricing/core/options_core.pyx":2090
+ * ):
+ *     """Precifica em lote opes no modelo Normal de Bachelier (caplets e swaptions SOFR) em Cython (`nogil`)."""
+ *     cdef Py_ssize_t n = F_arr.shape[0]             # <<<<<<<<<<<<<<
+ *     cdef Py_ssize_t i
+ * 
+*/
+  __pyx_v_n = (__pyx_v_F_arr.shape[0]);
+
+  /* "bz_pricing/core/options_core.pyx":2093
+ *     cdef Py_ssize_t i
+ * 
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_price = np.empty(n, dtype=np.float64)             # <<<<<<<<<<<<<<
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_delta = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_gamma = np.empty(n, dtype=np.float64)
+*/
+  __pyx_t_2 = NULL;
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2093, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_empty); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2093, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2093, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2093, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 2093, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __pyx_t_7 = 1;
+  #if CYTHON_UNPACK_METHODS
+  if (unlikely(PyMethod_Check(__pyx_t_4))) {
+    __pyx_t_2 = PyMethod_GET_SELF(__pyx_t_4);
+    assert(__pyx_t_2);
+    PyObject* __pyx__function = PyMethod_GET_FUNCTION(__pyx_t_4);
+    __Pyx_INCREF(__pyx_t_2);
+    __Pyx_INCREF(__pyx__function);
+    __Pyx_DECREF_SET(__pyx_t_4, __pyx__function);
+    __pyx_t_7 = 0;
+  }
+  #endif
+  {
+    PyObject *__pyx_callargs[3] = {__pyx_t_2, __pyx_t_3, __pyx_t_6};
+    #if CYTHON_VECTORCALL
+    __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2093, __pyx_L1_error)
+    __Pyx_INCREF(__pyx_t_5);
+    #else
+    {
+      PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
+      __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2093, __pyx_L1_error)
+      __Pyx_GOTREF(__pyx_t_5);
+    }
+    #endif
+    __pyx_t_1 = __Pyx_Object_VectorcallKwds((PyObject*)__pyx_t_4, __pyx_callargs+__pyx_t_7, (2-__pyx_t_7) | (__pyx_t_7*__Pyx_PY_VECTORCALL_ARGUMENTS_OFFSET), __pyx_t_5);
+    __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2093, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+  }
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 2093, __pyx_L1_error)
+  {
+    __Pyx_BufFmt_StackElem __pyx_stack[1];
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_price.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
+      __pyx_v_out_price = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_price.rcbuffer->pybuffer.buf = NULL;
+      __PYX_ERR(0, 2093, __pyx_L1_error)
+    } else {__pyx_pybuffernd_out_price.diminfo[0].strides = __pyx_pybuffernd_out_price.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_price.diminfo[0].shape = __pyx_pybuffernd_out_price.rcbuffer->pybuffer.shape[0];
+    }
+  }
+  __pyx_v_out_price = ((PyArrayObject *)__pyx_t_1);
+  __pyx_t_1 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2094
+ * 
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_price = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_delta = np.empty(n, dtype=np.float64)             # <<<<<<<<<<<<<<
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_gamma = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_vega = np.empty(n, dtype=np.float64)
+*/
+  __pyx_t_4 = NULL;
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2094, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_empty); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 2094, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2094, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2094, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 2094, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_7 = 1;
+  #if CYTHON_UNPACK_METHODS
+  if (unlikely(PyMethod_Check(__pyx_t_6))) {
+    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_6);
+    assert(__pyx_t_4);
+    PyObject* __pyx__function = PyMethod_GET_FUNCTION(__pyx_t_6);
+    __Pyx_INCREF(__pyx_t_4);
+    __Pyx_INCREF(__pyx__function);
+    __Pyx_DECREF_SET(__pyx_t_6, __pyx__function);
+    __pyx_t_7 = 0;
+  }
+  #endif
+  {
+    PyObject *__pyx_callargs[3] = {__pyx_t_4, __pyx_t_5, __pyx_t_2};
+    #if CYTHON_VECTORCALL
+    __pyx_t_3 = __pyx_mstate_global->__pyx_tuple[2];
+    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2094, __pyx_L1_error)
+    __Pyx_INCREF(__pyx_t_3);
+    #else
+    {
+      PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
+      __pyx_t_3 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
+      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2094, __pyx_L1_error)
+      __Pyx_GOTREF(__pyx_t_3);
+    }
+    #endif
+    __pyx_t_1 = __Pyx_Object_VectorcallKwds((PyObject*)__pyx_t_6, __pyx_callargs+__pyx_t_7, (2-__pyx_t_7) | (__pyx_t_7*__Pyx_PY_VECTORCALL_ARGUMENTS_OFFSET), __pyx_t_3);
+    __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2094, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+  }
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 2094, __pyx_L1_error)
+  {
+    __Pyx_BufFmt_StackElem __pyx_stack[1];
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_delta.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
+      __pyx_v_out_delta = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_delta.rcbuffer->pybuffer.buf = NULL;
+      __PYX_ERR(0, 2094, __pyx_L1_error)
+    } else {__pyx_pybuffernd_out_delta.diminfo[0].strides = __pyx_pybuffernd_out_delta.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_delta.diminfo[0].shape = __pyx_pybuffernd_out_delta.rcbuffer->pybuffer.shape[0];
+    }
+  }
+  __pyx_v_out_delta = ((PyArrayObject *)__pyx_t_1);
+  __pyx_t_1 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2095
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_price = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_delta = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_gamma = np.empty(n, dtype=np.float64)             # <<<<<<<<<<<<<<
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_vega = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_theta = np.empty(n, dtype=np.float64)
+*/
+  __pyx_t_6 = NULL;
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2095, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_empty); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 2095, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2095, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2095, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2095, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __pyx_t_7 = 1;
+  #if CYTHON_UNPACK_METHODS
+  if (unlikely(PyMethod_Check(__pyx_t_2))) {
+    __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_2);
+    assert(__pyx_t_6);
+    PyObject* __pyx__function = PyMethod_GET_FUNCTION(__pyx_t_2);
+    __Pyx_INCREF(__pyx_t_6);
+    __Pyx_INCREF(__pyx__function);
+    __Pyx_DECREF_SET(__pyx_t_2, __pyx__function);
+    __pyx_t_7 = 0;
+  }
+  #endif
+  {
+    PyObject *__pyx_callargs[3] = {__pyx_t_6, __pyx_t_3, __pyx_t_4};
+    #if CYTHON_VECTORCALL
+    __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2095, __pyx_L1_error)
+    __Pyx_INCREF(__pyx_t_5);
+    #else
+    {
+      PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
+      __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2095, __pyx_L1_error)
+      __Pyx_GOTREF(__pyx_t_5);
+    }
+    #endif
+    __pyx_t_1 = __Pyx_Object_VectorcallKwds((PyObject*)__pyx_t_2, __pyx_callargs+__pyx_t_7, (2-__pyx_t_7) | (__pyx_t_7*__Pyx_PY_VECTORCALL_ARGUMENTS_OFFSET), __pyx_t_5);
+    __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2095, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+  }
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 2095, __pyx_L1_error)
+  {
+    __Pyx_BufFmt_StackElem __pyx_stack[1];
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_gamma.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
+      __pyx_v_out_gamma = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_gamma.rcbuffer->pybuffer.buf = NULL;
+      __PYX_ERR(0, 2095, __pyx_L1_error)
+    } else {__pyx_pybuffernd_out_gamma.diminfo[0].strides = __pyx_pybuffernd_out_gamma.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_gamma.diminfo[0].shape = __pyx_pybuffernd_out_gamma.rcbuffer->pybuffer.shape[0];
+    }
+  }
+  __pyx_v_out_gamma = ((PyArrayObject *)__pyx_t_1);
+  __pyx_t_1 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2096
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_delta = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_gamma = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_vega = np.empty(n, dtype=np.float64)             # <<<<<<<<<<<<<<
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_theta = np.empty(n, dtype=np.float64)
+ * 
+*/
+  __pyx_t_2 = NULL;
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2096, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_empty); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2096, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __pyx_t_5 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2096, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2096, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 2096, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_7 = 1;
+  #if CYTHON_UNPACK_METHODS
+  if (unlikely(PyMethod_Check(__pyx_t_4))) {
+    __pyx_t_2 = PyMethod_GET_SELF(__pyx_t_4);
+    assert(__pyx_t_2);
+    PyObject* __pyx__function = PyMethod_GET_FUNCTION(__pyx_t_4);
+    __Pyx_INCREF(__pyx_t_2);
+    __Pyx_INCREF(__pyx__function);
+    __Pyx_DECREF_SET(__pyx_t_4, __pyx__function);
+    __pyx_t_7 = 0;
+  }
+  #endif
+  {
+    PyObject *__pyx_callargs[3] = {__pyx_t_2, __pyx_t_5, __pyx_t_6};
+    #if CYTHON_VECTORCALL
+    __pyx_t_3 = __pyx_mstate_global->__pyx_tuple[2];
+    if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2096, __pyx_L1_error)
+    __Pyx_INCREF(__pyx_t_3);
+    #else
+    {
+      PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
+      __pyx_t_3 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
+      if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2096, __pyx_L1_error)
+      __Pyx_GOTREF(__pyx_t_3);
+    }
+    #endif
+    __pyx_t_1 = __Pyx_Object_VectorcallKwds((PyObject*)__pyx_t_4, __pyx_callargs+__pyx_t_7, (2-__pyx_t_7) | (__pyx_t_7*__Pyx_PY_VECTORCALL_ARGUMENTS_OFFSET), __pyx_t_3);
+    __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+    __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2096, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+  }
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 2096, __pyx_L1_error)
+  {
+    __Pyx_BufFmt_StackElem __pyx_stack[1];
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_vega.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
+      __pyx_v_out_vega = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_vega.rcbuffer->pybuffer.buf = NULL;
+      __PYX_ERR(0, 2096, __pyx_L1_error)
+    } else {__pyx_pybuffernd_out_vega.diminfo[0].strides = __pyx_pybuffernd_out_vega.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_vega.diminfo[0].shape = __pyx_pybuffernd_out_vega.rcbuffer->pybuffer.shape[0];
+    }
+  }
+  __pyx_v_out_vega = ((PyArrayObject *)__pyx_t_1);
+  __pyx_t_1 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2097
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_gamma = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_vega = np.empty(n, dtype=np.float64)
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_theta = np.empty(n, dtype=np.float64)             # <<<<<<<<<<<<<<
+ * 
+ *     cdef double[:] pv = out_price
+*/
+  __pyx_t_4 = NULL;
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2097, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_mstate_global->__pyx_n_u_empty); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 2097, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = PyLong_FromSsize_t(__pyx_v_n); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 2097, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_np); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2097, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_5, __pyx_mstate_global->__pyx_n_u_float64); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 2097, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __pyx_t_7 = 1;
+  #if CYTHON_UNPACK_METHODS
+  if (unlikely(PyMethod_Check(__pyx_t_6))) {
+    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_6);
+    assert(__pyx_t_4);
+    PyObject* __pyx__function = PyMethod_GET_FUNCTION(__pyx_t_6);
+    __Pyx_INCREF(__pyx_t_4);
+    __Pyx_INCREF(__pyx__function);
+    __Pyx_DECREF_SET(__pyx_t_6, __pyx__function);
+    __pyx_t_7 = 0;
+  }
+  #endif
+  {
+    PyObject *__pyx_callargs[3] = {__pyx_t_4, __pyx_t_3, __pyx_t_2};
+    #if CYTHON_VECTORCALL
+    __pyx_t_5 = __pyx_mstate_global->__pyx_tuple[2];
+    if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2097, __pyx_L1_error)
+    __Pyx_INCREF(__pyx_t_5);
+    #else
+    {
+      PyObject *__pyx_temp[1] = {__pyx_mstate_global->__pyx_n_u_dtype};
+      __pyx_t_5 = __Pyx_MakeKwargDict(__pyx_temp, __pyx_callargs+2, 1);
+      if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 2097, __pyx_L1_error)
+      __Pyx_GOTREF(__pyx_t_5);
+    }
+    #endif
+    __pyx_t_1 = __Pyx_Object_VectorcallKwds((PyObject*)__pyx_t_6, __pyx_callargs+__pyx_t_7, (2-__pyx_t_7) | (__pyx_t_7*__Pyx_PY_VECTORCALL_ARGUMENTS_OFFSET), __pyx_t_5);
+    __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+    __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2097, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+  }
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_mstate_global->__pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 2097, __pyx_L1_error)
+  {
+    __Pyx_BufFmt_StackElem __pyx_stack[1];
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out_theta.rcbuffer->pybuffer, (PyObject*)((PyArrayObject *)__pyx_t_1), &__Pyx_TypeInfo_nn___pyx_t_5numpy_float64_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
+      __pyx_v_out_theta = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out_theta.rcbuffer->pybuffer.buf = NULL;
+      __PYX_ERR(0, 2097, __pyx_L1_error)
+    } else {__pyx_pybuffernd_out_theta.diminfo[0].strides = __pyx_pybuffernd_out_theta.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out_theta.diminfo[0].shape = __pyx_pybuffernd_out_theta.rcbuffer->pybuffer.shape[0];
+    }
+  }
+  __pyx_v_out_theta = ((PyArrayObject *)__pyx_t_1);
+  __pyx_t_1 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2099
+ *     cdef np.ndarray[np.float64_t, ndim=1] out_theta = np.empty(n, dtype=np.float64)
+ * 
+ *     cdef double[:] pv = out_price             # <<<<<<<<<<<<<<
+ *     cdef double[:] dv = out_delta
+ *     cdef double[:] gv = out_gamma
+*/
+  __pyx_t_8 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(((PyObject *)__pyx_v_out_price), PyBUF_WRITABLE); if (unlikely(!__pyx_t_8.memview)) __PYX_ERR(0, 2099, __pyx_L1_error)
+  __pyx_v_pv = __pyx_t_8;
+  __pyx_t_8.memview = NULL;
+  __pyx_t_8.data = NULL;
+
+  /* "bz_pricing/core/options_core.pyx":2100
+ * 
+ *     cdef double[:] pv = out_price
+ *     cdef double[:] dv = out_delta             # <<<<<<<<<<<<<<
+ *     cdef double[:] gv = out_gamma
+ *     cdef double[:] vv = out_vega
+*/
+  __pyx_t_8 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(((PyObject *)__pyx_v_out_delta), PyBUF_WRITABLE); if (unlikely(!__pyx_t_8.memview)) __PYX_ERR(0, 2100, __pyx_L1_error)
+  __pyx_v_dv = __pyx_t_8;
+  __pyx_t_8.memview = NULL;
+  __pyx_t_8.data = NULL;
+
+  /* "bz_pricing/core/options_core.pyx":2101
+ *     cdef double[:] pv = out_price
+ *     cdef double[:] dv = out_delta
+ *     cdef double[:] gv = out_gamma             # <<<<<<<<<<<<<<
+ *     cdef double[:] vv = out_vega
+ *     cdef double[:] tv = out_theta
+*/
+  __pyx_t_8 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(((PyObject *)__pyx_v_out_gamma), PyBUF_WRITABLE); if (unlikely(!__pyx_t_8.memview)) __PYX_ERR(0, 2101, __pyx_L1_error)
+  __pyx_v_gv = __pyx_t_8;
+  __pyx_t_8.memview = NULL;
+  __pyx_t_8.data = NULL;
+
+  /* "bz_pricing/core/options_core.pyx":2102
+ *     cdef double[:] dv = out_delta
+ *     cdef double[:] gv = out_gamma
+ *     cdef double[:] vv = out_vega             # <<<<<<<<<<<<<<
+ *     cdef double[:] tv = out_theta
+ * 
+*/
+  __pyx_t_8 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(((PyObject *)__pyx_v_out_vega), PyBUF_WRITABLE); if (unlikely(!__pyx_t_8.memview)) __PYX_ERR(0, 2102, __pyx_L1_error)
+  __pyx_v_vv = __pyx_t_8;
+  __pyx_t_8.memview = NULL;
+  __pyx_t_8.data = NULL;
+
+  /* "bz_pricing/core/options_core.pyx":2103
+ *     cdef double[:] gv = out_gamma
+ *     cdef double[:] vv = out_vega
+ *     cdef double[:] tv = out_theta             # <<<<<<<<<<<<<<
+ * 
+ *     cdef double price, delta, gamma, vega, theta, sc
+*/
+  __pyx_t_8 = __Pyx_PyObject_to_MemoryviewSlice_ds_double(((PyObject *)__pyx_v_out_theta), PyBUF_WRITABLE); if (unlikely(!__pyx_t_8.memview)) __PYX_ERR(0, 2103, __pyx_L1_error)
+  __pyx_v_tv = __pyx_t_8;
+  __pyx_t_8.memview = NULL;
+  __pyx_t_8.data = NULL;
+
+  /* "bz_pricing/core/options_core.pyx":2108
+ *     cdef bint call_flag
+ * 
+ *     with nogil:             # <<<<<<<<<<<<<<
+ *         for i in range(n):
+ *             call_flag = (is_call_arr[i] != 0)
+*/
+  {
+      PyThreadState * _save;
+      _save = PyEval_SaveThread();
+      __Pyx_FastGIL_Remember();
+      /*try:*/ {
+
+        /* "bz_pricing/core/options_core.pyx":2109
+ * 
+ *     with nogil:
+ *         for i in range(n):             # <<<<<<<<<<<<<<
+ *             call_flag = (is_call_arr[i] != 0)
+ *             sc = scale_arr[i]
+*/
+
+        __pyx_t_9 = __pyx_v_n;
+        __pyx_t_10 = __pyx_t_9;
+
+        for (__pyx_t_11 = 0; __pyx_t_11 < __pyx_t_10; __pyx_t_11+=1) {
+          __pyx_v_i = __pyx_t_11;
+
+          /* "bz_pricing/core/options_core.pyx":2110
+ *     with nogil:
+ *         for i in range(n):
+ *             call_flag = (is_call_arr[i] != 0)             # <<<<<<<<<<<<<<
+ *             sc = scale_arr[i]
+ *             _bachelier_core(
+*/
+          __pyx_t_12 = __pyx_v_i;
+          __pyx_v_call_flag = ((*((int *) ( /* dim=0 */ (__pyx_v_is_call_arr.data + __pyx_t_12 * __pyx_v_is_call_arr.strides[0]) ))) != 0);
+
+          /* "bz_pricing/core/options_core.pyx":2111
+ *         for i in range(n):
+ *             call_flag = (is_call_arr[i] != 0)
+ *             sc = scale_arr[i]             # <<<<<<<<<<<<<<
+ *             _bachelier_core(
+ *                 F_arr[i], K_arr[i], df_arr[i], T_arr[i], sigma_n_arr[i],
+*/
+          __pyx_t_12 = __pyx_v_i;
+          __pyx_v_sc = (*((double *) ( /* dim=0 */ (__pyx_v_scale_arr.data + __pyx_t_12 * __pyx_v_scale_arr.strides[0]) )));
+
+          /* "bz_pricing/core/options_core.pyx":2113
+ *             sc = scale_arr[i]
+ *             _bachelier_core(
+ *                 F_arr[i], K_arr[i], df_arr[i], T_arr[i], sigma_n_arr[i],             # <<<<<<<<<<<<<<
+ *                 call_flag, &price, &delta, &gamma, &vega, &theta,
+ *             )
+*/
+          __pyx_t_12 = __pyx_v_i;
+          __pyx_t_13 = __pyx_v_i;
+          __pyx_t_14 = __pyx_v_i;
+          __pyx_t_15 = __pyx_v_i;
+          __pyx_t_16 = __pyx_v_i;
+
+          /* "bz_pricing/core/options_core.pyx":2112
+ *             call_flag = (is_call_arr[i] != 0)
+ *             sc = scale_arr[i]
+ *             _bachelier_core(             # <<<<<<<<<<<<<<
+ *                 F_arr[i], K_arr[i], df_arr[i], T_arr[i], sigma_n_arr[i],
+ *                 call_flag, &price, &delta, &gamma, &vega, &theta,
+*/
+          __pyx_f_10bz_pricing_4core_12options_core__bachelier_core((*((double *) ( /* dim=0 */ (__pyx_v_F_arr.data + __pyx_t_12 * __pyx_v_F_arr.strides[0]) ))), (*((double *) ( /* dim=0 */ (__pyx_v_K_arr.data + __pyx_t_13 * __pyx_v_K_arr.strides[0]) ))), (*((double *) ( /* dim=0 */ (__pyx_v_df_arr.data + __pyx_t_14 * __pyx_v_df_arr.strides[0]) ))), (*((double *) ( /* dim=0 */ (__pyx_v_T_arr.data + __pyx_t_15 * __pyx_v_T_arr.strides[0]) ))), (*((double *) ( /* dim=0 */ (__pyx_v_sigma_n_arr.data + __pyx_t_16 * __pyx_v_sigma_n_arr.strides[0]) ))), __pyx_v_call_flag, (&__pyx_v_price), (&__pyx_v_delta), (&__pyx_v_gamma), (&__pyx_v_vega), (&__pyx_v_theta));
+
+          /* "bz_pricing/core/options_core.pyx":2116
+ *                 call_flag, &price, &delta, &gamma, &vega, &theta,
+ *             )
+ *             pv[i] = price * sc             # <<<<<<<<<<<<<<
+ *             dv[i] = delta * sc
+ *             gv[i] = gamma * sc
+*/
+          __pyx_t_16 = __pyx_v_i;
+          *((double *) ( /* dim=0 */ (__pyx_v_pv.data + __pyx_t_16 * __pyx_v_pv.strides[0]) )) = (__pyx_v_price * __pyx_v_sc);
+
+          /* "bz_pricing/core/options_core.pyx":2117
+ *             )
+ *             pv[i] = price * sc
+ *             dv[i] = delta * sc             # <<<<<<<<<<<<<<
+ *             gv[i] = gamma * sc
+ *             vv[i] = vega * sc
+*/
+          __pyx_t_16 = __pyx_v_i;
+          *((double *) ( /* dim=0 */ (__pyx_v_dv.data + __pyx_t_16 * __pyx_v_dv.strides[0]) )) = (__pyx_v_delta * __pyx_v_sc);
+
+          /* "bz_pricing/core/options_core.pyx":2118
+ *             pv[i] = price * sc
+ *             dv[i] = delta * sc
+ *             gv[i] = gamma * sc             # <<<<<<<<<<<<<<
+ *             vv[i] = vega * sc
+ *             tv[i] = theta * sc
+*/
+          __pyx_t_16 = __pyx_v_i;
+          *((double *) ( /* dim=0 */ (__pyx_v_gv.data + __pyx_t_16 * __pyx_v_gv.strides[0]) )) = (__pyx_v_gamma * __pyx_v_sc);
+
+          /* "bz_pricing/core/options_core.pyx":2119
+ *             dv[i] = delta * sc
+ *             gv[i] = gamma * sc
+ *             vv[i] = vega * sc             # <<<<<<<<<<<<<<
+ *             tv[i] = theta * sc
+ * 
+*/
+          __pyx_t_16 = __pyx_v_i;
+          *((double *) ( /* dim=0 */ (__pyx_v_vv.data + __pyx_t_16 * __pyx_v_vv.strides[0]) )) = (__pyx_v_vega * __pyx_v_sc);
+
+          /* "bz_pricing/core/options_core.pyx":2120
+ *             gv[i] = gamma * sc
+ *             vv[i] = vega * sc
+ *             tv[i] = theta * sc             # <<<<<<<<<<<<<<
+ * 
+ *     return (out_price, out_delta, out_gamma, out_vega, out_theta)
+*/
+          __pyx_t_16 = __pyx_v_i;
+          *((double *) ( /* dim=0 */ (__pyx_v_tv.data + __pyx_t_16 * __pyx_v_tv.strides[0]) )) = (__pyx_v_theta * __pyx_v_sc);
+        }
+
+      }
+
+      /* "bz_pricing/core/options_core.pyx":2108
+ *     cdef bint call_flag
+ * 
+ *     with nogil:             # <<<<<<<<<<<<<<
+ *         for i in range(n):
+ *             call_flag = (is_call_arr[i] != 0)
+*/
+      /*finally:*/ {
+        /*normal exit:*/{
+          __Pyx_FastGIL_Forget();
+          PyEval_RestoreThread(_save);
+          goto __pyx_L5;
+        }
+        __pyx_L5:;
+      }
+  }
+
+  /* "bz_pricing/core/options_core.pyx":2122
+ *             tv[i] = theta * sc
+ * 
+ *     return (out_price, out_delta, out_gamma, out_vega, out_theta)             # <<<<<<<<<<<<<<
+ * 
+*/
+  __pyx_t_1 = PyTuple_New(5); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2122, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_INCREF((PyObject *)__pyx_v_out_price);
+  __Pyx_GIVEREF((PyObject *)__pyx_v_out_price);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_1, 0, ((PyObject *)__pyx_v_out_price)) != (0)) __PYX_ERR(0, 2122, __pyx_L1_error);
+  __Pyx_INCREF((PyObject *)__pyx_v_out_delta);
+  __Pyx_GIVEREF((PyObject *)__pyx_v_out_delta);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_1, 1, ((PyObject *)__pyx_v_out_delta)) != (0)) __PYX_ERR(0, 2122, __pyx_L1_error);
+  __Pyx_INCREF((PyObject *)__pyx_v_out_gamma);
+  __Pyx_GIVEREF((PyObject *)__pyx_v_out_gamma);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_1, 2, ((PyObject *)__pyx_v_out_gamma)) != (0)) __PYX_ERR(0, 2122, __pyx_L1_error);
+  __Pyx_INCREF((PyObject *)__pyx_v_out_vega);
+  __Pyx_GIVEREF((PyObject *)__pyx_v_out_vega);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_1, 3, ((PyObject *)__pyx_v_out_vega)) != (0)) __PYX_ERR(0, 2122, __pyx_L1_error);
+  __Pyx_INCREF((PyObject *)__pyx_v_out_theta);
+  __Pyx_GIVEREF((PyObject *)__pyx_v_out_theta);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_1, 4, ((PyObject *)__pyx_v_out_theta)) != (0)) __PYX_ERR(0, 2122, __pyx_L1_error);
+  {
+    PyObject *__pyx_temp;
+    {
+      __pyx_temp = __pyx_r;
+      __pyx_r = ((PyObject*)__pyx_t_1);
+    }
+    __Pyx_XDECREF(__pyx_temp);
+  }
+  __pyx_t_1 = 0;
+  goto __pyx_L0;
+
+  /* "bz_pricing/core/options_core.pyx":2080
+ * 
+ * 
+ * cpdef tuple price_bachelier_batch(             # <<<<<<<<<<<<<<
+ *     int[:] is_call_arr,
+ *     double[:] F_arr,
+*/
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_XDECREF(__pyx_t_2);
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_4);
+  __Pyx_XDECREF(__pyx_t_5);
+  __Pyx_XDECREF(__pyx_t_6);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_t_8, 1);
+  { PyObject *__pyx_type, *__pyx_value, *__pyx_tb;
+    __Pyx_PyThreadState_declare
+    __Pyx_PyThreadState_assign
+    __Pyx_ErrFetch(&__pyx_type, &__pyx_value, &__pyx_tb);
+    __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_delta.rcbuffer->pybuffer);
+    __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_gamma.rcbuffer->pybuffer);
+    __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_price.rcbuffer->pybuffer);
+    __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_theta.rcbuffer->pybuffer);
+    __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_vega.rcbuffer->pybuffer);
+  __Pyx_ErrRestore(__pyx_type, __pyx_value, __pyx_tb);}
+  __Pyx_AddTraceback("bz_pricing.core.options_core.price_bachelier_batch", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = 0;
+  goto __pyx_L2;
+  __pyx_L0:;
+  __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_delta.rcbuffer->pybuffer);
+  __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_gamma.rcbuffer->pybuffer);
+  __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_price.rcbuffer->pybuffer);
+  __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_theta.rcbuffer->pybuffer);
+  __Pyx_SafeReleaseBuffer(&__pyx_pybuffernd_out_vega.rcbuffer->pybuffer);
+  __pyx_L2:;
+
+
+  __Pyx_XDECREF((PyObject *)__pyx_v_out_price);
+  __Pyx_XDECREF((PyObject *)__pyx_v_out_delta);
+  __Pyx_XDECREF((PyObject *)__pyx_v_out_gamma);
+  __Pyx_XDECREF((PyObject *)__pyx_v_out_vega);
+  __Pyx_XDECREF((PyObject *)__pyx_v_out_theta);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_pv, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_dv, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_gv, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_vv, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_tv, 1);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* Python wrapper */
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_75price_bachelier_batch(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+); /*proto*/
+PyDoc_STRVAR(__pyx_doc_10bz_pricing_4core_12options_core_74price_bachelier_batch, "Precifica em lote op\303\247\303\265es no modelo Normal de Bachelier (caplets e swaptions SOFR) em Cython (`nogil`).");
+static PyMethodDef __pyx_mdef_10bz_pricing_4core_12options_core_75price_bachelier_batch = {"price_bachelier_batch", (PyCFunction)(void(*)(void))(__Pyx_PyCFunction_FastCallWithKeywords)__pyx_pw_10bz_pricing_4core_12options_core_75price_bachelier_batch, __Pyx_METH_FASTCALL|METH_KEYWORDS, __pyx_doc_10bz_pricing_4core_12options_core_74price_bachelier_batch};
+static PyObject *__pyx_pw_10bz_pricing_4core_12options_core_75price_bachelier_batch(PyObject *__pyx_self, 
+#if CYTHON_VECTORCALL
+PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
+#else
+PyObject *__pyx_args, PyObject *__pyx_kwds
+#endif
+) {
+  __Pyx_memviewslice __pyx_v_is_call_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_F_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_K_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_df_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_T_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_sigma_n_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  __Pyx_memviewslice __pyx_v_scale_arr = { 0, 0, { 0 }, { 0 }, { 0 } };
+  #if !CYTHON_VECTORCALL
+  CYTHON_UNUSED Py_ssize_t __pyx_nargs;
+  #endif
+  CYTHON_UNUSED PyObject *const *__pyx_kwvalues;
+  PyObject* values[7] = {0,0,0,0,0,0,0};
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("price_bachelier_batch (wrapper)", 0);
+  #if !CYTHON_VECTORCALL
+  #if CYTHON_ASSUME_SAFE_SIZE
+  __pyx_nargs = PyTuple_GET_SIZE(__pyx_args);
+  #else
+  __pyx_nargs = PyTuple_Size(__pyx_args); if (unlikely(__pyx_nargs < 0)) return NULL;
+  #endif
+  #endif
+  __pyx_kwvalues = __Pyx_KwValues_FASTCALL(__pyx_args, __pyx_nargs);
+  {
+    PyObject ** const __pyx_pyargnames[] = {&__pyx_mstate_global->__pyx_n_u_is_call_arr,&__pyx_mstate_global->__pyx_n_u_F_arr,&__pyx_mstate_global->__pyx_n_u_K_arr,&__pyx_mstate_global->__pyx_n_u_df_arr,&__pyx_mstate_global->__pyx_n_u_T_arr,&__pyx_mstate_global->__pyx_n_u_sigma_n_arr,&__pyx_mstate_global->__pyx_n_u_scale_arr,0};
+    const Py_ssize_t __pyx_kwds_len = (__pyx_kwds) ? __Pyx_NumKwargs_FASTCALL(__pyx_kwds) : 0;
+    if (unlikely(__pyx_kwds_len < 0)) __PYX_ERR(0, 2080, __pyx_L3_error)
+    if (__pyx_kwds_len > 0) {
+      switch (__pyx_nargs) {
+        case  7:
+        values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 2080, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  6:
+        values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 2080, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  5:
+        values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 2080, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  4:
+        values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 2080, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  3:
+        values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2080, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  2:
+        values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2080, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  1:
+        values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+        if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2080, __pyx_L3_error)
+        CYTHON_FALLTHROUGH;
+        case  0: break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+      const Py_ssize_t kwd_pos_args = __pyx_nargs;
+      if (__Pyx_ParseKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values, kwd_pos_args, __pyx_kwds_len, "price_bachelier_batch", 0) < (0)) __PYX_ERR(0, 2080, __pyx_L3_error)
+      for (Py_ssize_t i = __pyx_nargs; i < 7; i++) {
+        if (unlikely(!values[i])) { __Pyx_RaiseArgtupleInvalid("price_bachelier_batch", 1, 7, 7, i); __PYX_ERR(0, 2080, __pyx_L3_error) }
+      }
+    } else if (unlikely(__pyx_nargs != 7)) {
+      goto __pyx_L5_argtuple_error;
+    } else {
+      values[0] = __Pyx_ArgRef_FASTCALL(__pyx_args, 0);
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[0])) __PYX_ERR(0, 2080, __pyx_L3_error)
+      values[1] = __Pyx_ArgRef_FASTCALL(__pyx_args, 1);
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[1])) __PYX_ERR(0, 2080, __pyx_L3_error)
+      values[2] = __Pyx_ArgRef_FASTCALL(__pyx_args, 2);
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[2])) __PYX_ERR(0, 2080, __pyx_L3_error)
+      values[3] = __Pyx_ArgRef_FASTCALL(__pyx_args, 3);
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[3])) __PYX_ERR(0, 2080, __pyx_L3_error)
+      values[4] = __Pyx_ArgRef_FASTCALL(__pyx_args, 4);
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[4])) __PYX_ERR(0, 2080, __pyx_L3_error)
+      values[5] = __Pyx_ArgRef_FASTCALL(__pyx_args, 5);
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[5])) __PYX_ERR(0, 2080, __pyx_L3_error)
+      values[6] = __Pyx_ArgRef_FASTCALL(__pyx_args, 6);
+      if (!CYTHON_ASSUME_SAFE_MACROS && unlikely(!values[6])) __PYX_ERR(0, 2080, __pyx_L3_error)
+    }
+    __pyx_v_is_call_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_int(values[0], PyBUF_WRITABLE); if (unlikely(!__pyx_v_is_call_arr.memview)) __PYX_ERR(0, 2081, __pyx_L3_error)
+    __pyx_v_F_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[1], PyBUF_WRITABLE); if (unlikely(!__pyx_v_F_arr.memview)) __PYX_ERR(0, 2082, __pyx_L3_error)
+    __pyx_v_K_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[2], PyBUF_WRITABLE); if (unlikely(!__pyx_v_K_arr.memview)) __PYX_ERR(0, 2083, __pyx_L3_error)
+    __pyx_v_df_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[3], PyBUF_WRITABLE); if (unlikely(!__pyx_v_df_arr.memview)) __PYX_ERR(0, 2084, __pyx_L3_error)
+    __pyx_v_T_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[4], PyBUF_WRITABLE); if (unlikely(!__pyx_v_T_arr.memview)) __PYX_ERR(0, 2085, __pyx_L3_error)
+    __pyx_v_sigma_n_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[5], PyBUF_WRITABLE); if (unlikely(!__pyx_v_sigma_n_arr.memview)) __PYX_ERR(0, 2086, __pyx_L3_error)
+    __pyx_v_scale_arr = __Pyx_PyObject_to_MemoryviewSlice_ds_double(values[6], PyBUF_WRITABLE); if (unlikely(!__pyx_v_scale_arr.memview)) __PYX_ERR(0, 2087, __pyx_L3_error)
+  }
+  goto __pyx_L6_skip;
+  __pyx_L5_argtuple_error:;
+  __Pyx_RaiseArgtupleInvalid("price_bachelier_batch", 1, 7, 7, __pyx_nargs); __PYX_ERR(0, 2080, __pyx_L3_error)
+  __pyx_L6_skip:;
+  goto __pyx_L4_argument_unpacking_done;
+  __pyx_L3_error:;
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_is_call_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_F_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_K_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_df_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_T_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_sigma_n_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_scale_arr, 1);
+  __Pyx_AddTraceback("bz_pricing.core.options_core.price_bachelier_batch", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __Pyx_RefNannyFinishContext();
+  return NULL;
+  __pyx_L4_argument_unpacking_done:;
+  __pyx_r = __pyx_pf_10bz_pricing_4core_12options_core_74price_bachelier_batch(__pyx_self, __pyx_v_is_call_arr, __pyx_v_F_arr, __pyx_v_K_arr, __pyx_v_df_arr, __pyx_v_T_arr, __pyx_v_sigma_n_arr, __pyx_v_scale_arr);
+
+  /* function exit code */
+  for (Py_ssize_t __pyx_temp=0; __pyx_temp < (Py_ssize_t)(sizeof(values)/sizeof(values[0])); ++__pyx_temp) {
+    Py_XDECREF(values[__pyx_temp]);
+  }
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_is_call_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_F_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_K_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_df_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_T_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_sigma_n_arr, 1);
+  __PYX_XCLEAR_MEMVIEW(&__pyx_v_scale_arr, 1);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_10bz_pricing_4core_12options_core_74price_bachelier_batch(CYTHON_UNUSED PyObject *__pyx_self, __Pyx_memviewslice __pyx_v_is_call_arr, __Pyx_memviewslice __pyx_v_F_arr, __Pyx_memviewslice __pyx_v_K_arr, __Pyx_memviewslice __pyx_v_df_arr, __Pyx_memviewslice __pyx_v_T_arr, __Pyx_memviewslice __pyx_v_sigma_n_arr, __Pyx_memviewslice __pyx_v_scale_arr) {
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("price_bachelier_batch", 0);
+  if (unlikely(!__pyx_v_is_call_arr.memview)) { __Pyx_RaiseUnboundLocalError("is_call_arr"); __PYX_ERR(0, 2080, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_F_arr.memview)) { __Pyx_RaiseUnboundLocalError("F_arr"); __PYX_ERR(0, 2080, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_K_arr.memview)) { __Pyx_RaiseUnboundLocalError("K_arr"); __PYX_ERR(0, 2080, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_df_arr.memview)) { __Pyx_RaiseUnboundLocalError("df_arr"); __PYX_ERR(0, 2080, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_T_arr.memview)) { __Pyx_RaiseUnboundLocalError("T_arr"); __PYX_ERR(0, 2080, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_sigma_n_arr.memview)) { __Pyx_RaiseUnboundLocalError("sigma_n_arr"); __PYX_ERR(0, 2080, __pyx_L1_error) }
+  if (unlikely(!__pyx_v_scale_arr.memview)) { __Pyx_RaiseUnboundLocalError("scale_arr"); __PYX_ERR(0, 2080, __pyx_L1_error) }
+  __pyx_t_1 = __pyx_f_10bz_pricing_4core_12options_core_price_bachelier_batch(__pyx_v_is_call_arr, __pyx_v_F_arr, __pyx_v_K_arr, __pyx_v_df_arr, __pyx_v_T_arr, __pyx_v_sigma_n_arr, __pyx_v_scale_arr, 1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 2080, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  {
+    PyObject *__pyx_temp;
+    {
+      __pyx_temp = __pyx_r;
+      __pyx_r = __pyx_t_1;
+    }
+    __Pyx_XDECREF(__pyx_temp);
+  }
+  __pyx_t_1 = 0;
+  goto __pyx_L0;
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_AddTraceback("bz_pricing.core.options_core.price_bachelier_batch", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
   __Pyx_XGIVEREF(__pyx_r);
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
@@ -51547,6 +54103,85 @@ __Pyx_RefNannySetupContext("PyInit_options_core", 0);
   if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_bloomberg_mixture_prices_and_jac, __pyx_t_4) < (0)) __PYX_ERR(0, 1867, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
+  /* "bz_pricing/core/options_core.pyx":1998
+ * 
+ * 
+ * cpdef double sabr_shifted_implied_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double K,
+*/
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_12options_core_67sabr_shifted_implied_vol, 0, __pyx_mstate_global->__pyx_n_u_sabr_shifted_implied_vol, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_options_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[33])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 1998, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
+  PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
+  #endif
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_mstate_global->__pyx_tuple[17]);
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_sabr_shifted_implied_vol, __pyx_t_4) < (0)) __PYX_ERR(0, 1998, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2015
+ * 
+ * 
+ * cpdef double sabr_shifted_alpha_from_atm_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double T,
+*/
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_12options_core_69sabr_shifted_alpha_from_atm_vol, 0, __pyx_mstate_global->__pyx_n_u_sabr_shifted_alpha_from_atm_vol, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_options_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[34])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2015, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
+  PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
+  #endif
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_mstate_global->__pyx_tuple[18]);
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_sabr_shifted_alpha_from_atm_vol, __pyx_t_4) < (0)) __PYX_ERR(0, 2015, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2029
+ * 
+ * 
+ * cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double[:] K_arr,
+*/
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_12options_core_71sabr_shifted_eval_vec, 0, __pyx_mstate_global->__pyx_n_u_sabr_shifted_eval_vec, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_options_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[35])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2029, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
+  PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
+  #endif
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_mstate_global->__pyx_tuple[19]);
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_sabr_shifted_eval_vec, __pyx_t_4) < (0)) __PYX_ERR(0, 2029, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2054
+ * 
+ * 
+ * cpdef double sofr_caplet_effective_time(             # <<<<<<<<<<<<<<
+ *     double t_start,
+ *     double t_end,
+*/
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_12options_core_73sofr_caplet_effective_time, 0, __pyx_mstate_global->__pyx_n_u_sofr_caplet_effective_time, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_options_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[36])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2054, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
+  PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
+  #endif
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_mstate_global->__pyx_tuple[20]);
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_sofr_caplet_effective_time, __pyx_t_4) < (0)) __PYX_ERR(0, 2054, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+  /* "bz_pricing/core/options_core.pyx":2080
+ * 
+ * 
+ * cpdef tuple price_bachelier_batch(             # <<<<<<<<<<<<<<
+ *     int[:] is_call_arr,
+ *     double[:] F_arr,
+*/
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10bz_pricing_4core_12options_core_75price_bachelier_batch, 0, __pyx_mstate_global->__pyx_n_u_price_bachelier_batch, NULL, __pyx_mstate_global->__pyx_n_u_bz_pricing_core_options_core, __pyx_mstate_global->__pyx_d, ((PyObject *)__pyx_mstate_global->__pyx_codeobj_tab[37])); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 2080, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030E0000
+  PyUnstable_Object_EnableDeferredRefcount(__pyx_t_4);
+  #endif
+  if (PyDict_SetItem(__pyx_mstate_global->__pyx_d, __pyx_mstate_global->__pyx_n_u_price_bachelier_batch, __pyx_t_4) < (0)) __PYX_ERR(0, 2080, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
   /* "bz_pricing/core/options_core.pyx":1
  * # cython: language_level=3             # <<<<<<<<<<<<<<
  * # cython: boundscheck=False
@@ -51871,10 +54506,66 @@ static int __Pyx_InitCachedConstants(__pyx_mstatetype *__pyx_mstate) {
     __Pyx_GOTREF(__pyx_mstate_global->__pyx_tuple[16]);
   }
   __Pyx_GIVEREF(__pyx_mstate_global->__pyx_tuple[16]);
+
+  /* "bz_pricing/core/options_core.pyx":1998
+ * 
+ * 
+ * cpdef double sabr_shifted_implied_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double K,
+*/
+  {
+    PyObject* __pyx_temp[2] = {__pyx_mstate_global->__pyx_float_0_0, Py_True};
+    __pyx_mstate_global->__pyx_tuple[17] = __Pyx_PyTuple_FromArray(__pyx_temp, 2); if (unlikely(!__pyx_mstate_global->__pyx_tuple[17])) __PYX_ERR(0, 1998, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_mstate_global->__pyx_tuple[17]);
+  }
+  __Pyx_GIVEREF(__pyx_mstate_global->__pyx_tuple[17]);
+
+  /* "bz_pricing/core/options_core.pyx":2015
+ * 
+ * 
+ * cpdef double sabr_shifted_alpha_from_atm_vol(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double T,
+*/
+  {
+    PyObject* __pyx_temp[2] = {__pyx_mstate_global->__pyx_float_0_0, Py_True};
+    __pyx_mstate_global->__pyx_tuple[18] = __Pyx_PyTuple_FromArray(__pyx_temp, 2); if (unlikely(!__pyx_mstate_global->__pyx_tuple[18])) __PYX_ERR(0, 2015, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_mstate_global->__pyx_tuple[18]);
+  }
+  __Pyx_GIVEREF(__pyx_mstate_global->__pyx_tuple[18]);
+
+  /* "bz_pricing/core/options_core.pyx":2029
+ * 
+ * 
+ * cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(             # <<<<<<<<<<<<<<
+ *     double F,
+ *     double[:] K_arr,
+*/
+  {
+    PyObject* __pyx_temp[2] = {__pyx_mstate_global->__pyx_float_0_0, Py_True};
+    __pyx_mstate_global->__pyx_tuple[19] = __Pyx_PyTuple_FromArray(__pyx_temp, 2); if (unlikely(!__pyx_mstate_global->__pyx_tuple[19])) __PYX_ERR(0, 2029, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_mstate_global->__pyx_tuple[19]);
+  }
+  __Pyx_GIVEREF(__pyx_mstate_global->__pyx_tuple[19]);
+
+  /* "bz_pricing/core/options_core.pyx":2054
+ * 
+ * 
+ * cpdef double sofr_caplet_effective_time(             # <<<<<<<<<<<<<<
+ *     double t_start,
+ *     double t_end,
+*/
+  {
+    PyObject* __pyx_temp[1] = {__pyx_mstate_global->__pyx_float_0_0};
+    __pyx_mstate_global->__pyx_tuple[20] = __Pyx_PyTuple_FromArray(__pyx_temp, 1); if (unlikely(!__pyx_mstate_global->__pyx_tuple[20])) __PYX_ERR(0, 2054, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_mstate_global->__pyx_tuple[20]);
+  }
+  __Pyx_GIVEREF(__pyx_mstate_global->__pyx_tuple[20]);
   #if CYTHON_IMMORTAL_CONSTANTS
   {
     PyObject **table = __pyx_mstate->__pyx_tuple;
-    for (Py_ssize_t i=0; i<17; ++i) {
+    for (Py_ssize_t i=0; i<21; ++i) {
       #if PY_VERSION_HEX >= 0x030F0000
       PyUnstable_SetImmortal(table[i]);
       #elif CYTHON_COMPILING_IN_CPYTHON_FREETHREADING
@@ -51931,47 +54622,47 @@ static int __Pyx_InitConstants(__pyx_mstatetype *__pyx_mstate) {
   int __pyx_clineno = 0;
   CYTHON_UNUSED_VAR(__pyx_mstate);
   {
-    const struct { const unsigned int length: 8; } str_length_index[] = {{6},{8},{1},{2},{15},{23},{25},{32},{20},{22},{1},{1},{37},{62},{58},{45},{57},{45},{22},{179},{8},{15},{7},{54},{6},{2},{9},{50},{38},{33},{63},{36},{30},{37},{5},{8},{1},{5},{1},{1},{5},{1},{5},{8},{1},{5},{15},{20},{12},{9},{17},{8},{8},{12},{10},{8},{10},{8},{7},{14},{11},{10},{19},{14},{12},{10},{17},{13},{12},{12},{19},{8},{13},{1},{3},{15},{13},{5},{17},{25},{21},{18},{18},{1},{22},{17},{24},{4},{4},{10},{20},{32},{28},{16},{28},{1},{18},{16},{23},{5},{38},{18},{25},{9},{4},{11},{9},{5},{15},{5},{6},{9},{5},{14},{15},{5},{7},{6},{7},{2},{24},{21},{19},{15},{5},{5},{15},{7},{11},{12},{9},{6},{5},{5},{8},{1},{5},{6},{6},{29},{1},{8},{7},{4},{19},{12},{9},{4},{4},{14},{8},{8},{8},{2},{2},{5},{3},{1},{9},{4},{3},{19},{19},{14},{15},{1},{5},{9},{1},{5},{6},{8},{3},{23},{13},{16},{23},{9},{10},{5},{5},{9},{9},{7},{12},{4},{5},{4},{5},{4},{7},{6},{12},{18},{12},{3},{6},{6},{6},{3},{1},{6},{7},{3},{7}};
-    const struct { const unsigned int length: 11; } bytes_length_index[] = {{1},{11},{510},{408},{245},{939},{38},{669},{84},{66},{818},{861},{771},{323},{788},{84},{514},{84},{546},{1187},{126},{50},{443},{481},{1866},{1446},{550},{831},{359},{353},{897},{127},{1256}};
+    const struct { const unsigned int length: 8; } str_length_index[] = {{6},{8},{1},{2},{15},{23},{25},{32},{20},{22},{1},{1},{37},{62},{58},{45},{57},{45},{22},{179},{8},{15},{7},{54},{6},{2},{9},{50},{38},{33},{63},{36},{30},{37},{5},{8},{1},{5},{1},{1},{5},{1},{5},{8},{1},{5},{15},{20},{12},{9},{17},{8},{8},{12},{10},{8},{10},{8},{7},{14},{11},{10},{19},{14},{12},{10},{17},{13},{12},{12},{19},{8},{13},{1},{3},{15},{13},{5},{17},{25},{21},{18},{18},{1},{22},{17},{24},{4},{4},{10},{20},{32},{28},{16},{28},{1},{18},{16},{23},{5},{38},{18},{25},{9},{6},{4},{11},{9},{5},{15},{5},{6},{9},{5},{14},{15},{5},{7},{6},{7},{2},{24},{21},{19},{15},{5},{5},{15},{7},{11},{12},{9},{6},{5},{5},{8},{1},{5},{6},{6},{29},{1},{8},{14},{7},{4},{19},{12},{9},{4},{4},{14},{8},{8},{8},{2},{2},{5},{3},{1},{9},{4},{3},{21},{19},{19},{14},{15},{1},{5},{9},{1},{5},{6},{8},{3},{23},{13},{16},{23},{31},{21},{24},{9},{10},{5},{5},{5},{9},{9},{7},{11},{12},{4},{26},{5},{4},{5},{4},{7},{6},{12},{18},{5},{7},{12},{3},{6},{6},{6},{3},{1},{6},{7},{3},{7}};
+    const struct { const unsigned int length: 11; } bytes_length_index[] = {{1},{11},{510},{408},{269},{245},{939},{38},{669},{84},{66},{818},{861},{771},{323},{788},{38},{84},{514},{84},{546},{1187},{78},{153},{126},{50},{443},{481},{1866},{1446},{550},{831},{359},{302},{353},{897},{127},{1256}};
     #ifndef CYTHON_COMPRESS_STRINGS
       #define CYTHON_COMPRESS_STRINGS 90
     #endif
-    #if (CYTHON_COMPRESS_STRINGS) == 2 /* compression: bz2 (7273 bytes) */
-static const char cstring[] = "BZh91AY&SYD\027\206\237\000\010X\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\300@@@@BB@H@@@@\000@\000`!\337y\347\317\034>J$}\276\262\250EY\203\314\300\220:\n(\272\323\227]mmV\323iUm\253nu\316\354\233\024\275\036\304\002\251AR\005\002\252AUU\025I\001T\221vT\035\362\373\341%Dz\022HB$\315M\264\310\321\223RoT\333)OD\332\220hfcM&H\322m=B\014h\214 \031\001\223i\0310\000\001\004\221\000\021\2454\t\014S\364\025\036&L\3257\251<\247\246\247\232\246M2z&\230#\010z\203\0315\000\365\032hi\223C#\020\310\004\246A\022\223D\247\250\033Si\244\365\003\324\037\252h\323OH\362\233\325\036\211\352oT{\003LBF\210\033Q\275H\365\r\0312h\365\017I\352z\206\237\245=@I\250\210\212J~\242h4\017S#\010\006\232\001\232\2335=\246\224\236\323\305<\323L\212Q\275D\311\350\236P\304\302h\323\320M\017\"~\250=@IR\231\000\000\000\000\014\200\000\000\000\000\320\000\0322\0004\320hh\000\000\000H\221\000\2152\223\323\020\251\376\230\246\251\341\246\236\244\217S0\231C\324\321\352\000\r\000\r\006\200\000\0322\003M\036P4\017\374\222\005Q\302\306\357\301\301\221\264\333\010\0333\354\221\2033\272\332\n\247\002\326\264R\271\330&)f\301\242\256\365\277t\363\244\200}\021\024QH\301\"\210\010O\272}\343\334\236\334\223\334\201A\047\342\201\370\300\363H<\261\360\374F\265~Z7;p\\Db\255TH\225\016n\211\241\264\223c\2265\264\234\030QSC\335\262\233\330\365+\013X\352\330\324\304\013\0256\030\014\201\203(3F\014\341\230\3103\r1\270\032\206\301\250l\216\006\t3ht\034\0031\220\354\3418\2161\341\312\034\307Y\330\036gq\350\rF\223\240\023B\003\246$\027\t-\002\025\240\267P\033\250U\206\267}\22333\237\272\264\006\341p\255\025\306\341\270\\\\\006\002\343@\264\005\305\301)\210\270\270\270\270\270...\013K\213\2039h\225\251 \264\005j\002\324\n\320\264V\375\337x\300\240\240\214\203\030\014@X\213\030\211\"\305`*\306\"\n#\026#\025\202A\022\013\005\202\250,FE\021\0062\n\n\"\002\310\212 \260D\213\010\240(\262,H\310;`m\2046\200Y\n\302V\013\001c\321\022G\256z\n\342WB\272.\256\225\313\212\253\365\022\002\311Y\n\301b\312\312""\310,\026\022\nP\240\212\n\201\250\032\236p\035\350\035\371\047}\202\213\026AE\220X\240\240,\212H\262H,\"\311\024\200,\005\222z\"Y\004a\027\274\211\260\246\217T\245(\024\014c\tS\013BX\200\2563\036\367{\3013\2203\001Il%\010\013\005\210#\357;\336\201\047zCS\336\241\024\212#\024\210\302(\211\021\"\221\021\030\nA\020\024\001\020E\006\nE\005fH\031\230a\230\017\035Qf\004Y#F\274\232\250T\365\250\252\343\263\016\231\234d\347\001\301{\310\232\331\005\227\"1I\221d\301\246\016i\213\277\337\301\254\031\006$\217\275I\260\260\241\004\020b\325\0051AA5\371\047\235\r\262{\344\202\222*\254\025`\240\260\005\213\001b\310m\236\035M\200\240 $\344\223$\3116\376q\340\256\244\335c\224@\r\261\210\313\004\031H\024\032\204\216\020\013\021\302\013\245\007J\027Z\027i\001aH\334+\0333\322N4\024))Z0r/%4&\260\306uU\314\314\301jy&a\0220\225\203\023\322\207\216\344\340<\016tt\210\344\3032e\223\255\033\245\2211\256\006\034Nr\034$&\306\332\310\204\\\0021\004\262\202X\tfH0\026\"*\017@1\316\001\212A\221\031\230\257k\006\020\210\010\030\323\023l\2233\225\000\320\222\322\021\244\032\000\320#KW\005\353\202:\003\241\030\214\3221\264\332\020\330\233\003\200)X\014\030< l\200\035\231\2350\374%\302\016\0228\005\302\016\003\202\241\372\371\310\271\320el \351THrl\322>\031\220\233^\345\245M\"\047)\222 \304\005\210\261X\342\261\304\321`\255\014u\004eh&\326T\213\324\241C!\314d4\332\275^^%z/\013\357S\367\327\350\316\200\302\363\003\000\204fg\004\001\211A\0049\2649\016\003\024\030\231Q\212\305b\214EX\007\002\361\351\351\002\340\321\230\322\025Y\0343\241\206\200\356\230\321\243x\344\371%\357\320\"\363\273&N\310t\314\310\300\374\263\223\232?+W\274n\005\334\204\023\262L\305\202\3052\2539\224N\3030\352\212\2329G\332\353\272\205L\272\035i\217\227 \322;&\022\017\231\335\222\301\252\266\224\231\036\354\233\373_\327\313\370=x\363>\274y|\276IP\026P\333\373\367y\343\247\305g\224\274\313o\217.\262\277\213\036H\243\354\323\365^\244\344V\355\235mz\220\227\344\205\017[\342\337\\\247\203g\276\320|\256\262\202\352+\234*\006\3521\345""\326\035\223\254\271\022Ga\tQ\270\352\007a#\266.\274\034\034\037.8\256L\234\302\313..]\314N\001\204\2324:\312%\031V\246\351\232\265\223$\214r\222\020N\234\261\272\252\211\2352\211\2222^\230\246\222p\021\351f\210\025D\005\222.\220XJ\350\270\256\010\270\203\325\017\2100\301\262\300\226\020\030H\302\014\010\301\214$\030@`VB\260\213\002\260\254\254\226\256\256\221q\\<\374\013\030\014%K\014\025Iy\345\005D\250*d\014\257g\311\323\237\337\\n\267\003\326\017Q\215h\320h\026\204h+Z*+Eq)H\262\262\265\226\305\313\234\3763\353a\035\n\272r`K\000lv\253\236]\257a\2507\366.\203\255\251\255\036\231\267\274\025\243ZH\273\241\347\321f4\257*\302\304\226\322\026d\"A\n\244\251Im\210\251-\265y\321\336CHF\347\255m\341\026\267L\322\207R\2052\225\313\047C\266\305\221LtU\310\352\047Sj\2330M4\246\r9\032\212.\236\351\242A\031\247(U)\010QBS\001D\021\331d\"\250\251at]\\J\342E\304]\001\355\205\300.+\227=\377{\372\315\266Il\222\330F\300l\270[\006\31066V\021a\005\200\260Z\307\331\251_H\367\325\325\304\256\n\350W\013\213\335\331,\013\362.\233\242\342W\025\321p\361\030\306\005\3023\243\342\340\302\275\0473$\347\225JZ\240\275z\324\255k\374\325\214OF\330\016\331\347\006\014P1\212t\212\230MW\361$}\205\255I\031H&\222\312\003(\\\"kF\304\221#C\265L\234\222\267\023\261\316\332*\356\221\264j\215N!@\241\222\223\211\203x\340\271l\315\26355iX\366D`AD\004P\204Q$\246\tM\001A\025G\340\377\016l`A\200K\000\006\001`\021\200\367\303!\235\006\217t\364>\027-$i$h\022\320-!h\320-\326\306O\207\355\374l\244\031\026C\"\312\3122\262\006E\300\274_\303\301\323\261\260\033\010\330Y\310\263\016\212\010\242T\"\267EQP]\373\026I{\025E8\027\002\345\367u\303L\271t\252T\262\373\337\177\221\246\265\252T\373\271\347\347\2412gV\243\022\047S\200\340}\211y\240*\022$.h\241\027\367\215\t:DP\262\221\221\032\200\305\030\2139A\306\213(\260H\233\242\270VY\020\206C\010\224`\241\027bN\212\300\263\220T\213J1\037\002]\374\002\212\020Y\002$\201Q$TH\302\013\210\300O\001\355!{\276f\350\003\300\373\213t\222\252\003p\026\351#t-\3227\r\303}\377\003\372\272H?""\323sp\r\305\272\r\322\334\026\341\277\013cgI\331e$`0%\201`1\203\0303|\262\3136\344R\331%\341\346m\315\301n\226\35077\337\233[\237\353\273\360\360\021\244\322b \351#\004\226\000`\2600X,\021\206l\002\377\346\323\033\210\204\264-\013@\226\215h\335lg+\240\345\276\333\257s\234L\023e\300p\034\002\343\237U\367\025Guf(\007#\225\014\3617\334\277\270+$\031\347\344*\2517\341 &\232\016-c\211\047\374B\232\003Y\013\212$\377\335\350\330\200U\n\262\311P\362$mH4\032\010\327\263\321\220\"]\250H#\251\350\323\343\234|8*j+\202\047\364|\353\302\323\032<\222\375\034\374\267_\224\201lx\375?+\271\033{>\3565\361\270m\024\370\372\234(3\300\247G\031\212i+t\344\214~\320c\336\207k\017ji\307\301\020!]\341-\236\277<\371\241\345/\207\033by\264,\334\214Q\371\333\352yr\351\345)F\301\257|\310o\334}usq\364\r\316\003\257\2374\352\207-\014fP\340d\356\260\350\346\016o\355\325\347\355\366(\240\247\256\035p\334\221\317\304\025H\017z\214\214;\246Ys\312LD\317\255\365u\341\026a\331\2340a\017\234\327\365\212\223l\024,\267RH\247i\223c2\3536>\310\311\310\336;g\355fj\256\267@\316\220M.\232\342\351\206\032\311H\301/\326\207\354\310\252\364K\030\315\021<u\365\021J{v\243\360z\310\275Z\002\353^n\267%\246\006Po9)\344\047\230\310jD\356\255w\274\035\365\341}\356\201\024$\203\316\022\356\205\001H\251\005PxBu\367\272\377\217\023\260t\031.\275\336Z\2239z\335j\353j\003\023E\2716\222[\314\215\013U\203\221,r\316P\247\023M\215\233\207BF\3233w\"\315\255i\207\\\353\207\235\346|\223\320\030\337\242u\316u\315\306\023\246e\033T*\350l\\\226=\262\n\212$\324\325\037\307\305\300\203\201 (\020\214I\"t%\215\010\306\013 \031O\301\207\300\3169\206))7\237\227wgZ4j9d\215h\256\262\2125\212\263Y[\032EMI\203sT\314\352\021!\047\365f)\204\032\315\005\242\347\300\254\330\267\3077\361\020n\307\036~\224\250\332\213\223t\027\214ma(f\321-\242\r\240\033Dm\020mIm\021\264\332n\006\336M\275\216\030\n\245\025&\331(dD\354\314\345\033\216\243\322\320u\"\262D\320\330T\272\021a\313w\273}\353\303yV\203\214\315;\277\201\366k\262\260\241\261\360\207\223\0056\356""\201X*\322U\210\255\005`\253\n\305Y\237\301\252qPTu\251\253\023\231\307\201\220\351\354\267\213Z\"\207Q\035\r\311\310\266s\226\310\202P\202S\212BN\006\307U\243\346\262\"G\306\310\253\332\017\031\341H\356z\235\361@\265\203f\002\225\362:;\341IG\177!.\376P2\025\340]\235VF4~s<\323\253?F\205\334\241g\277\314,U\373\247\030.\355{\221`tF\005dD\377\322\207\227\314r\r\247\026^+\356usZ\344tb\035w\224`\211\233\302\327Y\210^\345+5~\216\346\364-\353z7\206\360\336\211\235\000ws\336\306\r\363\265[\366G\"\265\231Z\027kQ\226\371\265\037s\363G\047Z\211\222\240\n\021B(\027\351\036U\217\031\322\030<Gb\370\001\031\220 \362\354\347D\331:S\355\371\221\240\027\224\327)E*\225JJ~#\026-\3039\2033\214S\0060\311QH\352\223\033I\250\033 \312\230\020\351\320P\250(E\024F~FXL\047Yl\254\035\031r>R\016\004\261{\031\037 \301L\013\262H\203\306\\\336\254\211\\\251\323\317\264\352^R\027\225\036\207)\237\231Sd\344;]q#\237\272k\342;4Q-\033\245*\363\025\363i\306\315\207\206.G\312\337=s\326o\213\240\2427\026\005&\355\302\335\270[Nn\236L\246\323F\270b\270\272\345>\024\033\361\366%\326\266-@\332\200\"\007if\n\365\326\310f\016\345|l\311\006\303\237[P\025\256*\203\202\007?c\316\366b\n\nlv\304\345fD\277\264\350\350c,Iw\216\366\002T\224\014\255A\001\2242\262S{r\3504g\340<\321\212\201XY\306\266-\332C\301\025\271\001\351\337\250It\311\371\211\272\035Dm\246`\217`m>rD\275M\347A\253K\013\004\332\225\3134\036s\317\237\224Y\364\335m\325\360\312s\206AC1rjq\261CT\325e%_\202\366P@\316\312\314rw\273\047\030\220\343;\272\353\271<\233\024\215\003*k\313&\0027\2046\rx\240\230}M\026HW\276[oC\242b:\245\3651\214\035!\252LyN\023U8\351\222*\351\273GI>\200\241\253\267j\r%\013-\254{\323\252\343\237\273\262\220UH0\024\246\275\216\377l9\213\n\273\013\256\001t\346\313P5\323\224g\232\303\206\312\315j\343\014y\253\272G r\006\240\354\340\267W\236\362\374\272\314K\030{lZ4\250\240\335\366W<\353\030\333\264\263\000:\330\027[\327\216\347m\213\006Bk\341OD\326\214\210\234\346\223.\276\312\217]8-:\211#\277\020T\204\361.\250.\250s\213\255Wm-\206~39@d""\032\266\331E\306K\245L\342rp\331(\235qL\010\306\315|\325PN\272\257\004\210\224\017\252\r5\3111I\324\341\311e\305\224\212\3369\254Icp\n\360mnVQi>\247\310\027\307<\337\305\017\224\300\343\246~\316\353\220q\207]}\252\242a\335\360\3167J~Z\360\201z\326\220\r\270\\\263\007\234D\014\212\022\224T\273\210\257K\002\250X\032\215*&+L\203\04700\362\010|U\017L,\300\214BY\004)\200S\202T$P\220P\226Q\021\004\0036r\301e\314J\354;\323\017 \345\n\234\267\"s\334\342P1\222kC\230\364m\324\356\332\251d\252\212\231\307u4\323N\322\343^\314\314\331\"\365\tx{\334\266\274\367\231\276\312\255B\371g\347\360\334W\217@\3012\314\321~m\270\362&\211\360\260$\"\030\2015\373\370\335{^\375\226$X\200+\022\260A\264\005\200\026!RYeAf\003+\332Yay\342\271\216\226I\330\220\221\216\245\375f\314B7\2604\314E\3100\235\357\002\316\304\323\302\020\357\302\314X%\347(\332\353\266\020\360\225\307uB\220\211\254\001\035\326\367$\314D\200\275\014>n\320o>j\222\237 \356\227\323x\013\342a\2606\000lA\260[\005\260[\026\300\322l\334b\034L\330\314\354\340\t\332\013.\200\210\206\262\265\207\323\241\2033\267o\345\300\243\271l\302\324D*B\222\224*P\024\244\024\245IIHR\243\267\\\314n \351,C,/`\243\356 8\206\212\243\002be0,\002S \230&S\001111\264Zo\030\221E\030e\201\200`\214\003\004\030#\000\301``f\014\301\354g\275\354\333\313 \324Q>(O\010t\346SLLL\023\023L\224\302\230\316N\023\204\246#A\343Rc\2136a\361\333\004sd/_\214X\314x\361\251\347\t\324\341\274NNn\224\235 )\026\003\000\031,1\025$\326nJW\200\n,,\250(\3254\2700\261J\243\331\336q\007\262z\277\027g\313\334\327g\227\342\335\2700\225\354Ue\306Zq\363M\207\340\373l\006\002\"H\214\023Ir\277\326\330\333m\226\006\261\020\304BG\252\221\304\367f#\326\003\264\370F\333\365\240\023b\021\201\352/\310/\344A$\344ufD\223A\004CIM\271\302G\256\275E\373\033h\344\221\312\243\310)\241\270\343THR\031\376M\001\335\373q\036\203N\212$p\342\234\301\335\031W\3573\337U$d1\022\3317}W\342{UTR\010\027R\036X2\007\"\005\t0c\027l\206 \231\023\024J\220\373\214\207\203\366\254|\247q\370\360~\332\241AE-\025\211Td\314""\244\231.*\"\346\211J\n\260\310\362~\260\217k\2571\327Q\007\244\332\226\224Z\217\235\023\025\036\311E\321\344\247\024\006}2k s\237{A\255DF\316)B\215\3138\020\214q\355\231\020\275\307\020\205\342\024\024\276`(B>\307\246\312\031e\242\210\243\0312R\213\036\276\366Qc\207\247(\225\206\323\332\270\261\021A\047\313\364\310\364\310q\004\251\362\314\212[\212r\202O\200\375\302\332\354@^\025\212\021T\023l\267r\255T\303*\006Q\0228v\207\247S\024!B\006*\001RH\374\036\357\265\352\025\352\375\207\010\260\373\204\366/\033\202I\260\271\377\303\n\213\310\2722\270\326\254\274\206\306n\302l4^J\024B\212\313\335\203\005\r\020\263\324\237T\037c\344Lz>\213r{l\0051z\353\213\2665Ih\245&\264\203F\267\206\25324!\303\312z\326\037\335\374o B\275\232\230\330\355@\201\227F\304\233\035\020\304\2116\264\354\021*\250\177\016l\263\371O\001A\023\345\214\334\021\353!?vB0\365\275\271>\202\241\006\207\nM\3450\251\213\331q\227\030\332\025\324\306\023v!\032W_jXZ\311\047UF\022N\317\375B\264C\006\230\257\0269\274\036\037x\006\023\224\263\224\203\013d\252\210\352\324\221D\261\205#\005D\273\200jf\307UW2L\304\321\353\352\247\0067\230j\"e_\212\210\230\270.&%\332n[\021\017\356\016c\367\217\213\335;6z\335\223\350\331\356\025b\262.G\225\270@v\020\224\305\025\331\021\250%\\\014\237\254#*\243\n\202\224`\3352aK\326)\230\370\264`\241h\0300\\\022dZ\336\253\n\215LX\047\014\034\352cp\252\261$Y\245Vc\375\247/\223\311\221\201\351\236\345\346\374\223D\270\314DX\255s\034\331\265\030`\222%\300\343\264#\217\272\265&8\\N\301q\300\355\014\320IfA\322Z\265Z\321sD0\325T=2\0178S=J\357\224\317\274\372\212\304\\-\024\2171\\\360\350\306fk]\032\005\014\032l\2160\223\03222\340ZY\246\023\206\006Sch\245\214\251\271\245PS\202\200\257zw\243^\307k\373\373\235\270%B]\307\023\3115XP\234L\313\204\2241\t\243\272\244\313\265\"\205\022\240fJ\212=\352\036\0162>\034\326Xk\rK7\234\332*\341\034\211\330\310\2514\204\241\245\032]\317\276v\373gw\300\\\310\177\273/\232\005\315B\n)\246\360\347w\275\021\2105\246\323{\212\324\231wsNF\213\262\277\252\346\350$""\235!2B`\306l\245j\235`\202\026\r\030\306\303\\j\303\032\336\2705\264\353\335\036\256\231\355\303\253\021\027\237\022\276wt\331kEDg;\342\312\205b\206\365\306\253b\300c\271\r\345\027\250\271\350H$&\312\2700tV>\327\177\277\335\362\321^\002$\223\230J_B\347\273\220\351B\333,\322\023\001\243s[p\342\212\341\233\026\204`\341n\251\267I\002qM\234\\\331\n\"N\030w\371\273\317\301\360\034\367\314\343\234\030t3jF\357\006,\261\027B\221\242\325j\246\230\340\263\024\301\263\245\304\361Y\253\034,\3234\"\026{\344\307&\223qc:;\206\377\261A\323\324\311I\275\226\215u\331l\341\215\2324R\303\005\272\026\341&hQ\321\323q\346\2438\300p\315\356?\221XfqQ1\252\031s\226Y(\261\262\212\252>\216\357T\364:\367G\206\374\232a\337\333\232\324\\\006j\235u\305\253Te\205\017Z\211>\372|g\250\361\006\360\277\014\304\360LC\035\002mN\303y\270\357o\r\370\353\231hB\332\323\376\323\200\270&\211\353\3542\330lJ*\345\336\237M\205\272\265\210%!\353kE\231\251\240\357\003\3227\244\023\277\341\177\217\321\322\332\027@\241\210\334\265l`\244l\322xx\374u[C8EHR\266:\2524PQ\034d\361\305\362F\274q\321\364\016\217\030\303\301\047\211\035\023\341<+\321J\204\010a/\340LW\016\352\271\026\024f0qm\335\032\020rU\314^\244\226A4l\335\210*\360p\361\215\271m\373\047\032\230\305\267\336<\034\336kgOd.\027I8\330t\316\231C0G\206\311\234\330\221\35611\250R\230\210e\246\204\246\243U\353\207o\003\335w\273\343\317\371\343:i\221\257\037\3035l\320$ V\377\004\262\243\331\344\342\354,P\326\312v\226RaD\302k\023\013\335\305\236\224\237\2378o\016\305\341\333W\016\355\230Y\214n-$hc.nB\205\020\320\312\3111U\261\307\215\331z\205\252h\027\036\216\257\023\335\276\214o\354\252N\327\023\204\2411A\3600Q$\3062Qp\204+\273nKP\212\270\275V\221\215A0\244\275\373\236\232\016M\317\233v\351>\202\031f\311\347\354\226\334\255\267Y\250\352<1\235\271\232\351Sm\343\220\225\210r3\330\346;\377\304\347\230\377\204\316e\363\345\301\362\030\331\316\026\233\303c\277IVb{F\303.d\343a\262\212\r\034\333\233\205Pg\277\234\357\367^\263\217\237\304\316\363\200\223\213-/\206\323&\003""\360=\3439\252,\320\021&?\346\376\263\263Z\035-\267\362\n\273\360\311\326p\355x\366N,\243\215N\0145N\3245zC\336\345E!\017l\312\307%8.\342Bb3\303\317\357\364x\272B\232jp+\201\333\215q?\r\351\256\334\340\331\004\314\237\002Ub0\\J\330\312\022\311\303\275\007O\204}\376c\337\204tg\213\247,$\260\251h1\274\250\361}\227Y\330\303n\323\006~\256\227l*\253#\240\212\335M\307t\356\374A\335|{Y(N7\333,\331\366\034\302\365\310ll\034\2650\352Y\374\345\211\377\307g\373\311\335<\236/\025\216<j\322\362\314\301\"\005\250\372~\324\242\264m\251\215T\026$\210\3422\007\030\0059\211\307\047\324\207\036O\017\263\037H\362G\216\276\250\350>\224*\372\236zj\312\314\030S\354\244\242\332uo\347\232U\355\366?\207\267\273\267\2608&\030\377AF+\326\254*\216OZ\364\2232\2236J\225F|\241\361\316\264\343\274\3428\037[\207c\302\352d\320\314\267[\270\336#-\201\246\256\033\356\315\003\251\212\263\372\353t\353\343\3317\234>\326\2272\205\006XW\2414\325\274\236\307l\244f\271\240[\207k\n\337\3468\007k\327\361!\331\244\241\234\047\261\214\032zG\036\332\366k;GK\223\0335\316\020\333u\234Q\204\365zz\247_\035\371\207\354<S\202]\245\006\305\371$\370\306\313\314\025TG$\330J\270\331\2431\256\235\343\037\250p\337\325C\324;\321\315\036\010@\374\315^\2600\347dU\272\212l\307\004\304\322\177\\gA\335\216\331\340\023\253\355n\316!\232/~\372\232\232[\002\356\252G\257q\322\365\235\047Dn\375^\2464\031\236\216D\363\023b\004\261\305\232\346\215\022\200\372\356\225\301G\047\307\217\255\335o\322\352\237#\253\315\273\006\230\205_]\2260\253\2060\030\227` \3547\035\001\324\034\307B\035\037:\367cD\276\261\251\213\240\334&\335\265\323\316usuJi~\205\364\325\347\335\220\236f7/e\034\302\037\022\023\214\250\2241J\002{\235\243\271\336\371\223\354v\330\177\366\252\203W\334$\357^%\305\315\354_G\262~\370\035\267\047i\023\t<\347=\027\245i\241\240XP\316\217\\9\271\303\233\311\314Us\364f\322\354r\006\002\352\256\353\372p\364\35321<\275\036\243\316\024Us\021\247\243\243%\344\246\302\345\330\205\336q\310x\317$\242x\376e*\326<\230\302s\347\353%\241\243""\351\370\236C\327\220\365\304\037\301\n;.dggS\251\026\203)0\020\023\344\273\365\377$4\232MZ\234\177nR\017t\006\"f\016Q\206d\320\344\345\341\023\230v\223Of\004P\207\231\345\274\304\240D\376k\331\257\312\345\236\036O\017-\326x\230\322_*x\372*\320\333\343\361x\323\220+\227\306Zf\247\215A\306o\321\373\236\016O\212\362\317\r-\243\360\332<A\241(\275\270o\234_\257\2008\300\342\323\010E\3528\344\016G@\222F\031\2163\207\220\007\013\237\217\2159]\355\374\312\260F\250\320\360r\277,\017\315g\210\361\342\256\350\244\016T18\265m\361\037\316\275O\375\214\014\307#\310\374\250\202-\\\372MLi\036\334\360!\310\013\223\262\3031\347\352\354\271\270\206\037\245\303r\351\340f\342\356y|f\2364\2349\273\232{\010\341\023p\351\322\016\037\0233\237\330\315\314?\376.\250\266\301X\034\3010\273\007;\t~\257#\364\332\335\355\326\357\006.\270YQ\333\227\257\020g\350\366\216\331K\317\021\336 v\337\027v \221\265\007/C\230[/`\312?\217\263\206sSA\234\301\251R.\003\200i\365A\314\317\004\334\036\037\223\333E\214#\3039\216\001?\003A\362\245\341\274~z\204\330\\\221\336\032)\005\364\030\266\203G\244\013\322\001\262@\365\016\030NP\016\220\236\211|\244Y\240\243\001\240\202h\ttJ\242E\003uN\361,\261-\264\r\211\267a\354\252R\250\002\225\031Bj\r\007 zg\247\334\371\353\342x\214\220\311{\270\327O\323$J\206\034\274\275\332)\262,-\255+-\213xb\223O\r\353*\316$_\016y\263\3156\204\006jmA\355)H\360\025\201\007\354\203\251\014\314\314>\245\355\265Q\372ca\211!\034\227_\2250\351\035D\364\230k\215\322t\007\n\025\326\344\255\210\234\262e\275LJ\255\254\263k\004n\215\316$\347\207tpZ$A\237\312\257\2124H\364\344\251\366\250\371\2743\177)\353\225\362.\026\234\022\277[]l2\327\007.\352\271e\317\270P\321n\255\032\032w\027~gTk\232\264f\342\332\010\3230\253C\251\346\330\224\032p\213\305\376s\226\202\273\022\351<\321\343\233\231\036\215a\332\363zE=!\243\211ZV\332\005\223P\221\354\316T\261/B\2759\256-<\023\275)/!\337\031\244*\352\047\262\265\255\003\251\251.\205\203D\311\210\274\330\320\365\251%\026\251Y\225f\204\353\014\221\017\352\351l""\230\333\233\274\034\254\343\024U\245X\302P\231\010\300\206\032u\364\341\331\213\342j\364L\237\246\266\032nw\307S\227;\217\251\312\016\035p\264J8\305+\222\343T\250\357\236\332\016\332\315i\347\350\021G\0301\332\204!6\032\206h\366vxNS!\030B\021\212\237\263\"}\3417P\245n\354\325KK\004z\273\036q\233\216<\343\240\363\047\315\2633O\251\243\265\325\203\254\250\374\240D\226f\320\233P\211\004B\264\223v\244Sl\374\310(\223\2637B\371?6X\316\356\327\230y\216k\324\311\\\241\340\336\315\014\305\265ZN\224\234\2676\376t\352x_\031n_[\223\\\225\352\254\352`\365\370\325V68K\211\330\265\3722\371ln\345c\352\ng\317\3112\207\330\333,\265;\211\\\211k\t\256/\257\275\326\364\317C\344\357\343fl\337\245E\362\016\223\333Ax\004\215#\034DT,\356\047\275\256y\034\365\354\255\377+\311\350\030r6\260\322y\325%\247\326\352\211}\233\034!\016w!R\300\265\004\177\370\273\222)\302\204\202 \2744\370";
-    PyObject *data = __Pyx_DecompressString(cstring, 7273, 2);
+    #if (CYTHON_COMPRESS_STRINGS) == 2 /* compression: bz2 (7504 bytes) */
+static const char cstring[] = "BZh91AY&SY^\371\356\206\000\010\300\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\300@@@@BB@H@@@@\000@\000`#?z\366|\343\031\366\333\271\226g\2602%=\336\307>\271\303=\334\340\333/\230\372$t\305\333IR\233\000h_-\366b\227\2457\270\357\003\212P\252\252\222\251QJP\240\002\202\200P$Xt\017\217\236\"\010\\\204\221\010\204\230\23644h\324\304\2310%?SH\365\014mOi\246J3T7\251\244h2\000\000\003F\203@\003@h\022D\0014\021\0315\032d\304*?\325\036\246\243\365O56\251\372\023iL\214\232\032\032\001\240\006\236\243@\006A\240\r\031\000\001)\246\204I\"\215\000\000\000\006\231\017P4\332\217S#\312<I\247\251\345=@\000hh\001\240\320\017P\001\345\r\004\204B\212Jz\232h\000\310\323CF\236\241\352\000z\232mG\265OI\2634\314\004H\024\364\236Q\372P4\032\036\240\365\006\236\324\236\247\250=@EJ\243\3156\312\232\236\242 \032\r=&O\321\250\206COQ\265\000\r\000\000\320i\265\017\325=OP3Pi\246\203\002h\032\014\021)$\3044\363I4\247\241\032l\243\323\332\250\r\000\000\0311\000\000\000\000\000\000\0004\r\000\017\371Pr;P\222\332\312\0235#$J\022\0328V\025\216\211\224\202d\2701\315B6\361\260e\306\324oa(\225Z\305\374\207\230\222\003\353\014\220\220\220bA\220\200@~\263\354?G\363W\364B\200\274\261?\300\037\352 \356\207{\376\213Z\326wpos\005\304\006*5P\304\250\224V,\273$m\310J\204{\033\210\311e\325\223f!rl&\251\344\303\314w\212#)$\273\026\341\207\021\234\303\270g\214\262\203\264\366\217\336\003X\3275\217\230\370\312\033\203`\343\207 \300mM\223\354>\323\3569\047\340\034\243\3659\201\3229\307\356\032FM\330\006\210\201\272\024;\224\003v\013\274G \206D\016\3245\271\375\276\004\224\263\236xa\274`:G\003x\33600\002\323\003\206<0\300\3003\233&\006\006\006\006\001\201\201\200i00\016\t\244]*\206\220\035\"\032Pt\206\221\323\376\377\304\t\022@\204\0061\010\300$a\032i\215$\332li6\233m4\306\r\214i\264\306\233`\333\020\306!\2646\206\333Ci\215&\3060i\202l\033\030\306\3206\201\214c\006\304\306&\304\233\021J\024\242\322\215\026\212\322\250TR\242\025F\242\325*\005M\350#\3022\260,+\t\014,\0206\272\200%V\250\325*Y""YY\n\301`\021J\024H\240\250\212\001E\220\027A\232K6Cci\264\206\306\322\033M\203h\033\001\261&\304\n\224F\224\000\245\004\nQ\nQ]P\014`\222\2233c\212\203Dz\212\326\201@\3060\2250\032\244\262\200\2563&\275\376\020\227\266M\004\320H8\2424 \022$\214\010K\265\351\327+\256\016R\261X0\033\030\323bcBlc\023\032M\211\214c@\330\2060\033\000c\0066\r\r\211\260m\264\201\2661\230E\252\2130\221D-Mv\366m`\261\357UY\307f\03538\311\315\301\270\313)\023Z\010\262\301\030\202dY0j\301\272b\3172%\020\310L\030\223\371L[\n\01040`\323r\004i\260l!\222\235q\256\272\253|\022Ad!\t\022I\022@\221\002FD$d\007U\355r\231\002@ \020x\253\250:\203\253\266v9r&j\215\007p\031\230a\031\270\346c\244\347!#\200\005\222\340\013\202\016\010]\010\\\220\026\024\215\002\261\263=$\343@!IJ\321\203\221x\025(R\260\3119\352\333n\013O\223p\206H5\204\212t\242rd\307aK\r\224\332G<$c\230\333KW0\302\352\220\240\320\316P,\031\t#\231\023]\004\275\027`\000\250\267(ToS q\202\255\372\0003\202l%`\335\033\340Q(\024!\0302B\311(j\200TV\250\225B\240\025D\253SX\036\301SB^\227\220\333!#\"$\203 \031\323\033R\004\tZ\022\024\002\222J0\245V\242UJ\243T*\0252\232\260\355\2036a\331C1LA\315B\003A\230\350\033\204GL\313\341d\2471\021\204H\016\267\010[\205\271n\334\267n8\330W\r\334\201\363d\021e\232F\212\016\235\207h\220\244dmm-\026\324\264-\2641q\355\3464 V\322\245B\211t3\320\013\315B\215&(\222\302P/B\363a/ooK\307(\006p\344m\354\203\237\230\270\271\003,\032\302\211\taJHB\342\342\334Y\216I\255\255\240\025\347vL\235\204\351\231\221\222}\3460n\217\320\326\367\215\300\273\220\202v\001\230\260X\247\034\321n\312\225V\273\020a\230\200\\/\271g\317/\243\236j\0262\242Q\254;\243P/M\334a\250\035\337\n\306\370\344\3351\231\2479\233\243\342~|\277k\225N\223\320\247/\356}\270H-&f\375\334\275\341\247\361[\356\032\031\337\334\303\254/\326\313\331\024~\325>\007\2519\025\273c\\\357R\022\377XP\365\373\327\327|\3623{\347\007\315\252H\312U\213\251\014\3247u\365\007\271\336d{5L\242\266h\233\300\312\215\253\224j\324\337\265\301\026ml\260\302a0\270\\\333\207\221\006\014\321""\242k(h\312\264\356\244\325\254ld\222\322c\n\324\250IwkWr\026U\027\205\371\342\312J\002G\237\347\371\273\0045P!\031D\205e$e\022D5\003\277(P3\231VP$\031BD\222eBD$j\215D\2505\032\265\\\370aHX\r9Y\220\225\222\330(\025WKM\252\325VJ\326\005\232\370}\235\031\376\222\335\252\324\017x=Lk\251\250j\013T\215B\265\242\242\264V\322\224\225\225\225\254\263.\\\347\364\257\251\220\262\353\363SD\264\014\376\207g\r\375\277a\271\036v\317\014_\203\033p\020L\334\236%\337\265<\276\200{T\347\276\225\200\2543\206V\005\225\n\244\221T%\324\203\304\001\332#\250\n\252\274\352\206\235\nA\341J\274\305&\331p\323R\351\216\251\274TU\242\030\220fU\302Yx\242Z\251\247\207n3#\2167H\324\2425f.l\270\312\007\247\2511[\022\302#\201V\304\034\010\233\222\242\226\245\255W\254\206\005\201H\022\0208\241\010\0200A\263\261\310.\271[\225\270K\220\2703\333\202\344..j%D*\005R\245\\\326\226\367\206\313\014\013\010\3020\020\206\275\313#\374=l$\013\003\t\003\300fds\323\035\346\254\222\257I\314\3019\341R\226\250/\231Z\225\255\177z\261\211\362\255\220x\216\360\310\312\201\226T\340*d\232\257\367\311\037Uk\254\221\204\202i,\0100\205\260\246\032\254\311\003H\224M\251\246N8\255\303\331/r\"\256\351\033F\250\323\304 \032\2057\025#fb1R\017;)gUxo\nl\022\312\021`\216\000S\022\001`\255\212\030\204\2659\234\255\t\221\t\005\220\002A\220I\r\220\306\230\357\013\315s.\373mz\227\252^\013x-P\2655\005\242\314\301\355\376\247\316\302\021\204\260\030\026\026\021\205\2000-\205\350\375]\216\031\231\202\314Fi`\302\014C\236\202(\225\024CAU\025\005\335b\300\036\313\331\025\330[\013\177\331\327f\231\221\222U*Y\177g\366\341j\326\265J\237g\034\334\324&L\343\254bD\342\3408\037V_v\201P\221!n\212\021\177\254j$\342QB\302F\021\310\r\302\334.rG\205\026\225\204\210\264\252\352\326\221\014\214%]*\270\314Dm\333d\205-[\305\331<\304\227\317\363\001`D*\"a\021\304\003j\014\241\nHY!\350#\257\270\316\004\036G\320\r\022J\242\r\020-\022F\211-\020\264\r\003M?\275\306\365j\220\177\206\206\200\032\013A\032%\242\026\201\246\313\006n\223\262\300\013 \221ed&I\222\370""\272\227Q\272\224\274\300\271\312\367\032\024\275\274[\326\364..\272\342\353NU\264\255,Sl\333/\020\331J\253P*\324\250U\252V\352\205\277\204a%)E\270n\033\201n.\270\2646\014\331\235\006{v-_\0370\230&\313`\3306B\333\233Z\374j\243\271\233]\212\240\336o\252\317i\276\246W\370\305t\202\371\363HVSo\264@MD\033^\346\322O\376b\232\003l\005\305\022\177\350\364l\240\025\022\254\260\252\037m#\261 \342q\037\253\307\371\220\004C\300\351\003\357{\023j\213\371\034\235\223\330q\343\354pZ\205\231\206\215\304\267\3736|\260^\371\002\327s\341\372<={J\376\317\333\306\357\233=\343\356#Y\374\355\243\030\214\360!N\033\257$\323V\343\2021\375\300\3502\343\365\245\340\315\362\266\341\307\314\210\020\266\327\214\365{D\372A\231\223{r\276);B\315\274\312\217\314\337S\246\\7\312Q\260k\374\206\003NO<\326\274k\272?L\320\3303\350\346\312Uv\205\366\031m\205\306\031\243\263h\343\335\r\337\357\277\303\341\342\224\211\233\2008\0030.\032\202y\203\2161S\223\207\266Uw\035\322\361!\210U\014\236\214eP\3658\311\\\017|\356}\365\2216\311%\236S O\264\307c\031\365\256\306\366\206#\003\357\006\274|\3219\025\253Hc\230\"\227\n\345t\303\033=\322\231\202\177\024?\016E\225\275\241\214gDO.\210q\030\t\231\362\217\237b-\313\210ev\327\277\246\353c0f\347!\034\021\325`\344\210\345U\362\375\377Z\370\033Sz\256\024\023\202/\200\230B\301\260\003\020j\206\013rd\372\364\r3)\216s\251\241t\230\306\232GJ \233;\022\244#VffhNj\203R3\036\0034\336\016`\"\352\021w\035\312\247\210\314U\234\235e\001\247V\245\034<\347\2344\344\325\231\007N\371N\003\205n\342\010\315\022YS\253\022f\025V[,\022\234\224\031EK\367t\\Aq )BE\324\221y$\257\240W\301`\003\t\347[\346\310;\014TTqC\016nL\210\277I\\\020\371\021b\301\td\025\203!`a\222\047e\006\006h\251\305y\224HI\375S\024\302\rf\202\324\271\343\254\330\267\3154\364\020n\307)\217\211\251\222]\212\206:\ti\t\002\266R\033\202\356\010n n\t\270\241\225%\225#)\224\357\006l\031\266y\342,jU\031\213\201\201\027\231\231\324\314\234\343p<\307\236]\324M\034\327K\302,9n\337\027\223\273(\353;Tq\231\247\223\325\363k\262\260""\241\262r\226a3\005\215\232\300\255\n\264\225b+AZ\025aX\2532|Lw\305I\214\360U\216\353\263\234\324\231\367-a\255\017&\234~6h4\013Q\211\014n\344\035\004\"\363\013\305\351\021\330j\310|ZDT}\306E\236\360\364BT\302\231\327\005\356\371\022\211{\206\254\005i\354ty|\250\254\337\327\231\017^\200f[z\307\025Q\371\245\374\245\370\246\236\377%+\305+\254^\333\346-+<\354\366\302\253\025\305\201\321\030\026$\\\221\360\026\016\236c\2344\234X\342\336\214lC\232\327\351\311\347\270\177\005c\047\036\047:.\326)\314\032\264c\034?\227\305\312\205\312\271Q\312\034\250\345G) \344\003\342\336\333o=\273\274\307^x\027\007Fpl\213\204+\330\305U\2234\337\047\343M\265`\310\034\325_J\240*EH\251/<\252\321\3518\243#\333;\227pFd\010<\265\347D\3318\023\335\323\032\001yMo\336-\352\342\270\\YK\267w\214\206\326\047.\320\027\303\0062\244\370\323\033\200\316\024\217\200eT\224{\324\224\252JEM3\031\231[-\234+\272\266\266\356`\205\302.\204\256\373\230!8\301\216\213\321\022\302\034\203^N\2207\373\000fro\272\r\323M\3064\270\310q\270N\326\363\217V0\032\356\267H\347\361\232\372]\2320`\226\246\211N\273\212w\323l\333\047\206W#\341\323\034\247\256/\225\320H~\342\3013\273\271.\356\341v\236_&3;N=N\302\310\313%\036\010=\255\337j\035\367{\240fN\003\270\327-\262\321w\340\324=\332\370X\303\2363\344\3652tUx(\033\0209\273\036w\263\020^(\2520\351:\254\310\227\372.\216v0\304\227i\333\220Bd\223\025C\216\031\206lB-\331\237\023\217>\363\3140\244+\026<+\306\273N\204y\"\264 =;\252\022Q\341\2647\024t:\210\306\2240G\2604\2371\"^\356\263\240\312\345\213$\314\241\222\331\317\226\3348u\213\207FW\312\274a\030\273\016g774X$\372\0255\245k)*\374\227\262\202\006vMg7\273\335\223\214Hq\235\307\\\256O\226}#D\344\232\253\243Bp\010\346bQLC\304\322\301\032\376\021\277\277\261\266]9\013*\202\333\227FS\026\353/\024\315o\004\021>v\2644\306\031q\204\331\030\355<\001\310\222\323&\033Zt\\s\363c\242`\252\220d\024\246\3373\273\2507\226\025s\027(\005\323\231\255`u\3171\217K\007\033T\353Y\033n\362y-\210\235A\324\036\000\371[\227\212\27455\323\254\336Y\207""\266j\321\244\252\224[\310\312\347|\214\263\360,r\210\014\300\271=v\353\352b\301\200\347\260x\265/2G\003\347\323\303\215\224\360\2340\347m\3364\221\312 \254J\"\\\200\244\034\"\236\177\n[\205\030\212\t\007pQ\313\223\227\314s\271\235*\232jR\034\326\347 FL\232\367\212\211P\365\317\234\022\210h\047\236\022\245raJi\344r\262\342\312Eq\222\353\022Y.\201\2450\356\326 \323D\2233\354c\033\021n\200\345`u\277\004\354\241\233q\310\270\303\256M\340\262&\036?4\243\222S\351^`/Z\312\221\r,\330\202<\t!\305ct\313\251\204\257\345\031\013\261\3446-;(/P\266\243C)4Q\002X\310&\026$\"\350\226\001\n\200\025\340\002\224\212R\nR\302\205 \210b\310g\026\034E\327\267\305A\002.\243\215\327zO\007r\0160\304\031qh\215\307\263\223&\313\261M\210\321\350\307\207)\316s\3542:\3735c\262\005\373\026W\nn\362\312\023\274\341\244\3153Uk\226\303\273syr\025\343\3160Z\2033E\367i\267\2614\241\036\340\241!\210\234\366\267\027\256-\335\334\013\271\000u\200w\010<`w\000g@c3\347\306\031\366\2140k\227#b\002\357\261\227\005\351\307\030\311a\316;[\rQ\340\251\006\006\242\316\256A\204\357\2172\211\2101D\360\204<\220\311\214\202]\3527\311u\242\036b\271v(R\004V\374\200\216\253K\222f\"@^|\237\027hl\377\"\212\263i\357\006cc\272\327\315\267\210f\014\300\031\204f\026af\026e\230)3\031\313a\300\206\3546\241\2346\246\047\201\2445\014Z\316\020\263\231\323\003\201N\016\256\376\327\036\rqo$\205PTT \251\001RARU*\225AR\233\177\270b;\3102\205\321\225\270\014\212~\002)\310\357c\230E\005\010\240\026\320\225\010(\n\002\204\032\r\016\203\204i:\003e7\333\353\354\251P\252T*%R\251V\245K\202\340\376Tm6\346Z\340\024\222\216\027P\010\356\320\250\240\240\240((\241*\005A\220\274\027\202\341t\336<\265\027\345\213\021\t\267\342\215x\013\026f\025\362\375\373\352\361x/+\301\304^8\035\347I\330\007H\2644\003\0267\ndC^\231\257|\tX\265\002\\\242\243\316\367\334C\321\336\357\317H\035\343\313\353\372\256\317\322\354K\355W\260mTR\047\356\333\034\252\265)\327\226e>\357\230\202D!\010\004\213\010\014W\233\237<\204\222Hk\007\005JA(\247\322\246\376n\334S\336C\2116""\211$\372h\014\202%O\225\367\327\357(X\313\r8\212X\304(R\221\003\024\230\250\217)\371_\236FEP+O\375E\022\003\047hbR\200\2401\376I\320\276G\270\226Gg\211\022\004Q\\\244x\210^?\326\037\013\272\026T\031Q\245\273\371\237\344{\362B0`TB\366\020\301\036\223\002\r+.\352\232E\241\230\031q\"$\177sH\364~\215\017\330;O\212\3179\331 PB7\tJC\006\024b\301I\2661\274AF\301\266\321\201\372_@g\257\347R\363\232G\320\221\324ma\257\244\251Z\356,\305\236\365\305`g\326*\362\211Y\376\375\006\264\200\330m\266\232\331P\3321\231\201\356\231I\377,I\217\240\321o\364A\246#\311\350ID\226Z(\2122F\312Qd\255~\274e\223\023\251hk\r\251\332\270\261\021@\317\007\240G@\211\210\032}\326\304\346b\245\240g\366>\021r\2748\013\302\261B*\201\334\2276\325\252q%A%\020\310\246\0315.\225\214i\204\035\200\355\266|\177\007\257\372\345\372\037\305\0230\037\332?\016\362f\006;\013\177\360\302\242\362.\214\256<\255\357\014\324L\222q`\3546^4(\205\025\226qa1\t\"Q\013>\003\360\202z>\374\212\350\364U%\345h\033.\265\253\252i\310\312cdf\243\007\rVM^s\032\02119S\255a\345}y\310\020\257f\234l\233P \222\350\332#k\020TB#\204\334\354B&d]\312c\217\202|2H\204t\2117\004t\220\247\3670\214:^C<EB\r\023\t\233\312\220\247\027\262\343.2e\n\351\306\016\354B4\256\277;\220\265\203\036\252\203\006=\237\371\004\313\013Y\271\373\227\341\375\257K\355\300\266ze\036\230\206*`H\230\364\342\241C\222B\221\202\241\315\300Jn\311\252\253ln\035\037\027T\360\224\344\316M%T\361\333b\245\204aR\251\207%H1O}J_P\371>\003\251gK\250t\354\374%X\254\213d\345n\024A\321P\223\212+\250#P5b\205{\2433v\262Z-\254\222\\):\232\313\252_&\214\215=\004\204\202\340fE\255\352\260u\032\250`\246$%\351\233H\025*\306\331\014\311\204\377\220\364\375_W\003A\352\037j\261^\252\313)5i\215\246\334\360\235b\332\2140I\016`\230\353\010\343\313ZfL.\036\301q\3016\2114\024Q\200yT\333$\324)e\205\271 \275A\014\352\010\327\202y\244k\340~\006\332cv\334#\037\204\235@x\235\341bk.\003ae\356\025R\034h\310\313\201if\244\036\030\031RI2\212XIN\335*\202\246\n\002\273\217z5\325\353~\237\033\257\003P\227\0363""\212c\252\302\241\021QT\342\215\2501\306u\2723\214:\032j\206\210gW\026\016\345\223\242cQ\336\315e\206\260\323\223\214\354h\253\204rSd\232At46\243kO\253\354\236\037\t\342\340b\250<\260\306\340\036\353\030Ydrd\3437\275\021\2105\251\2253;\212\255Y\216\355\324\262QvW\342\267t\014zB\221\203\203$\331J\325MQ\002\006\nJ\255\232\255((\325j\315S7\356O\263\255yQ\331i\215\360\313x\3411r\030z*\322\317\t\267\n\205\202\211\234\342\265{\023\t&\330o(\275E\265\331\224\014\207e\341\031%\227\231\340\354\354\361\177\325\227\274TQ\270n\247\027\303\030\315\207&=\220\311\261\216\001\031\212/dQZ\275\261l\036\206d\211\354\273\222[`\342\271\r\270\254\t\245F\330\035\233\272\346\377\264p\301\272.\001\003\2146:$\274$Yb.\204\311E\252\325:\222`Vb\2306v\224\303\341\346\260D\363\250hby\362\224\273\332r,\020\361q\361\034?\252\007a\271\245\031\301\252c\232\242\232\345{2\341\033E\224\362S\266UX\327\036X_-\231\343\002bM\356>\302\260\314\341T8\323$\267\212\313%\t\002d\223\360\325\036\346\376\276\307\364\237\r\351\363\343f\255\353\267\023Cv\214H\365\253\246\365fp\026MiQ\360\271\267>\204\313\r\2311\322\225m)(K\007#\\\216&\363\274vN\322;W\331\214R ju\336F\204\252\013X\217#f&\026\211&\226.\363\344h\247nZ3\n\030x\352\024b,\247\304G\242qb\031\273\241>\367\2279\030\371\rA\233*<B\350%\222\032s\047wu\336\231\r\254\272\ts\021J\2734XX\266\346\266\355\307yk\271r\357\234\273\224\016\024v\263\225t:?\234\335\214\031\005w^\333\203\2451w\336y,\316`Es7MhA\312\351\305\351\216H\035\0337b\n\274&\047$\231\232\222x\312\333\253Y\036\311\330p\337\362\3449\375P\302|\312\314\201\316\265\013!\221\2350QX\241\244\373\213W\240\215\226\232o\016828\234\236\350v\363=\037\222p\343\"\371\230!\316\340\265\335\377ux\206\201\261\203\304\370\352\026\274}\355\270\300`j=\221\355(\214\2661\226\315&[}\356\356\215}4\276\375s\342\034\233\347\333)\035\3332`\314$Xz\232\2731\203\005\031\253\240\261\245\031\013\325\031w\210E\334\366V\202\233\031\220\244\372\267w\337w\030_\036R}\314;^\02752\341\230\031\301\n)r\315+fS\030\363\234IF\032e\341ce\354fcE\047F8""\357}\220;\373\337\307\277z_Y\206\032\330\276n\305N\224\333P\304W5m\316s;p\263\233\254I\232\246\024\362\311D<\006\363s\366\335o>\047\r\357\277Q\0376\022\034C\014\342\027\262q\245(\265\376&\303\017\tt\240\331\010\031x\247\212D\201\2176\360\370\374\203\340t>gC\034Ni\213\266\241\241\374\316\013(?\212\344]\314\2160\020\210\257\366\377\032\331\251\205\2151\277\266\035W\244\227\003\237k\347\311tj\035\"\346\320\365\016\326\032\304\324+f\312j\330\311\262\031\274\312.#\030T\212K=8\371yv\363\010\343\213\2319\235\267\253_f\214\353n,\330\206a/\303RZhn\324\330\324\030\363Y]\210\347\320\233\267\236T\316]\272|\363\200\243\001u\030fL\273]\277\323+\033\0326\355,\307\327\274\335\264I\n\036F6\352-\347r\356\370\203\272\272v\264\240\316\225\332\231\277\314\256\007\253\r\246\n\3250KC>\200\304y\207g\372\304|\330\362{gn\310\273^\033\367\252\221\353Y\001\354\n\365\351\227\243dt\265h\300\333\026\325\224E\220.R\254\302\217eE\354\363\356^3\336]\267\354\222\303\306\235\373\037\204\343\3010\206\210\375\346(S\217N\275\2432\266\347\311\372GN\336\234C\223-\247\353\020\267u\335xm\261\332\356\254\245\205\031\212J)\014{\001\347\233\331\317\201\314e\217\270\345\305\362\250\260d\301\207oWI\326\023T\320^4\360\357\2670\036K\224\177\014\334\267\234\370\256\007/\261\232Xa\003\r\023\320O:\221\340\362tQ\215k\020\033\244tb\234>3\220t{\377\035\034r\240\327%\344\2733\364\327:\351\333~\366/\035\342\346\255*\333\234[\016\365I\213\242\231:\3737.\0358\341\037E\364g6U\"Cix@{\210[w\002I$!\\%\033\"\\&Z\nZ\317x\257\047\317:r\337\007\274|\230\361\016)\204\373\215cY\014\234\240\257\022\325\325R\314E\252-\223i\016GXu\034\006n\335\366\036-\030\205q\343\003Fi\241UH\223\341\274\360>\007a\342N\253\257sQ\206s\363\262\253yX\0307\230\260kxh\246\007\222[\302,\357W\340\236\343}q\373\275{\203\320\335\361\335\231\264J\341E\r\022\221v\026\252\200`\366\033\317\020n\017\t\342a\327\327\355^\374i\225\300q]@\320\315\273ga\324n\335\324\3028\337\267]\227\273:\367\354*\344\222\\\354\243\260\"x`\362J\006\216.\207h\013\353\365c\257\343\373\247""\325\352\310y\232\252:\350\3361\233\3719\244\235\273\330\2767L\352\004u\245\307U\016\022]c\303\n\314\316VB\202T\215u{\201\340\360\207\203\324\360\022xz\261L\252\036\001XT\225S\333\267\327\245\201\246{\047W\252\374!\t<\002uS\253\252\312\301\035\005*\241\205:\305\367\316\371\352(/O\352F\333\227\352]\263\303\217\256\3250\313\372\276\"\370\207\212\303\305\020|pQ\323\226\311:zzb\320e,\030D\200\353\355\315\r]YCA\240\323\245\346o\303\254\224\036C\0233\006\261\206d\321\321\253OBN\303\364\235:\242J1\377\r\250\204\223\016\0141\327\013\023\370\365.\235:t\352\213\223|\2623\250L\306\276\307\203\005\235zu\261\244\037V\262\014I\326\266`h\312\032}?\323\243\253\201\265\006\227\031\240\303\023\357<\rE\226,\n\0047\317\t\243\331\350\016\244\216\235/\030\313\353\271\2545\274L\271a!\3078\274\220(>\007\037\217\036L\360\245\235\305\013\002\030\351e\215\207\027\2218\312^`\324u\305\341\007\035\200\326\301\025\207F\254\332\017\271.\250}&C1\252\004\336\274\202Z{t\032X\320A\272\342F]@\272\2650\314{zu;t\014CC\273\017\257G;7G\312\363t\232:Rq\333\326\321\351#\234M\317\321\320\016BL\317\017K\177\313\223\324%\366\177R\360\013(-\340\365Q\200\\\346\266\022\366{{N\026=\3366\367B\377\2147\267\016\313\2369\006]\277T\354+\201\344\177 C\2622\366\246\t\333\250:\366=Aw`\301\204\206\235Z\356_54\231\3305,b\320h5=/\027f\2030&\321\317\346\354F\353\010\347-\256\2017; \363C\323\332\033\303v\215(\022\247\010\242X\017\273A\334\205\023\214\217\031\017]C\226\231\250\374\250\034qyb\364\301\361\020\337\001\220CD\016\330{D\354P\326w\374\225\342\013\364\241\354\033\255\200\376^\365x\000wi\304\035 \310f\0031\233\203\357>\217\214c\332q\\\217\304\375t\222\201\t0u\365\372\245;=\213\325+]\357\301\346tp\275{gjH\223\341\317O~u\322\332\302\0035\245Q\357)H\362\217V \375\320u!\231\231\207\304\252\356\252;\362m\206$\204r\313\365\316&\221\314\247k\300a\2768\2655\020r@\256\215\361E\261C\313\033\231\323\206\253\205\227\033Y\n7F\336%/\224\335\034\026\241\210\205\237i_\026hd\352YO\345Q\357x\223~\004\353\235<\227\013N\2106\224\322d\344""\3261X\307\020x\177\n\210\354\244\361\223\024\035\236JR\3271\326\352\321\233kj\021\246.F\315\036OF\224\240\323\204^/\371.=\231]\211p>@\361\305\314\017F\262v\274\336\221OHjm+J\331\300\262j\022>\031\312\226%\355W\206+\315\303\340{\322e\344M\361\232B\256e;\212\326\264\023N\231t,\211@\2331E\346\311D\346\230\321j\225\231VhSXc\021\047\325\322\330\343s\223.M\345T\033W\272v\360t\307\314\263~\013\365\274\334\271\2629j\024O\240\337\002v\367\3077;:\363\315\316\t\211\256\026\206\21615\312\303E*<s\345\240\353,\326\247\235\330*\016\373\230\346\364m\274B\321\316\324\361*\331Y\224:m\325F{$O\264M\304R\267\\\325KK\"<{\036q\233\217V\205%\250t\323vl\314\023\342\321\275\325\203\240\250\373\340D\226&\320\233P\211\004B\264\223r\221L\361\370\260Q\047fnu\363\376\224\262\306\216\355\251\253\302>\271\301\260\037N\265(9\212=\232Ug\213@\224\241\047\370!HY\272\032\260}/K\307\337i\3452p\247\tJc\270\351\232\320\262jy\340\370\262f\332\311\344&\3753\3122\311\350\356K-=\303\\\222\326\016\267}\376\367V\047s\206\275\3134\317=\222\317~%\242/?\354A`\004\215\003\035\007\2576%\270\346\0132\331=n\334\266\3274\307n\301n\226\264\232|1\201&\356Ci\306o4\207\0068\234\204l\300$\346\003\020\007\377\027rE8P\220^\371\356\206";
+    PyObject *data = __Pyx_DecompressString(cstring, 7504, 2);
     #define __Pyx_DecompressString_LZSS_UNUSED
     if (unlikely(!data)) __PYX_ERR(0, 1, __pyx_L1_error)
     const char* const bytes = __Pyx_PyBytes_AsString(data);
     #if !CYTHON_ASSUME_SAFE_MACROS
     if (likely(bytes)); else { Py_DECREF(data); __PYX_ERR(0, 1, __pyx_L1_error) }
     #endif
-    #elif (CYTHON_COMPRESS_STRINGS) == 1 /* compression: zlib (8475 bytes) */
-static const char cstring[] = "x\332\315|Iw\033\327\265\256\000\202\215lJ&\032v\222\034\003lD\313q\344\200\244HK\276v.\330ZI\354\010`\047;\216\341\002P !\242\257\002H\312\316\215\207\030b\210!\206\230\274\2650ykaXk\335\t\2065\304\020?\301?\341}{\237Sh\330J\317\311J\264$Tw\352\3249\373\354\346\333\315\221W\321\275\277?\365f\"\257\324\250\376\305\343g\336\377\372JMe\362g\373\t\365\304\233\211{\377+\232I\353\211\303B\246\240y\225t\314\033K\344\251\341\371\333\211\264\365@\323\363\211\230\032\353i\354\315\344\257}\336\177\257\323\362\213?\254+\351tF\367*\232\2268L{\365\2147\257*\261\337e\322\3113o\212\007Y\304 7\022)5\255\375\357\377U5\274\032\315\244\262\212\376\277\377\247\250&4\257\232\362F\222\231L*\242\346\017\303\251\304\251^\310\253\341l>\021U\2650\276\024~\245D\037\377\377\275]T\243\217\267\224\344\221\342U2^%\231\211*yo\244\020\217\253y\315\033S\274\251\204\206\326\2127\2319Lg\362)%yec|$\231I\037\252\232\036Ne0\327L:\021\rk\205\210\246\346\nj:\252>~\236.*\311D\314\233\312\304\324\217\275\352i\026\224\001\241\026\242\013D\325\205x&\257\347\225\364\302\307\336C\020\312j\254\035)Y\025\363\361*\247\230\310\327\031]\365\352GX\347\3653\375(\223\366\342^LM&01EWAK\242>z\315S\243\264\367\305\346\213\337-\177\272\314k\221W\211+4/F\024Mb\031@%\260D\244\220H\352\350]?\313\252\332c\357\363\270\367,S\360\246U\214\013k\224E\273\336\027\364#5\355\325T\235N\274\013\274\242\212\236\310\244\303x=\221>\\\220L\220(\252\3646\010\245\251\217\225X,\214vj4\223L\322\263LZ{\254D\242\261\204\246D\222j,Q\014\353X7\220\317K\347J*SH\3534\251\"\350\231\315hZ!\221\367f\300#Z*\343\325\225\224\222>\312<V\323\364\356a4\241\211\263X:\2037\342J!\251{\303\341\274\032+D\325p\330\033+\3608\322\231\364\357@\226bBI\342i4\221N\350\341p\272\220\312\236=\216f\362\352\343\024^K(\371\274r\346\215+\211\244\230z\"\225\305z\364\264*\244\024\375\350B\203l>\223\r\367N\242s\343,\241&c7MD\313G?\211\274fV\004\375>\241\017}\222\3112\221\302\374\325\354\331i\201\247H\237T\222\304q\340\0001\330\230\242+\217/y*X\206\326\\\310\242\3668\260\263\376""\374\371f2\231\310j\tmk+\214\367\277\374\323\237\350\260\263\303\277\222Eww\351\212\324\305\343\256\346\010\207_\234\235\342\337\006\030+\374\265z\252\207\324x8,\027\037d\006I\211=\272\047\207\252\236\320\325\024\335\210\321;\370\023/\244\243t\304#\315zK\020\220\316RJ\"\315\307L\254\220\344gi%%\216\364\371p\030T\010G\217\324\350\261VH\211+\331\013\235\022\353\212\263B:\233\210\036\243\207\315\264\325\256\250\023y\250\217\\AIZ\335Z\034\3229\213\2624\365\334PO\351\002\254\336\031\212\3263\364\316y\367=\235\344\036\223\342u\313\024 S\252\0026\267\026%,\264\004]\236\204%\253*\311\354\221\242h]\355\313\313\252h\t%\215eH\350G)\0202\032\326O\204\252\022\017\016\325\014n\343\272\367&\237\206\017\363\252z\254)\332Y:\232\310<\356\014C\213D\024\020/\231P\363}\r#\370\034\335\213h)q\377\302\215NCM\215\250 $\376\205\241\276S \251\022=^]\351ou\203z\276N\001_\370bG$\204\354\365\212D4\232\304\244\302\340\030hK\032t\364\030\267\363J,\003e+z9\177-{\215\222j\211\346\363P2*n\203nPB\321\274\212\325!\201\355k\332\333J\364y\341NOSMW\263Z,\036\316\367\250\260\216R\210\021\203\362\017q\2070\316j*\253\237A\342`\tT\360*ko5\237\307\364N\263a-\005\035\023V\241\377\343\211S5\026\316Y\014\023O*\207Z<\231Q\364\225\3458\031#]\332\214D\014\302\204\005\216\205\213\231dw\230\030Z\357\375\016\033\364\335\024K\331w\013\003H\307\324\323D\032\337\301\220;\375\021\177`\021\300\304\362 \357tx\022\347\302H\322D\301|Z\270\220%U\240\211\237\327\352\3611\275r\254d\263\312\022\377._k2S)\3454\214w\363\200\010\204\017\310r\312\206\220\275B\004\255\211L\230)\254=\356\201\354\3510\210\006\306\321Hn\001?R\320\376`\026,3D%\3156<\034\215\305\371\230\265\216\331x:\233.\260\262\307\372d\263\341\0235qx\244kY\320&\233\311\212\345\266\230>\242\350\321#q\313\342Ky\253\327\024\234\263\003\271\034M\274\263\222\304L\371|\036\334\213\311\251\207\300\030X\375\243\014L\"\036\220Z\010\307\363\231TX\321S\264\"|\233&J\262\302\027=\313\305\327\202\352}\267\261>*}\004\272J~\224\355\002\313/\377\360Cq\242\247\304IZ<\r\353P\355IZ/h\271""\274\316\334M\3774=\223%\223r\254\3424_\000\232(&\272\343\3029\277\027.By)X=\274\013}/\204E\317$\241\235A\300B\026f\213\336)\250\032\336:=\345\016N1\003\030*@\2343q\366\227\237m-\307\273\245\247\345@9\370\263\255\355\030\3769_r\227\002\255\221\367J\271V\337U\3331^\016\266\034\023e\245u\311\331\225O\345\203s?\374\224_\263\316z\357MU0\250\351\212\247\022\252\344~\031\27258\202a\270J\376\326\310hi\243l+\217\227#\225\201\212\277\202q\271\313K\270\260Wf*\033U{u\246\272V\215\325fjk\265H\335Q_\253G\032\366\306\\#b\330\215\031\003\215]\345\331r\250\234\257\270*\313\225|\325U]\254\356\326\\\265\305Z\250\246\327\027\353\241z\276\341\244\231\352\345E\014\361\366\273\245\245\222B\237\\+E\312\266\236\2237\377\346F\323\336\364\275\345 \345\367\333\347\346Jo\372\3765\363\315\225\035\345\265\262\202\325\237\232&j\273\360\321xe\253\352\253\372\3738 _\236(\3470\230\025t\345o;\334\345\325\312\303\252\215\373\305\212N\226O*\361j\240\032\252\346kNzO+\315\226\3660\202\203\312z%\327\032!rF\313\316\326\350\030f\345\244\353U<\014v\256\357\226\216+\316\212\217\0060M\313\017\036\370e\344\326;\357\022\34171\"\245\234k\215\336-)\245B9\320\032u\225}\345\225\nzs\362\240l\324\315`y\257\342\253\370[c\343\345}\346\2161w\331\337\362\334\257,U\242U7H\245\264{/\350\361\223\212\243\262VQ*\032\2232R\263\327|5\274\002&,\027:\017\002-\317=t\374\244\212\257\020\025\234\030\367\016>9v\277\262X\tV\024:\001=\036c\021\206\352J\375\2651a\344\233 \001}\035?O\251\243\226\343\235\322\\)V\236)o\340\223\222 \376\3226\232`\346q\222>)d#%[\t/\313\003\032\375l\373eT,\312ae\277\352\307p.\025\3225Pw\022\253\263\312\353\206\047\047L2<=\341\0476\260\001\206k=!\256\300\240A\307\026~f\210\001\332\030\343l)\204.\321F\303\275u\264r[\203]\005\305\237\020+\022\315\235m\374x\300\\\254\025\016*\201\312\016\330q\026\213\177RSj\370\252\0073:\300\304\017\253\301\252\n\226\333\257/\327s\rGc\255q\334\344iQw\313\334\177\240r\000\266\331\001\355g\301\231\047\240`\241\021\370\227Nz\274\374m\245\310\214\352\252-a\325l-y+(X\300\352}\263\354""\006]\242`3\360`\240\264\213\031\007\241\243h\000`\315\301\333\245A0\270\017\322\n:\264F\356\224\0160\351\020\317IL\034Mo\227\234\245yH\3300\230\224\244v\035\2028Y\263\325<\230j\261\276\333p\262\274\276\333\304\250\006\177\016\376\254\202\047\002%H\023]DJv~\327Vv\261F\002O\210\017\n\025\340\023,\024\300\212\345y\240\nK\047Mw\364N)XRA_\215\004\002\243\211T\007HJ\253J5\327\226\017\375\355N\177r\002\357\226\226\371k\316\362\034>`\263z\361\213\223H\331^\236\307z\217\322\322\006A\025\027\311\030}\014|\3363q\245\222#A\231,\353\020\2658\244\212\226?H\222\223k9\047\321h\034\243qT\327\253\271\326\230\007\322`\207\022\261W\347\261\030\236\332\016\226\0027\267\244z\353\273\271\201\305\274\207I\354\327\226\231r\236F\250Q4BF\241\271\326T\315\235}s\377[\363\333\357\314\357\"f$f\306\022f\342\330<\316\2319\315\324~2\177\372\307/\267n\375\267=`o\217M\224c\334\273\255:\201\336\047j\371\3728\324&\276\000\246\306\374t\320o\337\"\225\270I\262\241\262\006\035\007{\330j\316\232\357\237\"7\236\3626(H\014A\352\350\260\026\254)\027\345f\257>\007\201\320\0323\215?\0319bS\"\263\223Nv\230\005\034\203\226\006_\347\261\223\030\316a\230\003L\364\221wJ3\220\021E6\320$]INs\364p\201uY\010\017f+{\320t\353L\360P-\327\373\346\000\370c\007\023X\302\272\331\256\322O.w\353\275\261\226\323\325\306\235?\200\351\276\250\271k\3535\255>[\337i\3346\306\r\245\257\225e\323\3350q\003\222:B\254\037T6A\216\r\220\231\014\325N}\244q\307\330m:\2333X\345\250\031\014\221h\376\035D\177%\314\241T\005\177\307\344^\223U\222:\224\240\003)f\307}\254[\256:\\\375;\214#.\357U\346*$\224\255\021\047dj\031\3622\\)0\361C\265\377\001?\025\2145#\326\3645\027\233\241\246f\206v\315\335=\tP\210\235\375\030\233\207H\047\204\177\210d\003\266hd\222\345\216\230}\275Z\254}\203\365:i(\215\023C1N\232J\263h\356\2017\017\210\025V \246_az\233\230\034IUk\004\266\257\215Q\261\3069\005\357\314A\256\246\320\202\2157]0\004\222\003\307P\267`\3547\3526\360\254B+q\351\020\316\352\267\241V\026\014\247\261\000\302-\200hf\350\245\371\362\033\363\233o\211<\305^""a\037\022\202N\226\nw\236@\304\347 \037\037\262\321#\033\333\272\343\222&\353K6\231\275-}\255\321\211\362\021\230b\220\331\t\002~\nF\232\203y\235\302\342\303\372\336\343\013\246X{\224\344n\266\262+\240C\317\310{\247\371\253\2461\002\245B\204}R\267\327\0372\016R\260\236\201\363C\306\244\332|\313A\257jB\325I\346\224x\303I(\205$y\226\371\036\266\2054\340\001K\2460V\3735\177m\273\356\257o\312\021B!\214\302\226\257V\026\240UNjj}\265\341\353\357\363Mg\326\323O\016=\334%\221\271\373\036\331\302\t\211\235!;\324\341\035\363\316\007`\355\201\352R5\312\262vRO0\317\025\233\301f\034\214\013\266\263x\016Dp\232\316Y\230\321\365\252\006+\273S\037\300\010\037\031+MWs\251\303\242\320\235\1773\377\366}k\224t\255\024w\353\342\t\213\333\225\027l\024Z\375?m||\021ZQ\207\234\025\261\274\032\353%{m\256\026\253\317\2608^\034\324J\303\325Xn\2345\207\2339\363\305\201y\000\252\204\315\360\017\346\017h<^\336e\245\2327}K \375:\224\342lc\307\030\340Y,7\317\314\227\337\233\337\243i\324\214B\377C\371\047\315$\224\277n\352B\371o\331q\330\262?\247\303s\373\013:\274\260\007\355\377)\243 k\260Xy\t\034\344\000\234W\332\275\303\"\200\037cU:\374\346\303\232\001\326\212\031\263\306\016^\370\247\020\347\3378\nr5f\240\202\326\253:\3315!\300,\312}r\247X\022s\211\221!\033\346\220\326\326\362g\047{\360\221\255u\376\362\001\243\004\362n\366\244\2135T?j\244\260\312\230y\210\255\003D\366\257\346_!5 \201j\252\361\226\3437P\323\344j=\255}\315sWH\263\277\206\261a\035\3649\004\346\031\364a\221]0\326\037\254\237\332\362\231_h+i\321~b\264\263X\333\255;\353\363\365\234\034\2644G8#T\026\205x\257K\373\375Hj\245\355\206\277\261m\370\215-X\262U3\264c\356\010\355B\213d*\021\313\204*\322|\366w\263\217\241\007j\007\365@\375\240\021h\034\030\001c\277\351on\233;b\272\300X\324\207\031\211\366w\323\226\344\232b\374`\315\215\235\270\241>c\351\224\356\323\000;b\223\265\333\230\334B\217:|h\276\010\232A1`p\013\010\0337\343\207\346\341\321%J\237\220\371y\333\365P(\247>\333\265%\354\231$\2644\004\002fn2j\030%\247\333\217\033\302B=\201""\014\222\225\235\000\003\3177\362\206\307\010\032i\250\324\326\330$`\206\0072z\273~\277\261\001\251_fOo\224F&\330\253\210\207\000\223S|\241\023\220lKEI\000\322)\234Y\027 \217\035\306\221\025\254\233a\372\234\005\256:\204\032\353`\272\340?\233j\367\252\313\325\0028Z\255/\002H\273\032\37675\222,\\\370;1)\334\364;\325\277\325?\206H|F\000\307A\342\357\304\002\010<\320\027\361\021\017\034\204!\244\375\002p\304\032\230\236G\300\323B\355.\325\243\215I\343\266\240g\236\361\231\316\261\206%\031\343\210\326=2h16iN~\0146\r\001\276{\240\220\006\032K\215\2501\331\274M\010\361\215\036Z\037t7\2668N\363v\017)x\242_\325\355\265\017\251[Wc\261\261+\036b\241 N\320\207\244\014\333D\217\337\301\017\210\326\335\322\262\034\030\317\233\3017\243\307\357\301\260.^Pwc\275\241A\347\0364\237\023\010x\243\207\356\216)\0332\"M\307[>\314\263\305\274\242\333k\037R\267!\0261~\010J@\217\202q3f&{\025\202\230\205F\244\311\004\311\342\354A\210\267\340\321\354\nL-n\220\223\363\020-\0372\305\311\275\203\020n\302c]a\347\202\\\374Q7\013\341C \250e\216XI\"\373[c\323\354\242\016\323\335+\354\013`\335h\257qY\201\331\333`\027\233\314\367:\030\317]\227\241<?T$E\360>\255~^w@\253\322\202\271\033\001\362\364\326\030|C\227\323\344r\355\256\241\270[:\"\265:\006a\234\205\350\270\000\262\254Q\002/\317s\030c\251\022\203V\333\004\364\333\000\340\235\303$\007\261>\016v`f\232R\177\004\312/\005\260\246\256f:\316\366C\206a\021\300P\222}|\216|{_\033\255\010H;\330\253\307\335\230\014\037\216\263\242\3524\3531\030\005(\271\223j\242\226\253\017\327s\200\0059c\330\310\th t\221\260\025\257\314W\304\337\226\267h\221\360\356\257#a\373\002\t\273:\207<\264\021\213\234\344\353-\301S\001I\3519\343{\361cE\026\177\004g\261s\363\251\005{)t\032\224a\226Q2\271\370\211r0)\304\241\243\002\206\250w\325\047\271p\034\000Z/\237Vd,h\003.\311\273\265\245\332\021|5\251|\0078\2163*\035\214\002\017\237\276 \243\022\353\000\364\244<5\366\362\006\352\313\230\350x#\202U]\267\302\034\200\365\000]d\210\333c4\231;V\204\"\316Q\306\236q\317b\244\005\366\350Y0""\204\237E\321\266\020c \361\200b\301\005\200\3618\264B\336p\031\213F\010\026\315\325\364\213\216\347d\254y\313r\010\257\351\234&\260\306\001\037\201\362\243\220Q\322vN\306AQt\376\204\242\341\355\253{\271\323r\216s0\242\033\334\2163\346\234\343\300\366Cio]p\317\367{)A\201\334e~\215\220\033\305?b\374}\241\035]\215U\306\2376~q\307|\261c\275\373R\0301\021]\267\301\252\016r\350\003\316\366l%\010\361\362\261\314Mv\264\266\337\362\303OE\210{\212i\023\240^\356vD\342\004\366y\272\366\250\007\206mw\360\223\360\260\010(\232\361\264\231&\035\327+\023\3222\376\323\334\317\273\267<\343\002\004\277f\047P\300=\316\255\014\377\\\024\001\253\261\262\255u\233\203\3322\030\341\023\016;\245_&a\260\003\346\374\023\220\361G\2200\310\241\021\000J\016g\364Pi\025\324N\230\253\333\206\016\002\007\005\221\"l\354i\371\016\361:\371\001\033\206\235\006JJ\316#\361\200\014\341\274\346\004\005\205it\216\024C\263\367\345\241\272\317\241$\007\255\230\252@%\303\260\n\363\274J\366\272\257\365\356h\353\356\373\225\220\371\301\0475\r\2209\017<\301\037\235`\361P9\001\"\024\246\217\010\361\016x\214BM\223u\333\271\220\016\251\235%\026x2\270+2N<\004>\034\206\2348I\300_\202U\213\314\300\024\030\221\002\356\220\222HdyR\263\"+\244\317)\306\261\303D\211\242\267\025\010\207p3\363\206\033:;\016\351>\024Liu5\310\250\215\202D\"\250\330Q\351\007R\034{b\037CL\357\000\034\025_\313\302m\304Uc\304\337\203\"\200\336v\374\236##6\tk\002\024\035\363\267n\277\323\227`\341(\2509I\250l\036j\335\301&z\036\326\333\327\355S8Xc\316\026\263\354\005\030(Be\322\211\022\320o\236U\016Eg\236\202i]\215g\306\036\033\251\0330\342\2309\346\253:a\334wj\003X\000\202E\333\215\247\020\250O!N\255\033\320\001E\210\367x\236\243n\323=\0473S\236\036p\267m<%\301\204\007\367\335\233\265yS\264\321\266z\353\216{\275^\004\316\321/\371\342\265m\316\241\226s\035G\330\362_5\225\353\333\364\243\237v\027\375\000\234}\010\231\350\206o\355,\274\303\306\031\373\373\344\354\337\000\221\3729\344F\240\264\001\204\276\010\354b{\003\257\334\022\323\030G\33150\226\316""\352\047\002\322\373\245S\341\0266\377z\207ID\335\340\315\202\034\"\034\2214\223)3\225\226\203\270\010-\336\347\274\300.\205\377)K\035\221\036\334\020\345\004\350F\014\243\\\222\211\026+\315\312\331\261\035\231\205\242\320\374o\301Z\224\250\215\201\246\201\326\315\017\355l\324D\3022\302\221\241c\254$\251\3229 q\333\r=x@\243n\332\351>\333\322\231z\200\364\341a\345ob\036G\225cZC\341\243.J}\226`\321\027\375\254\001\200\014\002\026\234\261\213\t\313\td\047\202\036\337\267~\315k6\221c\330dp\246t0\355,g\002\037\202k\037\301~\262\321\260\222\021*\007q\254\331:d\356\373y=\210\017\222s\302\252\376_\3325\205\350\366\310h\tp\024\345\204W\212\023\025\302\277\332\341\024g\014j\007~[3f\206\304\304\211\317d\302G$\355\250\222`\200\363x\203\240\335\231L\010r\332eV\346\332fy\371IsN\327|\265e\010\343\214$-\217\2344\357dY\021\211\203\202\2304\263\277K&\364\362\322x-U\217X\tp\314\265\335y,T\346\2072\262%\037\267nSv*\330\351i\236\023Y_JL\327m\032\270\251\237w\356\226\022\360\0166\252\227\215j\221!\250eV\017a\355/<.2\n\376P\016\372\255&vy\027\234q&\300p\273\352d\025\345\031\2472\223\267\262\215\004\237\010t\227U\363\376b\335\007]\2572\037\r\030\253\024\200\241\210{\333z\376[@\264u@\353\000\273\334\333\306Js\274\251X&\324E\321|\231\310\023F\214\022\270\033\022\021\353\034o\315C\003\257\325\3424x~C\330\332~Mz\275\177\324\217K)\266wP\335\002+=\003W\0376\202\215C \272x3\320<\340d\201P\205\024\330\2036\274)4\332\247\013\247+\023X\316\t\201\211\357\003\257\0228q\220\273\344\354\323^v\366jDrf\001\356\300RW\203q&s\242\234\340\324\261u\322v\010\257h\223c\260!\216X\035\303\250\357\342\335\317\232\021\363\005\020u\047\353+\002\007\361\226|gK\326s\020\242\377\261\341k\335\036\345R\001\027\227\034P\262\351G9\2309\016:\331\215\217\251C\312\255\014\336\257<\302\347\0168\276\342\252?\265b\270\247\002#s\336w\370\347\\\047\3218\3253\272\210\000\226\357\226\236q\0167\301)\034k\351~U\264\014H\310\013\027\305\335\311R\014\327O\033\247F\256us\210\004h\200\"\370\302~X6}\030/\2376s7=}+\300sY\022\245\377+W<\275""\014\344\\\226t\270\330\331eO\257\0036\013\325\\\007mQ\265\224\003\222\371\251@\223}\220f\324J\303\323\215\323\332\3774^\262_<\t\026\271\010w\\\267\334\036\261\300R\233\320\305*z\037j(\000\316\017\271\006\314\261r\343\r\362\263\212\220\313\250U?t\241\3052{\352\001\031\207\263\311:\271+~~yG\026RMW\234\222\213zt\331t\345\276\204\210\034\375\376\007\225m\220\037\375\014\346\317\326\362<0\037<\256)\255\251\367\331\305\233\007\331\034\265M@\2509\251\362\006\331\033|\304^\355^kj\266\372YM\341\322\035\312|\347\332o\377\3763\010\252\006\235\n\317\025\376\272\317\360\267e\021\026\241\305\025f\276\267\277!\373\370\225s\021\235\006Z\027O\270\200\314\306  \006\301#\370C\341\337}\260v\301\010\030;X\2659\002\001\"Mf\241\037\317\373\346\373\237\240\351 \243\213\371F\316p\030\233\200\244s\024\337\301\030\320\224\332\231\337C\031\213\034Y\306\314\344\314\334\351/\267n\235\3316(+\266a\377\013\035\376b\345\310\016\350p`\177I\207\227\3660\035\302\366\037\350\360\203]\261\377;\276H\211\022J\264M\3718_2\\\313\233\376u\303\177\345g)Wa\036\341\313\370l\336\314\027\315\242U\262\203C\300.\307 \023\204_\321\341+\353\343\021:D\3541:\304\354\207t8\264\037\321\341\310\236\241C\306\236\245C\326~B\207\023\373)\035N\355g\366\377\360\3211\237\025a\265\327\200tD8+w\345Z\3166C\315S\363@\204\230\024S\021\371\037\254\246n\352\005\263p\206N_\3336\251\357\315nf\025\207\2405\320o\350\360Mw\rqP0\372\177\303\007\337\212w:\351\223\254\231\305\352\340\313\257\315\327?\232?\212\005\222\251\344?\322\341\217\366\257\351\360\265\365\341(\035\242v\225\016\252\265$\t:$\254%\311\321!\327]\022\222\007\373k\373\177\360\310.\343\231\213*\254\rk\347ly\360\003\037V\205\315\332\000R\n\302\224\316s\221\346&\234\3449#Aa\374`\3133\216\277\235\320\343A-P\333\227\301\315M\351K\373\332c..r\263\265\336\346\204,\351\237\312?\302i\375\266\376\243\341cK\372\340}Q\200\014\353\347\354\255\375\234\222\276\0319\016\023\346\302g\215E\316\032\271\014Y\241\354\002\n\332)\017\002J\016q\321\356l\365\033\314~\0348w\037\313\263nhT\206}\267""\364\n\335\300\331]\005@\236\000#\213\252\r\277eX)J}\277\271e\325}M\261o\226\257\336\203e\351V\224\275/j\230\316Ab*\342\372\210\321\365\242\210!\023\017O\300\324\020\350\r\\\270\234\256\334\203\205r2~Qnzz\256\347\337T^\325\206`\241\362\000x~\032\317\267\325\"\326Nb\317A\021.\234\227\225X\343\325(\207\263\006\001\221\2060=\247\210\032\212\006\004\222\236\000\001\254\002A\355\301\315\375ks\240\371\204\343\343``*\026hs\331\3537\034\332X\001\307\007\253q\316\213O\001\205\007\033\212\250\212}\311p\365\021\340V\256v\207+Z}\347\212\271\007$\225(\244\277e~\364y#x.\000}\356j\332\252z\243\251B\306\352\367\341\314\2142\202\261\352\277\271a\007\317h\025\221\263\026\225\204\322I\341\244\274\254S\245\204\374\020C\034\006\360\347\234:\346\033\033\274\230\234\250\222\245\342U^\333\013\r\207(\021$\3368`\317\306Y\365\265E\227V\255l\377\240&;i\t*\324\022\305\305\"\306*\276\320\036q\227\373?3\305SX\347jS*A\225u\000?U\237\262\373\343\274d\360{2\362d\353v=\323!\370:\003\332\376\020/\325E;\255\023Q\250::.K\361\373\n\351I\004\202\230&1<\300\316\n\323\322\363\200\240\017+\220IYq\274\303\005\275Zm\241>\331\260\221\272\330e\315\242\260/\273\301\321\r\322.>.\002\267Q\021\256\004PV]=uW\231\047\010*\322\n\362\223\"\272\345\226\244\236\225%\333~\252&\244\016\266A\323\303\332K0\357\214p\333\333\235\301/QY\276x\335\331sb\r\330\312;MH\310\266\303>\251\033\232\"\337t\303\047\336\341\n\037x\227\224\306\354\366\272\310|I\243\346@\000\225%o\302m\020%?KU\205T\252\273S\014O\005\340\236\017:{\013\336\301\374\375\274\225@\214\303\321\251\313\336\3430\005e\312\235\355^\362w[Y+9\016\255\346\204\270\206\352g\206\2153\007J[\304%\2723\263B+\213\240L\250\376\023\374\354\303\346Kv\360\311V\213\002\336\351\362\034\333\211]\220\365!\360p\000m\205\350\362\343)\256tO\360\362}\005#\022\244\342\331\321\322\237\271\010\304sUY\325\006t\311\212\225\266\315uRI\"n\241w\242^\213\"\007\353\206\213E\273(p\372\001\346\367\211\314\210P\262\216\222\003\333\234\245\333\247\307T/]`\036pUW\245k\353\027\225\243\021\246\217\310\204""\213\034\215\203\343O2\225=\302n\240\3061?+\354\340\247\004\366N\267\250\276{\261#6\203\264\034\267yg\301!>{\"\342\035\277\251p\014\340\0471vJ\007\337\036\027E5\\\215ee\005\365\232\277\223\215\037\305\332D\340\000\310\302\345N\3221f\306\004L\342`\263C\304\373\2246o\237\221\241\226\202\030\305}N\375Ar\327\341\236E\252\357A\021N\210-;\2743\311|\357\003\016\272R\020\014\366\307*\363q\010\177wU\026\014\257U\217\353N\232q\030\235fx\323A\010\216M\324\030\307\350\206\233y.\251\276S\332\2255I\024\177:a\233\301\266\346\256\334\261\"B\335\335\324\264\014s<-\257\201I(\346\020\345J\372\t+\343v\236K:\301*\256\326.\200\2701\031[\264\222\001V\360\377ZJ\023\047\315\\\303T\347j\232E\262\301\301Q\005J\021\214\302\302\247D\0168\304\221Y,\207\250\335\373\341\034C:\245\001\025\341\375!\274;,K\301&\305\216.g\371\201\214yS6\217\014\250(\004\350a\312$(\365\025n.q\002\037\202j\225bi\254\236\342\\\314\270\304\021>\202\036\207F\310\340\032\020\232\323\226\310\367\021\275F\210?\355\345\005\326\202\\\207\341b\331=\225\272\265;5\261\355k\315\210r\242;\324\374\273\371\035\246f\005\306`:\243\230\027o![d\316\0269J{\355\267\365\340\215\343.tVZ\220\303&Gj\216>`f\225\344\0231\315\021Q\016g\345\035\234\3359\220\371 \362\266\345hh\377W\357\351\270\254v\221\211\341\353{qw6\235\360\336\2706s\253\257\374)\347\212\255\020\376\2379}%\2103+\213\033>g_\\\224^E:\"x\245\344\220]_\352D\025\251\002\177\233C\277\213\215\003&\017\232|\047G-6@Y\256Z\217\370|\014\272\335\351M\204\223\370P\261\335#\231\231\330\227\231\357\003\2127\n\361\371\317\213\047]\027Cr\226\247\331h1\220\340(x\214\014:\027\345;\301\243*\234\206\215\306 \306\0233\0365\375\315\000\357\232\203\t\367W\267e9\303\226\214\375<i\3328\324\006\335\324\226;\376\250T3\320\272\361b\223y\343\262\047\264\010\276\213\036\207\347\326\344\224\265\345\261\343l\220\347\221\340\335`\212PW\333\264\325\020\272Q\230\365=\230\240\375Ny\363z\243`\374\331|A5\021\346\001l,\207x\272\256\306\205\274\302\345^E\177\222\363\002\245/\207l\204;{\341\002\255\307Z5\3110\213\253\002""\337\006\261\335\340\340M\226\3178\376\314\233@\010\222R]\355\0379\3679&,\326+\001n\005$\rZ\251\216\337P\252c\017\356\301\212\2258U+_0\354\262\221\335\364U\236r=\013\325C\254\022\372\240[\237\001\370\026\2454\004\304\255/\360\366C(a\262/\362\305?\300%Z\301\350\311\252;\211u{\303\353\355N\024\335.k<&\270\\k\237K/\311\273\245\215\022\035\224w\300q\014\230f\2657\020?\305\245p\273\214:\346\204\322#\032\322O\233RCc\346\330\014t\250\265\001C\253/4\246A\257)3(\212\255\217\314#r\375\337 F?n\216/H\377o\343\222\322\003\350\360W\346\253\274\231\247\000\302[\267fW\345\250c\324\345\215\230\324e_J>\006v\226\375^U\216p\371(\336\260\365\205\355\r=\257_V\242p\365\307\336\240\365\205\355\002B\263\013a\350\225\212?\302\241\r\210\212\243\226\207$s\217\367\221r\250Xe\226\235e\232\215\211\036\003\335w\016\030f^\373\316\2649\375[\nJOr\356m\2079q\033X\341\021\224\034s\211\330:A\261E\212\307L\242\301\002\207\261\307\334\0220y\246\204\327\322\177\375\026\331\t\363\326\007\225\\g\023\321\310\365\033\207h\263\332\t\313\302\3137\3358$\232\213\202\363\037\254R\366YQr\nE`\336\232\257\006\177\031\273\365\336Xk|\24259\325\272w\277u\377\301M\2733\310\215\370\2741\320\360\367m,p1L\034\251\337a\371\0258\307I\310\\\255~^\267\365n\002$\337gY\004,\3736\010^\266\235\242\263\261J\342x\337\271\037Q\2576\211U\336\245\220d\365\257\014}\251\242\324tcn\200\010\022\222w\356\244\330\213\361\223\0072X\336\257\254P\210@T\326\017\225\343\354\032\016T9\231\375\221(\263%\260\371\220\227\271{J_\375\007\354\321\036#k\247\371\3213\256\347\350|\304|\270\302\230Q\351\275\265\312\002\230\243[\335\355\373o\375\341\351\3124\034B\212\t1\001fXu(\326f\230\tvq\326\270\334f\221\035\306G\306\242\021\024>\3458a(qB8\354\031\003\344@\353\374\263\267;!6\271g)]\230\311\237(\364v\237\363\3534(a\036.\246\267\304va\2713\203\334\2071>\377\t\330\260(\002\267u\047\337\363\230\236\207\342\277\002X\342r\016Y\317L\241\217\021\226\256\323z\256\315\265\272\264C_\364\242S6\221\034\025\021\010p\227?\207\350~\310\261;\317}\241ahk)\025\345\335%\177""\235\357\266\307\204\n\374^b\376\264\261n\344D{\017\344\261\367l\\Fc\350?\317\340\005\264\225\047\270\326)\047\366\213\370\333`\3353\261\003\274sr\331\236\230\376;\024\004\332\242-\334\025\233\265\341eS\226R\310P\217\210\212\024\270\356`\275^ \016k\313\255,\005\231\214\2763\306\250\374|\333\"0\344 o\306^o\0268-\177\320\352}\223\272\261\265\337\226\332=\035\340\302\234\372\010\010\242\243N\007`\225\037\325Y\215\177\t\275\372i\375\323\006\210,2r\222\344r\217O\300\232\3566\203\3559\371\037\022,A\201S\330D`\250PYg\346\240L\376\006t\007\355\341X\346\r\346\"\270\302?\355\356\231,\021Ui\177\316\377\003\333\r`\307";
-    PyObject *data = __Pyx_DecompressString(cstring, 8475, 1);
+    #elif (CYTHON_COMPRESS_STRINGS) == 1 /* compression: zlib (8792 bytes) */
+static const char cstring[] = "x\332\315|Iw\033\327\265\256\000\202\215,J&\032v\242\034\003l-\307\221\003\222\"-\371\332\271`k%\261#\000l\344&\206\013@\201\204\204\276\n );7\036b\210!\206\030br\327\302\344\255\205!\326\312\004\303\032b\210\237\340\237\360\276\275\317)4l\245\347\344%^\026\252;u\352\234}v\363\355\346\320\255\350\356\337\237\272\323\341\227jD\377\374\321S\367\177}\251&\323\271\263\203\270z\342N\307\334\377\025I\247\364\370Q>\235\327\334J*\352\216\306s\324\360\374\355x\312|\240\351\271xT\215\3664v\247s\327>\357\277\327i\371\371\0376\225T*\255\273\025M\213\037\245\334z\332\235S\225\350\357\322\251\304\231;\311\203,`\220[\361\244\232\322\376\361\177T\r\257F\322\311\214\242\377\343\177\013j\\s\253Iw8\221N\047\303j\356(\224\214\237\352\371\234\032\312\344\342\021U\013\341K\241\227J\344\321\377\333\333\0055\362hGI\034+n%\355V\022\351\210\222s\207\363\261\230\232\323\334Q\305\235\214kh\255\270\023\351\243T:\227T\022W6\306G\022\351\324\221\252\351\241d\032sM\247\342\221\220\226\017kj6\257\246\"\352\243g\251\202\222\210G\335\311tT\375\310\255\236f@\031\020j)\262DT]\212\245szNI-}\344>\002\241\314\306\332\261\222Q1\037\267r\212\211|\225\326U\267~\214u\336<\323\217\323)7\356E\325D\034\023St\025\264$\352\243\327\0345J\271\237o?\377\335\352\047\253\274\0269\225\270BscD\221\004\226\001T\002K\204\363\361\204\216\336\365\263\214\252=r?\213\271\317\322ywJ\305\270\260F\031\264\353}A?VSnM\325\351\304\275\304+\252\350\361t*\204\327\343\251\243%\311\004\361\202Jo\203P\232\372H\211FCh\247F\322\211\004=K\247\264GJ8\022\215kJ8\241F\343\205\220\216u\003\371\334t\256$\323\371\224N\223*\200\236\231\264\246\345\3439w\032<\242%\323n]I*\251\343\364#5E\357\036E\342\2328\213\246\322x#\246\344\023\272;\024\312\251\321|D\r\205\334\321<\217#\225N\375\016d)\304\225\004\236F\342\251\270\036\n\245\362\311\314\331\243H:\247>J\342\265\270\222\313)g\356\230\022O\210\251\307\223\031\254GO\253|R\321\217/4\310\344\322\231P\357$:7\316\342j\"z\323D\264\\\344\343\360kfE\320\357c\372\320\307\351\014\023)\304_\315\234\235\346y\212""\364I%A\034\007\016\020\203\215*\272\362\350\222\247\202eh\315\205,j\217|\301\315g\317\266\023\211xF\213k;;!\274\377\305\237\376D\207`\220\177%\213\356\355\321\025\251\213G]\315\021\n=?;\305\277-0V\350+\365T\017\250\261PH.>\310\014\222\022{tO\216T=\256\253I\272\021\245w\360_,\237\212\320\021\2174\363-A@:K*\361\024\037\323\321|\202\237\245\224\2448\322\347C!P!\0249V#\257\264|R\\\311^\350\224XW\234\345S\231x\344\025z\330N\231\355\n:\221\207\372\310\346\225\204\331\255\311!\235\263\010KS\317\r\365\224.\300\352\235\241h=C\357\234w\337\323I\3561)^\267t\0362\245*`ssQBBK\320\345IH\262\252\222\310\034+\212\326\325\276\274\254\212\026WRX\206\270~\234\004!#!\375D\250*\361\340HM\3436\256{o\362i\350(\247\252\2574E;KE\342\351G\235ah\341\260\002\342%\342j\256\257a\030\237\243{a-)\356_\270\321i\250\251a\025\204\304\277\020\324w\022$U\"\257\326\327\372[\335\240\236\257S\300\027\276\330\021\t!{\275\"\021\211$0\251\0208\006\332\222\006\035y\205\3339%\232\206\262\025\275\234\277\226\275FH\265Dr9(\031\025\267A7(\241HN\305\352\220\300\3665\355m%\372\274p\247\247\251\246\253\031-\032#\341\301o\256G\221uTC\224\330\224\177\210G\204\211V\223\031\375\014r\007{\240\202cY\207\253\271\034&y\232\tiIh\232\220\n+\020\213\237\252\321P\326d\233XB9\322b\211\264\242\257\255\306\310$\351\322r\304\243\020),s4TH\047\272\203\305\000{\357w\230\241\357\246X\320\276[\030@*\252\236\306S\370\016\206\334\351\217\270\004K\001V\226\007y\247\303\2318\027\246\222&\n\026\324B\371\014)\004M\374\274V_\275\242W^)\231\214\262\302\277\253\327\032\316dR9\r\341\335\\R\305\347sP\2509\r\354\000\330@\230\201\254\251|\r\362\230\017\343]\"\032\346\r\004\200{X\204T\010$\0043i$\313\200$IX\0040\020\226\036\342\223b\273\036\212Dc|\314\230\307L,\225I\345\331\000`\2652\231\320\211\032?:\326\265\014(\225Ig\004\013t%+\254\350\221cySJG\317-\223\201\345\255^\233q\316`d\263D\233\316b\023\327\345r9\2609\346\257\036\001\214\200A\216\323\260\235x@\372#\024\313\245\223!EO\322\242\361m\232=\t\025_\364\254(_\213\205\271p[;\216\307\200E\256\352""\322|\334\327\265y\263\267/\260\203J\003\206\202\224\023`c\304MYs\360\017\267\020\047zR\234\244\344\241\363H\013\351\260/\tb\027-\035\313\201\3212\thc\025Z\224\001\206 \236\256\344t\026>\372\247\351\351\014Y\274W*Nsy\200\235B\274;d\234s\217\241\002t\253\002\266Bg\251\250\036\342>\360\017\246I\310\265\236N\300\220`\t\363\031XXz?\257j\350\341\364\224;;\005\raS\201\306\316\304\331_~\266\264lw\212OJ\276\222\377gK\3336\374s\256\350,\372Z#\357\026\263\255\276\253\266m\274\344o\331&JJ\353\222\263+\237\312\007\347~\370)\277f\236\365\336\233*cP\323eW9P\316\3762tkp\004\303p\024\275\255\221\321\342V\311R\032/\205\313\003eo\031\343r\226Vpa-\317\226\267*\326\312le\243\022\255\316V7\252\341\232\255\266Q\013\327\255\365\371z\270am\3146\320\330Q\232+\005J\271\262\243\274Z\316U\034\225\345\312^\325Q]\256\006\252zm\271\026\250\345\352v\232\251^Z\306\020o\337)\256\024\025\372\344F1\\\262\364\234\274\3717\267\232\326\246\347-\007)\277\337>7Wz\323\363\257\231o\266d+m\224\024\254\376\3244Q\333\201\217\306\312;\025O\305\333\307\001\271\322D)\213\301\254\241+o\333\346,\255\227\027+\026\356\027+:Y:)\307*\276J\240\222\253\332\351=\2558W\334\307\010\016\313\233\345lk\204\310\031)\331[\243c\230\225\235\256\327\361\320\337\271\276W|U\266\227=4\200iZ~\360\300/#\267\336\271C\204\337\306\210\224R\2665z\257\250\024\363%_k\324Q\362\224\326\312\350\315\316\203\262P7\203\245\375\262\247\354m\215\215\227\016\230;\306\234%o\3135S^)G*N\220Ji\367^\320\343\307e[y\243\254\2245&e\270j\255z\252x\005LX\312w\036\370Z\256\373\350\370q\005_!*\3301\356 >96S^.\373\313\n\235\200\036\217\260\010C5\245\366\2721\321\3105A\002\372:~\236PG-\333;\305\371b\2644[\332\302\047%A\274\305]4\301\314c$}R\310F\212\226\"^\226\0074\372\331\002\232\314<\370e\224\344\240P\014\022\013\262p\216\227\276\255\214`\310\017k^\"\327P9\214\021\202\360\275m\\\206k\261\222\306Z\2375,}\213\251a\022\007\030\377~e\216\271\342q\315Z\233\005\013\305\352\033u\265\261\334\010`\016\216\346r\363\300\010\356\033\373\007\264\276:\232\007\261\340v&\3261""\246\333\221R\r\314\362\030C!VTk+\265h}\266\356\243A\021y#xc\001\\A\254\367\242\026\254\333\360\t\020\344~y\036#\266\361R\330f\230\253V\321\312\005\366,\240\225Ut1Z\374\002\314\031\307\027\026iu@\214Q\301\241G\345\203\212\027ks\251\306\332\000\253M\202U\327\231\211\361\344\204\371\007OO\370\211\0052\201\2653\237\220\210`\005\301T-\374\314\2224\264\261`s\305\000\272db\315\2266\321\312i\256\334:\330\3571\311%1\240\275\215\037\027$\215U\344a\331\007*YA\326@\345\244\252Ti\021\260\274\207 \304Q\305_QA\204\203\332j-\313dx\325\3445\246\356V\271\177_\371\0202\024\304T\347@\207\023\260S\276\356\373\227Nz\274\364M\271\300R\353\250\256\2105\025\267\374B\036\314\336\267KN\320%\002\231\203@\372\212{\230\261\037\n\233\006\0009\035\274]\034\204\264{\240\272@\207\326\310\335\342!&\035\3409\211\211\243\351\355\242\275\270\000u3\014\211%\025\266\t\2554Y\265\310%\337\253\333Yy\335ibT\203?\373\177V! \276\"T\013]\204\213V~\327Rr\260z\206\200\210\017\n}\350\021\362\344\303\212\345x\240\n\253*\232\356\350\335\242\277\250\202\276\032i\007\214&\\\031 \225UQ*\331\266|\350mw\372\223\023\270S\\\345\257\331K\363\370\200\305\354\305+N\302%ki\001\353=JK\353\007U\034\244p\350c\020\372\236\211+\345,i\r\222\235\025h\307\r^~?\251\221l\313>\211F\343,\002\233\225lk\314\005\325`\205F\265\262\260\270\252A,\005n\356H]\337ws\013\213y\037\2238\250\2562\345\\\365@\275\000\231\31577\232\252\021<0\016\2761\276\371\316\370.l\204\243F4n\304_\031\257\262FV3\264\237\214\237\376\376\313\255[\377m\365Y\333c\023\245(\367n\251L\240\367\211j\2566\016\033\202/\200\2511?\022\370\003\223T\342&\311\206\312\346d\034\354a\251\332\253\236\177\212\334\270J\273\240 1\004\351\346\243\252\277\252\\\224\233\375\332<\004B\203b\370S\203\365\037\221\331N\047Af\001\333\240i\3166\245\262\262V\3461\314\001&\372\310;\305Y\310\210\"\033h\222\256$\247Yz\270\304\212=\200\007s\320\212\263X\024\241\214\262\275o\016\200?\202\230\300\n)\333\313\225\365\350-\207\263\365\356X\313\356h\343\316\037\300t\237W\235\325\315\252V\233\203Z\273\335\030o(}""\255L\200\343\204\275\037\220\324\021b\375\240\274\rrl\201\314\244:\203\265\221\372\335\306^\323\336\234\305*G\014\177\200D\363o \372K\201\r\244*\370\033&\367\232L\2644(\244\241\311JA\307\256\202\035\207+\177\203\232\227\372\227\204\2625b\207L\255B^\206\313y&~\240\372?\340\247|c\243\021mz`\003\002M\315\010\354\031{\373\022\255\021;{16\027\221N\010\377\020\311\006\014\363\310$\313\0351\373f\245P\375\032\353uRW\352\047\r\245q\322T\232\005\230\022\343\340\220Xa\rb\372%\246\267\215\311\221T\265F\000\004\332\030\025k\234S\360\316<\344j\n-\030\311\320\005\343A9p\014u\007\346f\253f\001\317*\264\022\227\016\341\254v\033je\251ao,\201pK \232\021xa\274\370\332\370\372\033\"O\241W\330\207\204\240\223\331\306\235\307\020\361y\310\307\007\214\000\010p\264\356:\244\375\376\202\215VoKOkt\242t\014\246\030dv\202\200\237\202\221\346a\373\246\260\370\200\"\367\371\202)\326\036%\271\233+\357\t\034\3253\362\336i\376\252i\214@\251lK\253\276\310\240P\301z\372\316\017\031\223j\363-\033\275\252\tU\047\231S\202/;A6\001\027\202\302\266\220\006<d\311\024\306\352\240\352\255\356\326\274\265m9B(\204Q\000\233\365\362\022\264\312\t\340\300z\335\323\337\347\233\316\254\247\237,z\270G\"s\357]\262\205\023\322\221\200\354P\207w\215\273\357\203\265\007*+\225\010\313\332I-\316<Wh\372\23310.!\030\311s \202\335\260\317\301\214nV4X\331`m\000#|\330X\003\334Y\351\260(t\347_\215\277~\337\032%]+\305\335\274x\314\342v\345\005\033\205V\377O\033\037_\206V\324!g\005\306K\363l]\347\253QF]\312%\203Z\253;\352\253\365\263\346p3k<?4\016A\225\220\021\372\301\370\001\215\307K{\254Ts\206g\005\244\337\204R\234\253\007\033\003<\213\325\346\231\361\342{\343{4\215\030\021\350\177(\377\204\221\200\362\327\r](\377\035+\016;\326gtxf}N\207\347V\277\365?e\024d\r\226\313/\200\203l\000\224J\273wX\0041\243\254J\207\337|X\263\300Z\321\306\\#\210\027\376)\304\3717\216\202\374\256Y\250\240\315\212NvM\0100\213r\237\334)\246\304\\bd\310\206\331\244\2655\235\373\311\036|di\235\277|\300(\201\\\275}\351o\016\325\216\353I\2542f\036`\353\000""\221\375\326\370\026R\003\022\250\206\032k\331~\0035M~\347\223\352W<w\2054\373k\030\033\326A\237A`\236B\037\026\330\037e\375\301\372\251-\237y\205\266\222\026\355\047F;\313\325\275\232\275\266P\313\312AKs\2043Be\021\210\367\246\264\337\017\245V\332\255{\353\273\roc\007\226l\335\010\004\215\240\320.\264H\206\0226M\250\"\315g\1777\007\030\272\257zX\363\325\016\353\276\372a\303\3278hz\233\273FPL\027\030\213\3720\302\221\376n\332\222\\S\214\037\314\271\261G;\324g,\355\322\227\034`\257t\262z\033\223[\352Q\207\213\306s\277\341\027\003\006\267\200\2601#vd\034\035_\242\364\t\231\237\267]\213B9\365\331\256\035a\317$\241\245!\0200s\233Q\303(E \274\270!,\324c\310 Y\331\t0\360B=\327p5\374\215\024Tjkl\0220\303\005\031\275]\233\251oA\352W\331\355\035\245\221\t\366*\340!\300\344\024_\350\004$\333RQ\022\200\264\013\317\336\001\310ceW\220m\357*\233M\t\256:\204\032\353`:\377?\233j\367\341u\346\331m]\006\220v\324\275oj$Y\270\360\377\304\244\210Y\334\255\374\265\366\021D\342S\00286\022\177;\026@\340\201\276\360\227x\300\216\257\264_\000\216X\003\303\365\020xZ\250\335\225Z\244>\331\270-\350\231c|\246\263\213\274\"\003>\221\232KFp\306&\215\311\217\300\246\001\300w\027\024\322@}\245\036iL6o\023B|\243\207\346\007\235\365\035\016Z\275\335C\212$\351Wu{\355C\352\326Q_\256\357\211\207X(\210\023\364!)\3036\321\343w\360\003\"5\247\264,\207\215gM\377\233\321\343\367`X\007/\250\263\276Y\327\240s\017\233\317\010\004\274\321Cg\307\224\r5\302M\333[>\314\261\305\274\242\333k\037R\267\001\0261~\010J@\217\202q\323F:s\025\202\230\203F\244\311\370\311\342\354C\210wd@\307k\336 \047\207b\047\213Lqr\357 \204\333\360X\327\330\271 \027\177\324\311B\270\010\004\265\312\341;Idokl\232]\324a\272{\205}\001\254\033\3555.k0{[\354b\223\371\336\004\3439k2\256\351\205\212\244p\346\047\225\317j6hUZ0\047Ey\\\374\200\315\016M.\333\356\032\212{\305cR\253c\020\3069\210\216\003 \313\034%\360\362\002\2071V\312Qh\265m@\277-\000\336yLr\020\353cc\007f\266)\365\207\257\364B\000k\352j\266\343l/2\014\013\003\206\222\354\343s\344""\333{\332hE@\332\306^=\356Fe,u\234\025U\247Y\217\301\310C\311\235T\342\325lm\270\226\005,\3106\206\033Y\001\r\204.\022\266\342\245\361\222\370\333\364\026M\022\336\373u$l_ aW\347\220\2076b\222\223|\275\025x* )=g|/~\3140\353\217\340,vn>1a/\305\221\3752\3142J&\027?\021\016&\0058t\224\307\020\365\256\372$\027\216\003@\233\245\323\262\214\005m\301%\271S]\251\036\303W\223\312w\200\3438\243\322\301\310\363\360\351\0132*\261\t@O\312Sc/o\240\266\212\211\216\327\303X\325M3\314\001X\017\320E\206\270=F\223\271kF(b\034r\355\031\367\034F\232g\217\236\005C\370Y\024m\0130\006\332\224\321\311@5\317!\320M\010\241\243\023\004\365\212\216\347e\340}\307t\010\257\351\234&\260\301\001\037\201\362#\220Q\322vv\306A\021t\376\230R\003\355\253{\271\333\262\217s0\242\033\351\2171\346\234\347(\377\242\264\267\335\020\255\244\004E\265W\3715Bn\024\377\210\362\367\205vt\324\327\031\177Z\370\305\240\361<h\276\373B\0301\221j\260\300\252\016r\350\003\316\366\\\331\017\361\362\260\314Mv\264\266\327\364\303OE\274\177\212i\343\243^\356uD\342\004\366y\232\342\323\035\030\266\333\301O\302\303\"\240h\304RF\212t\\\237L8]\324\327\250qg\026\337^\346`j\004@c\247\261\320\320\233f+i?\377iN\352\275[\256q\001\225_\263\253(@!\247\243(\256\316a\255\261\222\245u\233\363\0002d\341\021n=\305\302\047a\326}\306\302c\020\373G\020\332\317\001\024\300N\016z\364\320r\035k\0227\326w1\225e\330\264\236X8-\362\021^\047oa\253a\245\201\222*tI\324 \003=\2579\247C\301\034\235\343\311\320\377}\251\273\356s\250\322A3\362*\260\3130l\307\002\257\245\265\346i\335\031m\335{\257\0340\336\377\270\252\001X\347\200:\370\243\023,D*\347\214\204Z\365\020!\336\001\047R@j\262f9\027\370!\345\264\302j\201\314\362\232\214&\017\201[\207!MvR\003/\300\320\005fs\n\237H5`\223\362\032\345\024\202\031\177!\255O\221\220 \023%\202\336\326 B\302\031\3155\234\320\3541\350\200#\301\272fW\203\214\355(\224$B\217\035\305\177(\205\266\047B2\304\364\366\301\235\361\264LtG\\5FR0(\302\354m\333\3579~b\221\340\307G14o\353\366;}9)\216\225\032\223\204\335\026\240\374ml""\310\027`\343=\335>\205\0336fo1\313^\000\213\"\240&]-\001\020\027X1Q\014\347\t\230\326Q\177\332\330gSv\003\222\0343\306<\025; @\260:\200\005 \360\264[\177\002\261\373\004B\327\272\001CP\034y\237\3479\3524\234\3632\231\347\352\201\200\273\215\047$\276\360\363\276{\2636o\212I\332fo\335qo\326\n@C\372%_\274\266\3159ls\256\3430\343\203\253\246r}\233~\214\324\356b$@\270\017 \023\335 \257\225\205w\270q\306Q\001\n\t\334\000\244\3729\344F8\265\005\034\277\014\204cy\003\337\335\024\323(\307\34250\226\316\352\047\014\322{\245\353\341\024\310\340z\267J\304\346\340\363\202\034\"h\2210\022I#\231\222\203\270\010@\336\343\354\301\036%\t(\261\037\226~\336\020e\016\350F\024\243\\\221\351\03033\3159\264\240\314UQ\000\377\267`-\312m\313\224\342\215\017\255l\372D\2167\314\361\243WXIR\245\363\300\353\226\033zp\201F\335\344\324\014[\334\331\232\217\364\341Q\371\257b\036\307\345W\264\206\302\223]\226\372,\316\242/\372\331\000L\031\004x8cG\024\366\025\370O\204F\276o\375\232\327,\"\023\261\315\020N\351 \3379\316\027.\202k\037\302\312\262\3210S\026*\207z\314\331\332d\271\300\263\232\037\037$\027\206U\375\277\264\353]\3161{\004{\t\324\265QNr:Cxa\"\037\034\205\332\201w\327\214\032\0011q\3423\231\026\022\251=*\276\030\340l\337 hw&\323\206\234\234\231\223\031\2719^~\322\234\323UOu\025\3028+I\313#\047\315;YRDz!/&\315\354\357\220i\277\2344^+\234\334\026\371p\245\335y,T\346\0072\376%\037\267nS\016\313\337\351i\201\323]_H\344\327m\352\273\251\237w\356\025\343\360!\266*\227\215j\231\201\252iV\217`\355/<.0V\376@\016\372\255&vy\027\234\227&\300p\273b7U\224\000e#?S\374\315xw\261\2420\\]\3477\216\260\350\303\215Bs\337\010\004a\371\214;3R\005\r\313Fs\265C\206o\331\376\336\336\322\334\022\"#\264_R\215\231\345\232\207#\014\047u\025\330r\023xx\222!-\230\347\007\343\007\302\226m\263\351o\001\000\211\334\303\224Pg\366\\j:I\271\313 Q\327V\273\306\251\000\351W\215i\245\246\262\270\0144\326)\032E\351\207\276\201l\302\317\360q\374a\267\261\326\034o*\346\327\035\224\332\220YMa\253)\233\275%\335\003\235\203\3179\030""\232\215j\214\326\210\337\020\220\242\337`\\\357,\366\203t\nt\036Vv 1O!\274Gu\177\375\010\3005\326\3645\0179s\"4>E9\241\364o\212\023\367\251\374\351\362\004\270vB8\0103\200\345\204\301l\344;\332\373\224\264\225]<\221\251Z\202o\264\322U\324\234\326\235(\3059\217n\236\264m\302E\334\346\200t\200\303w\257\200]\366\360\356\247\315\260\361\034\356E\047\005.\242(\261\226|gGV\372\220{\363c\335\323\272=\312u\023\016\256\277\240\314\333\217r0\363\034\201\2636>\242\016)\32148S~\210\317\035r\260\311Q{b\006\264O\205+\300I\360\341\237\263\235\254\353T\317\350\302\002?\337)>\345\204v\234\363Y\346\322\375\252\320!\000\237\033\376\232\263\223\262\031\256\235\326O\033\331\326\315\361\"\200\036Jg\0103iB\227a\274|\332\314\336\364\364\255p\335e\031\245\376\257\\\361\3642,wY\006\346bg\227=\275\016\277-U\262\035PIut6H\346\047\0024\367!\267Q\263&\201n\234V\377\247\376\202\203\004P;\376\213\250\316q\353\234\206\243\213u\364>TW\340\037,ru\240m\355\306\033\344N\026 \227\021\263\262\354B\213U\016[\370dP\322\"+(\257\370\371\345\035Yb7]\266K.\352\321e\323\345\031\211\2049\025\360w\252a\241\240\302S\252\375j\271\036\030\017\036U\225\326\324{\354\311.\200l\266\3526\220\342\274Ty\203\354\364>d\027\177\27755W\371\264\252p\035\023\225\001d\333o\377\376S\010\252\006\235\n\007\275\276\336\3604\274mY\236G\240x\215\231\357\355o\310>~\345\\D\247\276\326\305\023.-\2640\326\211B\360\010\345Q,\374\000\254\235o\370\032A\254\332<a\035\22134A\236\353=\343\275\217\321t\220A\324B=\333\2605\266\201\274\347)\330\2051\240)\2653\276\2072\026\t\303\264\221\316\032\331\323_n\335:\263lQ\212p\313\372\027:\374\305L\030\036\322\341\320\372\202\016/\254!:\204\254?\320\341\007\253b\375w|\221\262F\224u\234\362p\362h\270\2323\274\233\260\336W}\226\0227\3061\276\214\317\346\214\\\301(\230\365K8\370\254r\0142[\372%\035\2764?\036\246C\330\032\245C\324zD\207#\3531\035\216\255i:\244\255\031:d\254\047t8\261\236\322\341\324zf\375\017\037\035\363Y\001V\233\3120El/{\345Z\3165\003\315S\343P\304\333\024C\021\3110\254\246n\350y#\177\206N_""[\266\251\357\355n\232\031\007\2779\320\257\351\360uw\rqP0\372\177\303\007\337\212w:\271\244\214\221\301\352\340\313\257\215\327?\032?\212\005\222y\365?\322\341\217\326\257\350\360\225\371\341\010\035\"V\225\016\252\271$q:\304\315%\311\322!\333]\022\222\007\353k\353\177\360\310.\343\231\213*\254\rkgo\271\360\003W]\205\315\332\002R\362\303\224.p\305\352v\303\0167:N9\r\177\3135\216\377;\021\326\303\252\257z #\275\3332d\340i\2179\270\342\317\322z\233\023\262\244\177*\375\010\337\374\233\332\217\r\017[\322\007\357\211\322tX?{o!\354\224tA\311?\2320\226>\255/s\n\315\321\220\265\353\016\240\240`i\020Pr\210\313\271\347*_c\366\343\300\271\007\3542hT\240\177\257\370\022\335\300\247_\007@\236\000#\213\022\026\257iX)d?\323\3341\213\340\246\330\005\315U\356\303\262t\313\353\336\023\005]\347 1U\264}\310\350zY\004\324\211\207\047`j\010\364\372.\\N\227\357\303B\331\031\277(7==\327\363o\312/\253C\260P9\000</\215\347\233J\001k\047\261\347\240\210\212.\310\262\264\361J\204\243v\203\200HC\230\236]\004GE\003\002I\217\201\000\310g\333\2077\377ms\240\371\230=+00UN\264\271\006\370k\216\340\254\201\343\375\225\030\027\tL\001\205\373\353\212(\021~\301p\365!\340V\266z\227\313{=\347\312\374\007$\225(\277\261c|\370Y\335\177.\316~\356j\332,\001\244\251B\306j3pfF\031\301\230;\003\270a\007\317he\221\300\027e\225\322I\341\n\005Y\264K\325\tC\014q\030\300\237s\352\230o,\360b\262\242d\230*yym/4\034\242\254\230x\343P\226\274{\332\242K\263p\270\177P\223\235\034\rU\255\211Jk\021J\026_h\2178K\375\237\231\342)lr\351-\325\343\312\242\210\237*O\330\375\261_2\370}\031`\263t\273\236\355\020|\223\001m\177$\233\212\304\355\346\211\250\332\035\035\227\2334\372\266X\220\010\3701Mbx\200\2355\246\245\353\001A\037V \223\262\374:\310\325\315Zu\2516Y\267\220\272\330c\315\242\260/\273\305A\034\322.\036\256\210\267PE\262\004P\346\216\013\352\256\274@\020TdO\344\047E\020\317)I=\047\353\327\275TZI\035\354\202\246G\325\027`\336Y\341\266\267;\203_\241\r\033\342u{\317\2119`3\t7!![\220}R\047\007\027\234\360\211\203\\\356\004""\357\222r\272\335^\227\231/i\324\034\010\240\032\355m\270\r\242\376i\245\242\220Juvv\006P5\274\353\375\316\256\223w0\177/o2\021\343\260u\212\324\3679\032Ce\003\366v/\371\273\255\314\225\034\207V\263C\\y\247\007\047H\224\266\210KtgfF\220h\033F\240\366\023\374\354\243\346\013v\360\311V\213j\346\351\322<\333\211=\220u\021x\330\207\266Bt\371\361\024\227\375\307y\371\276\204\021\361S%\361h\361\317\\\021\343\272\252\306l\013\272d\315\314ag;\0313\021\267\320;\301\275e\221\220v\302\305\242\37558}\037\363\373X&~(sI9\220]\271#eD\024\217\347\231\007\034\225u\351\332zE\031m\230\351#\312\002D*\312\306a6\231\327\037a7P\343\320\246\031v\360R6?\330\335a\320\275\010\212mB-\333m\336fq\204\317\236\210x\307o\312\034\003\370I\214\235r\343\267\307E\205\021\227\246\231)R\275\352\355\224&\214bm\302p\000d\025w\047\003\0335\242\002&qL\335&\302\232J\2337V\311PK^\214b\2063\234\220\334M\270g\341\312\273P\204\023b3\027\357Y3\336}\237c\313\274C\247m3k\236l\302\337]\227\325\323\033\225W5;\3158\204N\323\274\003\203\002i\221\3068F7\334\314q}\371\335\342\236,\320\242\370\323\t\333\014\2665\367\344^&\021\321\357\346\351e\230\343\211\334\2633\2177&\344\3608\261x\236K:\301*.]\317\203\270Q\031B5s\036f\216\343ZJ\023\047\315^\303T\347\n\274EN\305\306Q\005\312\204\214\302\302\047EB<\300\001h,\207(d\374\341\034C\332\245\001\025Y\214!\016(\212\272\270I\261\327\317^z C\373\021\031\364\024U\021=L\231\000\245\276\304\315\025\256f\200\240\232ui\032\253\247\030Wv\256p\204\217\240\307Q#\320\340\202\030\232\323\216Hk\022\275F\210?\255\245%\326\202\\\224\342`\331=\225\272\265;5\261!p\243\021\341\254\177\240\3717\343;L\315\014\214\301tF0/\336\\\270\314\234\035\225\273\271~[\363\3378\356|g\245\0059,r\244\306\350\003fVI>\021\323\034\021\265\201fz\305\336\235\003\231\017\"o[\216\206v\006\366\236\216\313\322\037\231\377\276\276\027gg\007\016\357\232l3\267zJ\237pJ\334\314T\374\231\263t\2028s\262\322\3433\366\305E\035Z\270#\202WJ\016\331\365\225NT\221\266#\354r\350w\271~\310\344A\223\357\344\250\347d\001\203p\325z\304\347#""\320\355no\276\237\304\207*\017\037\312\004\314\201L\360\037R\274Q\210\317\177^<\351\272\030\222\2754\315F\213\201\004G\301\243d\320y\207\202\035<\252\302i\330\252\017b<\321\306\303\246\267\351\343\375\2240\341\336\312\256\254\332\330\221\261\237\307M\013\207\332\240\233\332r/(\325\255\372Z7^l3o\\\366\204\026\301s\321\343\370\377@\346\366\257%\350\214\330\354\332%\350\016\247\275Dna\246\341k\370/\047\245\367W\023\257\227^Y\246\326\344\224\271u\270\343\232\221\237\026\347\215\204\212P\356\273\264e\027\226D\200\240}\030\354\203Ne\374f=\337\370\263\361\234\ne\214C \022\016\210u\035\263\013Y\230\313}\260\376\314\367\0052^\016p\t\245\367\202+\"\366F%\301\240\224\013J\337\006\337\336\340\016O\226\3168Z\317\373\207\010\300SI\366\0379!>&\354\373K\341\n\010\000\3577\023C\277\241\304\320>\234\25153\233\256\226?g\220j!\224\341)?\341\"\047*\222Y\047\254F\267>\205\233P\220\272\303\047n}\216\267\027a\262\310\032\313\027\377\000\236Y\303\350\t\003\331\211%{\223\021\355N\316\301*\013\177&\270\322\357\200\253v)\026@{l:\230\370\220\243>\0002jo\332b\212\253(\367\030\243\315\013\023A4\244\2376%\322\306\2141\252\3612\367\356h\265\245\3724\3505e\370E\235\376\261qL\201\2227\310h\214\033\343K\322[\336\272\244\036\005\026\357\245\3612g\344(\334\362\326\255\331\261;\356@ y#*5\377\027\222\217\341i\310~\257\252Q\271|\024o\330\372\302\316\230\236\327/\253[\271\372co\320\372\302N\023a\007\2050\364J\305\037\341\376\373D\031Z\313E\222\271\317[\2209\260\2562\313\3161\315\306D\217\276\356;\207\014\312\257}g\332\230\376-\205\360\0479S\031dN\334\005\262z\010\223\300\\\"v\335P$\226\242W\223h\260\304A\3771\247\204\227\256)\341\343\365_\277E.\307\270\365~9\333\331\1776r\375\2363\332\347x\302\262\360\342M\367\234\211\346b\257\302\017\346.\2109Q\255\014E`\334Z\250\370\177\031\273\365\356Xk|\24259\325\272?\323\232yp\323\306\036r\272>\253\017\324\275}{R\034\014\252GjwY~\005*\264\223\037\243V>\253Yz\367\217\222\247\270*\302\273}{K/\333\211\323\331\223\047\275\036\317\271\037Q\3048\211U\336\243\000n\345[v\024""\250\030\331pbn\000T\322\201\351\334I\262\317\347%\177m\260tP^\243\200\212\330\2241T\212\261#=P\341\n\207\017E\2056A\363E^\346\356)}\365\357\260G\373\354\207\330\215\017\237r\221O\347#\306\342\032#l\245\367\326:\013`\226nu\377\014\306[\177x\272<\r\367\231\"hL\200YV\035\212\271\217j\202\035\302\r\256\301Zf\367\372ac\271\341\027\036\3708!NqB\250\365)\273\023\276\326\371gowBlr\337T\2720\223?Q\240r\206\253\021hP\302<\\L\006\212\235\346rS\0179[c|\376\023\220tA\204\271kv\276\307\177g\202\377\244\306\n\327\370\310Rx\n\024\215\260t\235\326\262m.\363\246\277t!z\321)\367Jn\235\010\2338K\237At?\340H\247kFh\030\332\225L\225\232\367(\272\301w\333cB\005~/=\244Tc\263\221\025\355]\220\307\336\263q\031\273\242?B\303\013h)Mp\001\\Vl5\362\266\301\272g\342\217\007tN.\333N\325\177\207Bf;\264\373\277l1\367Jm\313\372\032\031\030\0231\244<Wil\326\362\304am\271\013*/S\367w\307\330\2079\337\266\000\304=\310\373\3707\233y.b8l\365\276I\335X\332oK\355\236\016paL}\010\004\321Q\247\003\260\312\364\027D\240\222\277\200^\375\244\366\t\360\241\314_J\222\313\355a>s\272\273\354\232\314\313\277e\261\002\005NA&\201\241\002%\235\231\203\352\036\266\240;h\373\317*\377m\002\021\212\342\237v\367L\326\r\253\264\265\353\377\002\020\366\374\277";
+    PyObject *data = __Pyx_DecompressString(cstring, 8792, 1);
     #define __Pyx_DecompressString_LZSS_UNUSED
     if (unlikely(!data)) __PYX_ERR(0, 1, __pyx_L1_error)
     const char* const bytes = __Pyx_PyBytes_AsString(data);
     #if !CYTHON_ASSUME_SAFE_MACROS
     if (likely(bytes)); else { Py_DECREF(data); __PYX_ERR(0, 1, __pyx_L1_error) }
     #endif
-    #elif (CYTHON_COMPRESS_STRINGS) > 0 && (CYTHON_COMPRESS_STRINGS) <= 90 /* compression: lzss (11732 bytes) */
-static const char cstring[] = "\377 at 0x o\377bject>.:\377 <Memory\377View of \377<contigu\377ous and gdir%\001\007\rin\021\005\177strided\"\010o or \004\031><(\t\376A\006>?Canno\377t assign\377 to read\177-only m\240\002\375v\242\000Dimens\357\303\265esb\000com\377pat\303\255vei\377s em blo\377omberg_m\377ixture_p\277rices_\310\000_\357jac.\0103vec\377.Falha a\377o alocar\377 buffers\177 da misi\000\377a lognor\347mal\024\026\240\000lon\177gest_mo\351\000\377onic_sub\377sequence\377.Invalid\377 mode, esxp\243@\332 \047c\047\322!\377\047fortran\317\047, g\246 %\005shwape\360  ax\204 \177Note th\345@\177Cython \230 \357deli\224 ate\274\311 \256Acter!\001n\377 PEP-484\266\350Bre\222as \217\000c\361l\204@\341 \220`buil\373ti\216@ypes.\377 If you \223ne\362@\241@p\254@%\tt\177hen set\200\000\367e \047\315Batio\377n_typingm\047\313div\242\000o \323 \177se.add_\367@\177ecollec*\001\377s.abcdis\377ablediv_\351t\363@\337@ \010\001amo\267unt\367 ev\360@p\377ossuir o\376\241`smo tam\177anho.en8\001\357gcis\004\003dno\377 default\377 __reduc\277e__ du\203\002n\377on-trivi\373al\033\000cinit\377__numpy.\277core.m4\000i\377array fa;il\365\003imp\215@\033\010\337umath\020\016pr\347op_\271\t\010\006yie\373ld\251\035src/b\351z\304\204\002\275 /\213\001/opz\240\"_\227\002pyxu\350\002\306\257\205\001al\233\204\001\377@\247\003da\207ta.\013\020\255c\335\206\001\272\206\003s\377.ASCIIEl\377lipsisFF\335_\352\000HKK\003\001SSL\001\002\234\204\004TT\027\001\253\207\001.\260\207\007\337__Pyx\001\000Di\377ct_NextR\317ef__\366D\344 __\366\313b__\001\005geti\227tem\r\001d0\001\027\000f\347unc\035\001\030\000sta\361t1\002\334#3\001main\336\003\002odulM\002na\315m\002\003ewT\001\203 _c?hecksuT\000\n\001\340?\004\025\001\371`\352@\037\001unp\267ick?\000En \005vyt\342a\230\001qualO\005\304\232e\243fc\311\205\002\277\001\266dex\336\314\001set_\203\005se\321t\262\006\003\006.\007t\364\206\001__\373is\264Aoutin_eaabc\253E_\315\207\003\366\276Aw_\244\204\004alph\347aas\213\212\007\377basi{an\237@ithm\306 \317c_tw\343\210\003\023""\003ge\235o\024\000ric\t\t\204\211\002_\377greeksas\237yncio\327\204\001\201\003s\367bba\272 lier\275_\035\tbarr\020\001b\343sm\304\211\003\000\016K\004bas\347ebe\306 \001\000_si\377gmablack\34376A\013\200\212\034\246\212\026vec\340z\006j\005\212\205\006\234\206\003\207\205\tccl\372\331 _\257`trace\376\331\000kcorrad\217o_su\215\213\003\000\r\223$c\336\327\207\001crr_\332`ri\375c\343 discre\003te\275\206\002\271)\031\n\342\213\002\000\017N\005\376N\000stepsdf\023_r\270\210\010\321\210\006d\235\204\001\000\002\232a\376\227\216\003emptyen\377codeenum\377erateerr\377orexp_sm\377ile_eval\177fixed_q\251e\377flagsflo_at64f\211\214\001t\255\213\004\337idimp\336@d_\007vol\325\007\351\000\014\t\376F\010\n\370\305C\033\n~\000ndexi\315ne\000is\245\047\255as_\312\320\204\001i\001\003_\014\003\213\204\006is\335_\237\215\003is_\200\205\001s_\353up\207\207\001s\000\002ize\373kk\370\207\001kappa\3653\001\0024\226\215\032mmax\377_itermem\370\234\217\001\266\215\001\325\215\004e_cub\333ic\242\"n_\250\217\001on\277entsn_\262 i\327ngs\277\207\001n\225 noyn\252`\344@asin\277\216\002o_cdf\310\216\001_p\000\005\277pfnpnu\216\213\002o\377bjpp_wei\377ghtspack\347pop\331\205\003\355\204\005bat\203ch\354\205\003\243\212\005\014\004\377\212\t\371\212\014q\361q\361\211\001\301F\201\204\001rrre\276I\000eregi\276`r\377rhosabr_\376\222\207\002_from_a\343tm\316A\022\002\214a_ve\241c\037\002\344H/\002\225\220\003_\013\tcwale\345\212\001set\224\215\004\200\306\217\002\273\206\002\300\206\002\030\002\312\206\001c\001\014\003n\376\030\003_totals>\255@start\331\204\002\336\204\001\357stop\217\223\001kes\377structsv\343i_\217\006\t\0003\002_va\277riance9\000g\373et\240\222\003tolun\276\313!updat\330\204\001u\177esvecxx\344\204\002\377x_nodesx\367isy\004\003O\200\001\330\377\004\013\2109\220A\220Q\377\200\001\340\004\007\200r\210\377\023\210A\330\010\017\210q\375\330\001\n\340\004\025\220Q\330\037\004\026\220a\330\000\007\013\006\005\026 0\0047\002<\002<\007H\000\340J\003P\002\354U\002\017\002\030\230""\222\000\031\230\024\377\230R\230q\360\006\000\005\375\010\222\000\022\2101\330\010\014\377\210D\220\001\220\025\220b\337\230\003\2301\230\243\000\023\220\3753\n\000\002\230\"\230D\240\377\002\240\"\240B\240d\250\377\"\250B\250b\260\004\260\377B\260b\270\002\270$\270\277b\300\002\300\"\300\320\000\022\377\220#\220R\220r\230\022\377\2304\230r\240\022\2402\377\240T\250\022\2502\250R\377\250t\2602\260R\260r\273\270\021\364\001t\2202\346\000\t\337\013\2103\210ao\001B\210\267b\220\001\000\006\330\010J\047D\257\310\002\310!\005)Aw\006\340\360\335\014\333\001\033-\311\200$q\220\004\220\267B\220a\373@\030\031\352!\022\376\336 f\230F\240!\2401\276\365Jr\220\026\220q\366 6\376\270 1\340\004\023\2207\230\347&\240\001\303\"\225`\027\220w\377\230f\240A\240R\240r\373\250\021\266as\210#\210U\376\357 W\230C\230q\330\010~\313!c\220\021\330\014\020\277@\256\345 \013\2107\214@Q\007\006\016\277\210k\230\021\230!\353A\031|\373A\201`\360\010\000\n\013\361A\375E\360@a\220q\330\014\016\377\210a\210u\220A\330\014\277\022\220!\2206\230K\000\021\372\220\002\001S\001\005\220U\230!\177\2301\330\020\025\220V\231b\377\020\023\2201\330\024\033\230\3373\230c\240\023\230`a\340\372\001\t\330\034\0005\230\004\230B\357\230a\230s\266bb\250\002\367\250!\2500\000\026\220a\220\275u\020\006A\330\024\032V\0005}\240c\000\017\210r\220\021\304`\377S\230\001\330\020\033\2302O\230Q\230a\005\001\215 .\362`\377\006\260a\260z\300\026\300\243r\310\200 z\001\243 9^\001\330\377\004\n\210$\210d\220\"s\220Dp\000\212$1\210G\236\000\317\010\016\210f\372\205\001\356\205\002\340\004\317\010\210\001\210\275 \000\004\013\210\1771\200\001\360\014\000\005\221A\377g\230V\2401\240A\330\376\220\206\022B\210c\220\027\230\003{\2307\263B\010\017\210w\302\000\272\276\206\002w\025\002\001\230\022\253\001\330p\023\004\202\205\001\302@\305 \330\004\022\224\000z\376@\340\241\000#\210R\210\252@\367\017\210s\250\000C\220r\230\325\023\266E7\357 5\363\205\001\330\014\357\021\220\021\340\002\000\024\220R\373\220q\222\207\001W\230A\230S\357\240""\002\240#\372@w\250a\377\250q\330\004\024\220A\220\375W\330 g\240Q\240e\250\3772\250V\2604\260q\270\237\004\270B\270k\227!\371A!\273\2204[\002A\230W\264`S\276\371 #\250R\250w\277 u\373\270A\230\200Z\025\220Z\230v\376\244\204\002\022\2503\250b\260\001\314\315\210\001\017\001Q\240\376B\360\210\005E\220\337\023\220B\220c\344`\010\014\377\210A\210T\220\024\220Q\373\220a\226\211\002\360\010\000\005\t\377\210\005\210U\220!\2202\376\204!\330\010\r\210W\220A\372\333\207\002\023\362\004a\330\010\t\210\377\021\210%\210q\220\007\220\373q\230\242\210\001C\230r\240\027\377\250\001\250\024\250R\250v\357\260T\270\021\233\210\002\013\3101\377\340\004\005\200Q\200e\210\3551f\000Q\330\010\002b\210\002\0167\002\001\220\022\215\210\002\230`k\003\355\210\003\271!\320\205\001+\001R\210r\244\002a\376\231\206\0022\230Q\330\014\r\210\327Q\210e\335 s\215\205\001\230B\277\230b\240\003\2402\210@a7\240q\340\026\0041\340G\006\272\004\367\013\2104\247\000\001\220\021\220_$\220b\230\001>\0051I\003_b\220\002\220%\355@\014\327A\345Q\223 \022\376\211\001i\001\023\2201\356\356\010a\230q\245\205\001\027\220t\277\2303\230f\240B\372BQ\373\330\014\314\213\001\021\027\220r\230\375\025\213\000\004\240C\240q\330\357\020\024\220D\223 &\240\002/\240%\240r\221 S\210@\022\000\371F\310\212\004\010\nD\230\001\230\032\277\2402\240V\2504\265\"\024\377\270R\270v\300R\300u\377\310B\310e\320SV\320\377VZ\320Z\\\320\\b\377\320bd\320di\320i\377k\320kq\320qs\320\377s|\320|\177\360\000\000\377@\002A\002\340\020\026\220\375d\250\213\002\001\240\026\240r\250\377\026\250r\260\025\260b\270\277\001\330\020\021\220\021\335\000t\317\2302\230V\243%\017\003\"\220\327B\220e\255\213\002\025\234`\001\250\337\021\250!\340\004\365\204@\024\220\317G\2301\230\215a\230\210\001g\250\367Q\250a\246\205\017U\260$\260\377a\260s\270\"\270K\300\251q\364\215\001\274\214\001\021\375\215\001S\315`!\274\246`\245\216\002\220\004\220C\356 2\376\202\206\002$\240b\250\003\2502\377\250Q\330\010\n\210\"\210\047B\210a\376`\035\001s\240\215\004\244\206\001""\365q\031\001\047\307\210\002R\220s\230\237#\230U\240\"\222@\202AR\373\250q.\t\003\2202\220S\257\230\003\2303\303`\001\210\210\025\022\377\023\330\017\020\330\021\022\340\377\004\013\210?\230!\230>\377\250\023\250C\250s\260#\377\260S\270\t\300\025\300a\370\301\210\002\036\005\314\216\005\023\210D\220\003\371\220\320\207\003\353\217\003\034\230E\240\023\357\240D\250\001\224\216\002S\260\010\377\270\r\300T\310\021\310\"\336\343@c\320QR\217\220\001}\220\177B\220j\240\002\240!\234\220\006\205}\373\000z\222\214\001\275\211\004\267\217\001\225\212\001\004\377\033\2304\230q\240\007\240\377}\260B\260a\330\004\032\367\230$\230\221\206\001\330\010\021\220\377\022\2204\220q\230\007\230\377u\240B\240g\250R\250\375~\315`u\300B\300d\310\377!\3102\310R\310s\320\237RT\320TU\232\220\004\313\204\0011\276\231\000\024\240R\240q\367\206\003\006;\210e\365\204\001\330\010\027\221\215\002\351\204\001\377C\240v\250Y\260a\260\377w\270a\270w\300a\300\377w\310a\310v\320UV\367\320VW\375\214\0016\220\023\220\377M\240\023\240E\250\022\250~\322\205\001\330\010\020\220\001\340\223\000\376\305@\007\200x\210s\220$\177\220c\230\030\240\023\240\250\220\002\360\t\001\376\220\002\262\004\250\000F\250\"\250\177D\260\001\260\025\260a\246\213\001\376n\022y\260\t\270\021\270\047\257\300\021\300\047\266 \047\262 \320\377RX\320XY\320YZ\222\322\222\001v\250\210\003\347\206\003\006\343\206\003\244\215\001\010\377\013\2105\220\002\220$\220\277d\230(\240\"\240\336\215\003\330k\r\022\254\214\004H\274\215\001\330\014\037\010\377!\330\014\026\220h\230b\323\240\005\220!\335\206\001x\306`$\230wc\240\030\372@A\330\020\352!\253c\240\255\"\340(\000d\342`T6\265\217\003\010\210\264&\022\220\335\007\275*\356\227\200-\010\240\004\324\"5\260\002\373\260&\363\222\002a\270u\300A^\243\r\022\220!\340\301\002\004\353\210\001\221s\345\210\003\226\204\004\351\217\004\021\242\220\001\376\214\001#\212\363\204\0027\346`\014\327\212\003\345\214\001\251\214\001V\377\2501\250G\2601\260E\376\342$!\340\004\014\210G\220\3777\230\047\240\026""\240w\250\037e\2607\270!F\013\230i\205Y\376=\010q\200\001\360\016\000\022\257\023\330\016\017\375\216\001\026\371\225\001\025\357\220Q\360\006\220\221\002\r\320\r\377\037\230q\240\003\2403\240\335c\347\205\002w\260i\357bv\310?Q\310f\320TU\364`\354e\377A\330\014\021\320\021#\240\3771\240C\240s\250#\250\367S\260\003\237\000)\3006\310\367\022\3103\232\204\006\\\320\\]\037\320]^\330\014\222\212\001\350\206\004\005\005!5\352\205\002\023\004\000\n\025\002\340\221\213\0015\001\373A\330\001\006\340\010\013\2102\377\210R\210t\2204\220v\337\230R\230s\240\224\210\001\002\250\237$\250d\260\"\212\206\002\203\0176\377\270\022\2704\270y\310\007\377\310q\320PW\320WX\377\320X_\320_`\320`\277a\330\014\025\220T\210\220\002r\367\320!3\370 C\260s\270\337#\270S\300\003\301\0024\310\277y\320X^\320^(\000c\377\320cd\320dk\320k\377l\320ls\320st\320\375t\367\212\003F\002\360\000\000F\273\002I\003\001I\002P\n\001P\257\002Q\002\330\000\203\014\212\213\0012\377\230X\240S\250\004\250B\247\250a\340\246I\315\230\001d\306\211\002\007\376\363\200\047\"\270B\270d\300#\303\300S\313 \330\200B\013x\347\227\001\"\230\037H\240C\240t\324\214\001\273\206\003\200\227\001B\352\205\013a\252\205\005\206\214\002\327\213\013\300\214\001\004\347\215\004\336\330\234\003\340\004\027\220\226\221\007\001\330^\000\014\004\034\230D\327\230\004U\314\233\004\177\006\260h\270m\3104\231\204\001\375R\231\213\002Y\320Y[\320[\377]\320]_\320_e\320\177ef\330\004\036\230a\326\233\002\2579\250N\270\376!a\300\235\001z\373\220\022\344\226\001\013\210=\230\003?\230:\240R\240v\356\233\002\273\207\002d\316\211\002\250\205\001=\326\225\003\260\227\002\007\200\316\214\001\375|\351\220\0022\250T\260\021\260\047%\260q\231\227\004\373\235\002\027\365\225\001\341\222\001_c\220\023\220C\271\216\004)\217\210\004\377G\2701\270G\3001\300\377F\310!\3107\320RSs\320S\371\212\003\304\205\001\320ab\273\215\005\366\303\224\003\330\0049\013V\2409\250\377A\250W\260A\260W\270\377A\270W\300A\300V\310\3771\310G\320ST\320T\356\277\213\001\320ZaA\000\320bc""\2529\013\340\250$\030\325\224\002t\226\211\003\330%\004\301\232\001\006\246\225\001\244\215\006\021\270\231\004\314\217\001_c\240\027\250\t\332\000\047\245\214\010\277&\320PQ\320Q\252\214\003^\377\320^_\320_f\320fOg\320gh\251\214\020\226\226\001\014\255\214\014\321&\244\210\003\324\230\001\263\214\006F\312\214\003\023\220K1\340\337\214\004!\342\210\001\343\223\001E\261\217\002\377\014\017\210t\2201\220F\356\233\214\0045\250\004\341\215\002\026\260s\377\270%\270r\300\024\300Q\377\300n\320TU\330\020\027\277\220z\240\024\240S\263\000\033\277\270D\300\003\3004\345\232\002\014\337\017\210v\220S\323\232\002v\240\277S\250\001\330\020\030\340\232\002t\322\360\225\001\340\311\211\004\357\237\001\021\307\234\003\022\220\2375\230\002\230$\314\221\001\316\215\0014\256\262\215\002b\240\001\306\216\n\020\313\222\006Q\370\253\220\001\357\233\003\360\200C\032\2404\240u\377\250B\250e\2602\260T\317\270\022\2701\375\214%\212\214\002\022\023\367\330\026\027\241\236\003\r\240]\260_,\270m\310;\335\220\001\004\236\212\001\327\021\230&\211\217\004\004\346\242\tT\230\362\025\001\004\200\236\001\271\214\004\013\2101\330\177\014\024\320\024)\250\021\213\214\004\3773\260c\270\027\300\t\310\265\021\250\227\001r\233\222\002t\230\350\237\0013\356\315\242\004c\260\024\236\242\004\020\027\320\377\027,\250A\250R\250r\376\021\000S\270\003\2703\270c\017\300\027\310\t\236\223\001\000\0322\005\377\214\001\376m\001\023\270F\300\"\300D\020,\013\000\032\271\215\001\251\243\001t`\021\000\032l\005\337\022\2702\270T\250\003_\320\177_a\320ac\320c\254\214\001\375\340\214!-\250Q\250c\260\373\023\260\332\214\003W\300I\310Q\276\352\200#0\260\001\260\022\314B\023\377\270C\270s\300#\300W\203\310I\201\217\001\251!\000\0326\001i\005S?\300\006\300b\310\004,\013\000\032B\247\001r\263\216\002a\020\000\032\335\005R\336\205\002\376\251\002c\320ce\320eg\277\320go\320op\252\217\025#\353\250T\345\002Q\221\217\001U\230\"/\230F\240#\305\246\0021\t\005\210\247\001\377&\250\002\250&\260\003\260\3753\332\232\002\014\024\220E\230""\022\234\314`\331\227\001\002\250!\306\224\001\201\206\001&/\240\003\2404\255\244\002\014\327\242\001\244\212\001\313\020\031\236\234\002\007\304\244\001\311\213\024\022\023\370\217\242\001\222\250\001\274\230\0036\230\023\230D\234\336\235\002\273\216\001C\250r\276@\304\246\0041\373\220B\251\250\0028\240=\260\004;\260A\341\247\002\023\270A\236\241\001\025\001\344\362\213\002\233\221\001q\367\251\001\242\213\004\016\210h\376\343\237\001\020\220\002\220#\220T\357\230\022\2305\235\006\010\022\220\375%\275\250\0023\230d\240\"\240\377E\250\023\250D\260\002\260\377$\260b\270\005\270S\300\335\004\274\230\002\"\310A\327\227\001\004\220\247A\220X\277\251\001\344\227\001\002\366\243\002\002\371\230\351\235\001\227!$\250b\260\t\356\367\206\002\010\016\210\330\236\001!\340\010\373\020\220\214\227\001\004\230A\230Q\237\330\010\016\210d\250\251\004\255\236\001\001\371\330\036\006\246\213\010u\230C\230w\377\240i\250q\260\007\260q\377\270\007\270q\300\007\300q8\270\222\003\354\227\003\246\213\003j\320j\214\222\001\344\253\001\3111\315\224\005\300 \016\323\252\003\213\2015\340\004\313\024\220\265+\330\353\207\006\233\242\001\010\200\234\361\215\004\350\232\0013\220h\366\232\001\276\254\001\010\334\334\226\001\000\002\010\014\210\324\247\003{\240\227$\240a\331\230\0018\340\234\003\334\247\001#S\220Q\325\253\002\342\230\002a\350\230\001c\275\245\002\235R\266\243\002u\250C\260\253\002\270\211\004\032;\230!\373\242\003C\220x\351\250\001\210\243\001\377D\230\010\240\013\2503\250Gh\260a\210\225\001\330\241\001\307\235\001Q\273\245\002\312\214\241\001u\226b\0028\000\217\240\004C\230\365q\310\231\002s\341\232\002\003\2604\260_r\270\025\270b\323@C\337\240\005\277U\320UW\320W\310\232\001\340\245\020\213\256\001\r\263\240\001\236\240\001f\341\247\002\014|\337\254\001\262\003#\230R\230u\315\236\002\374\350\233\002\342\231\003\023\230A\230R\230\347r\240\023\022\004\370\254\001u\260B\377\260f\270C\270r\300\022\377\3002\300R\300r\310\022\027\3101\330T\002$\325\255\004\272\215\004@\032\362\323\241""\001B\354\242\002\303\251\001$\250c\260\253\022\260\317\212\001\021\203\221\002cZ\0005\372\212\255\001\340\211\027\r\330\021\025\220|\211\240\001\303\256\007f\250B\250d\331\204\002\367\002\270&\351\215\004\022\3102\310GV\320S\200\047\305\252\001\300\215\001\"\344\244\002?\002\240$\240d\250|\001\250\213\003\267\022\2707\201\225\002\001\3105\001S\027\320PS4\005X\346\253\003\306\257\001\346\222\001\357\027\250\005\250\367\240\001\004\032\230\177#\230Q\230d\240!\225\207\002e\027\277\207\002c\242\215\002\273\237\003\230x\335\254\003\365\030\315\246\002A\235\260\001\016\210Q\210\376\205\222\003w\230c\240\031\250)\027\2601\260\377\221\005G\267\221\006\334\231\003\245\223\001\037\320fn\320n\340\210\001\210\205\t\323\232\004\336\266\233F\016\000\024\025\270\261\003z\220s\023\220\313\262\005\327\261\002\007\200v\343\252\003\237\020\220\001\330\t\320\254\002\206\240\004!\376\253\236\003\330\004\031\230\027\240\004\377\240A\320%5\260R\260\337{\300#\300Q\226\241\0027\320\371R\312\240\002\233(7\250$\250i\377\3207G\300t\3102\310\315Q\340\241\003b\240\351\216\001\273Ag\260}R\273\244\002D\300\002\300!\337\210\003\023\024\220\212\217\003\274\242\004z\214\262\002\243\242\001\332\226\001\237V\2602\260Q\373\263\n\026\007q\347\340\004\005\314\251\005\265\236\003\007\230s\376\267\247\002\027\260\002\260!\330\013\377\014\330\016\035\230R\320\037\377/\250s\260%\260r\270-\027o\003\026\220\233\205\001e\354\262\002\253\211\003\335!\230\224\001\n\240\"\346\243\002\027\260\311\001\304\242\014\214\223\0013\337\250\002\351\260\0016\250\376\242\253\003\006\260b\270\007\270r;\300\021\351\252\001X\220R\323\234\002\274\243\001\301a\333\260\001\271\251\001\305\261\001\206\206\001\271a5\250\371\001\251\241\004\314\212\001c\230\024\230S\376\220\"c\250\022\2506\260\022\375\260\347\234\003r\300\023\300B\300_f\310B\310g\326\206\002XC\005\215\005\321\253\002\014\r\206\266\001\211\256\001\312\212\006W\325\230\312\224\003\010\271\242\007\006\316\251\002A\240\365U\323\214\0031\342\211\005\020\000\005\031\273""\230\005\260\257\003\340\0040\225\241\002\001\375\270\356\220\003A\330\004\033\2301g\330\t\n\324\261\n\201\251\002\320\027\222\222\001\337%\250q\260\004\203\220\002%\270\347s\300!J\007\346\246\003\020\021\330\203\022\023\363\222\021\245\245\003\360\253\001\323\255\002\367\222\001%\374\356\207\002\363\244\0019\260E\270\022\270\317:\300U\310\241\214\001\205\223\034\020\320\377\020!\240\021\240#\240S\357\250\003\2503\222\221\002G\2709\377\300G\3108\320ST\330|\311\237\024\226\217\005T\270\024\270U\363\266\002\337\014\023\320\023$\223\264\004\024\250\356\360\222\007G\3009\325\230\001[\320[\273\\\330\000!\014\025\220\310\217#\340\374j\005\256\007C\260v\270R\270\241t_\020\007\032\247\220\014J\014b\365\216\002cR\316@G@\026\014\025\220\361\220\n\340\364\220\007\277\027\320\027(\250\001\264\252\010\002\377\270\"\270D\300\007\300y\264\216\242\002\214\242\001\330\205\221\033\020\000\226i\014\376\306\216\035D\270\003\2702\270S\203\300\001\372\264\004\372\235\031\362\251\005\305\265\001\363\234\001%\367\230t\240\373\207\001b\260\003\260\3411\213\261\002\234\250\004\307\233\035\221\251\003Z\320Z\367[\320[\254\243\003l\320lm\247\320mn\377\265\004\311\217\017\035\223\257\002T\224\373\256\001\201\275\001b\273\232\004\006\220\257\001\222\275\001d\313\230!\236\255\002\003\314\273\010\231\265\002S\230\334\365\265\003\236\265\001+\250S\224\274\002d\270\r\"\200\223\001\025\220\000\032\337\256\001\321\214\001\270\270\003\275b\225\243\002k\270\023\270\307\211\001$\347\300b\310\263\264\002D\030\024\220C\272\354\263\010\033\307\215\002\"\260A\360\275\001g\357\230]\250!\311\276\001h\230k\373\250\021\307\221\001D\230\003\2302\342\257\217\002B\315\222\002\274\275\001\243\001B\270b\357\300\005\300R\373AQ\320Q\277U\320UX\320X\357\240\003^\334\343\266\001\0004D\230\001\230\260\003E\220\037\022\2203\220a\313\224\006\351\206\001\265\226\001_\002\260)\2701\345\002!\277\260\005\351e\204\260\002\305%\004\345\276\004I\260Q\303\260d\206\247\002\333\213\002\317\263\001\002VG\230\2072\230U\364\257\001\251""\263\001\250\256\001\346\266\001m\257\2502\250S\366\231\004S\336\270\002d{\300\"\264\232\001\310d\320R\252#\254\344a\253\224\001G\230\237\204\003\210\317\277\001\003>\266\300\002\005\230R\230y\212\267\004\217\262\002g#\210Q\213\226\002\371\253\001\002\230\266\211\001\177\031\250!\2504\250s\261\251\002\310\265a\305\215\002\223\301\001\027\207\302\001\265\257\001u\220\304\313\"\317\235\002\022\213\270\004\343\300\001\270\235\003h\250\240\245\207\001\357\251\002\372\221\001\253\270\003\215\252\003(\246\301\004\002\306\214\252\004\t\021\340\270\001\302\205\004\345\227\003\023\230\320\367\256\001\227\275\001\322\301\003\047\001A(\035\n\016\217\210i\220u\275\245\001C\006\242\271\003r\270\275\225\004\373\301\001\321\215\003g\260Q\214\007rN\330\225\010s\250(\243\253\003\306\253\0011\355\276\003\2212\271\302\004\276\030-\023\004\353\277\001\323\270\001\t\377\240\021\200\001\360\020\000\024\217\025\340\004\030\356\214+\216\305\001\361\225\001\220\377e\320\0332\260!\2603\373\260e\236\204\002\003\3007\310&\353\320P\356\255\001\340\030\005+\2501\377\250C\250u\260A\260T\276\232\212\0026\310\025\310a\371\230\005\022\017\000\005\026\220\302\266\004\237\255\003\275\272\001\207\271\001\372\261\226\001t\243\256\002r\250\023\250B\373\250f\264\264\001\200\001\360\022\000\340\346\215\003\345\233\013\305\233\033\212\224\013\337\266\001W\240F\377\250!\250:\260Q\260g\377\270Q\270g\300Q\300f\317\310A\310W\250\257\002\205\211\003b\320\361b\274\255\001\373\250\035\377\210\n\031\230\026\230\325r\311\271\002\021\317\217\0017\270\263\002\004\026\312\264\275\001\230\262\210\t\002\267\264\002\227\262\003\047\300\347\022\3003\270\210\007\200\231\001\004\026\220\301i\266\273\002\001\005\227\307\001\250\272\001\237\246\0012\240\375R\255\244\002k\270\024\270T\300\377\022\300;\310b\320PT\023\320T\355\272\006\263\237\003f\203\212\003\216\237\001\207\307\001\375b\315\226\002{\270!\330\t\014\251\210\234\301\001\360\266\001r\322\307\002{\206\004$\316\360\243\002\002\300,M\001\330\261\001\005\033\377\230)""\2402\240W\250B^\275\230\0029\270B\270\277\252\002x\365\302\001\333\330\010\253\301\002\007\200\205\252\005\031\230\241\030\303\307\002\230\003\214\216\001\243\221\002:\367\300\002i\333\240q\260H\031\230\363\2448\020\320\317\020 \240\001\262\232\002\273\262\003\007\260_x\270x\300q\345\220\035Q\324\220\002\246\366\262\001B\240\274\213\001\213\272\005\007:\000x\213\310q\000\033\330\303\220+\322\263\013\305\262\003x\001\300Z\t\364\263\007\021\n\321\220\021\245\264\005\357\260\t;\017\234\n\021\275\220\031\047\240q\301\223\006\232\313\001\004O\270G\3008\310\223\003\351\242\n\014\267\304\005\377b\240\007\240x\250~\270\275X\223\235\002\027\320PQ\340\257\017\022\307\000\023\024\260\310\003\343\225\004\256\314\0017\260\377b\270\006\270a\270s\300\215&\377\312\002\0046\000\016\022\r\344\231\001vO\270Q\270c\270\307\005\"\0164\245\236\002+A\270\237\246\003\001\275\210\001\001\337\255\002\344\255\002$\000\007\362\255\003\n\371\226\001\303\315\002\021\255\267\004\347\240\005\277q\330\014\031\230\033\360\305\002\003\376\205\274\001\017\210\177\230a\230q\376\215\311\001:\230S\240\001\330\024\377\034\320\034.\250a\330\030\365\035\204\235\002%\264 \004\250E\260W\021\260$\354\210\004\005\211\233\002)\221\257\002\377U\330\030#\240;\250a\354\266\306\002\366\274\001q\340\016/:\250R\357\250s\260!\265\271\001\2707\300\037!\3001\340\024\377\311\003\323\245\001\374\231\001\300\215\312\006\000\016\010\027=\004\215\200<\207\313\003A\330\264\212\004\000\006A\273\313\003\001\230\353\306\001d\373\240$\203\245\002\003\2602\260V\373\2704\366\273\001\300S\310\002\310\361$\201\217\001\304\270\003\255\221\005\024\035\320\035\337/\250q\260\005\264\220\002%\270\177q\300\004\300E\310\021(\000\335e\341\261\002X\320X\204\272\001\320^\367b\320b\301\270\003o\320oq\377\320qx\360\000\000y\001]D\303\270\001D\002O\312\270\001O\277\270\005\335W\330\270\001W\002X\337\270\001X\002\335_\346\270\001_\002`\355\270\001`\002\227a\002\330\000o\024\245\261\001\303\300\001\030\376\314\237\001S\250\007\250r\3201\347C\3001""\320\026\336\262\001\320hl\377\320lq\320qr\320r\367v\320v\253\306\005\360\000\000A\251\002\357\004\275\272\004M\307\272\001M\347\005b\356\325\272\001b\002d\334\272\001d\002g\356\343\272\001g\002h\352\272\001h\002o\356\361\272\001o\002p\370\272\001p\002w\356\377\272\001w\002x\206\273\001x\002y\363\002\330\000\233\375\204\002v\230W\240\257B\240h\250\367\260\003q\263V#\277\310R\310x\320W\277\276\003a\373\320a\260\265\003k\320kt\320\377tu\320uy\360\000\000\327z\001E\200\275\001E\363\274\007\360\000\253\000Q\256eY\234\275\001Y\254g\360\277\000\000a\002b\002\000n\330\374\216\203+\266\261\006p\320pq\320q~\350\000z\320z{\320{\354\312\003\272\347\276\004J\370\276\001J\002N\377\276\001Nu\002\343\004c\215\277\001c\002e\224\277\001Ue\251ei\242\277\001i\251eq\260\277\001\031q\247g\376\205\001\002z\221\203$%r\240q\375\340\251\210\016\340\020\031\230\021\330\375\024\002\000\230$\230e\2401\377\240D\250\005\250Q\250d\376\343\273\001\270\004\270E\300\021\300\367$\300i\201\302\001Q\330\024\025\372\000\000\220\362\304\005W\250A\250V\272\326\250\004E\334\307\004!\340\020\213\326\0015\340\217\325\001\000\006\000\017\024\r\260\305\001K\220{\177\240+\250Z\260{\300\254\305\001\357\022\000\034\035\373\327\003\021\330\004/\021\220\025\220\350\324\006\030\275\235\004\270\254\001\177\026\320\047;\2702\270\262\263\001\373\022\300\233\330\004\022\2102\210S\277\220\005\220S\230\006\311\326\002#\377\240Y\250c\260\025\260g\377\270V\3001\300C\300s\376\203\332\001\016\210j\230\001\230\021\377\340\0047\260r\270\026\270\335q\265\303\0041\330\004\323\215\003B\270\037c\300\033\310F\360\312\005\232\227\001\250\255\001\327\032\2501\212\251\001\024\346\326\002\004\035Q\230\277\310\002\237\277\014\301\312\001*\331\225\0022\276\253\003^\245\273\001\026\240q\250\361\224\001A\327\277\001\373z\240\004\010\031\230\032\2406\213\250\021\245\334\002a\000\033\261\314\001M\n\036\377\230j\250\006\250a\250r\337\260\022\2601\330\215\000Z\240\257v\250Q\250\365\223\004\005\251\247\003%\356\203\312\004\025\240c\322\321\002""\005\260S\017\270\006\270c\266\250\001\361\310\003\035\001\370\264\001\3775\250\003\2507\260#\260\377U\270#\270[\310\003\310\2355\233\255\002]\320]\361\305\001\200\334\001A\367\210Y\220\327\240\0016\240\024\240\367Q\240f\371\313\002\030\270\024\270\273Q\270\227\335\002A\210X\310\252\002)\277\2404\240q\250\r\315\324\002!\340\271\263\001\302\332\010\247\336\001\377\323\001\234\336\001F\320*\247=\270Q\325\337\001\366\253\010\004\202\254\n\004\364\362\336\004\311\301\001j\266\213\001\260\033\270A\303\360\014\206\333\002\370\332\005\265\315\001\217\333\007s\230a!\214\333\003\233\330\002\352\324\002\246\332\002v\220\241\324\004\324\215\276\001\225aq\273\226\003\010\376\220\010\017\210\335q\263b\001\230\026\312\311\0022\240\327Q\330\014\222\303\004\330\031\r\006\220\361a\304\324\002\347`\331\330\001c\240\021\240+!\340\217\227\002\010\354\325\0031\206\014\336\303\001\310\221\260\003\245\312\001\327\327\003\014\344\323\003\226\326\002\340\010\344\366\315\002\216\222\010\030\325\340\002\243\327\001\025\240a\373\240q\302\266\003C\220|\2409?\250B\250k\270\021\203\016\360\334\003b\230\322\002\330R\006\203\261\005\315\322\003\021\340\346\t\207\021\220\027\203\205\001\303\332\001\005\001\333\332\003\014p\330\342\001\227\336\001\274\335\n\235\235\001Q\230c\325\321\002\377\020\023\2206\230\022\2301?\330\024\034\230A\330\273\207\003\364\320\003\374\362\323\001\315\326\001s\250\047\260\027\270y\001\253\207\001\354\276\001$\230a\230\310\234\001*\311\322\001\024\331\207\002!\200\333\002\001\201\326\001\334\335\001f\236\317\002!\230\324\335\001\214\210\001\230%\377\223\001\240\367\261\003l\004\232\245\003\313\331\001\347!#\254\332\0041\374\312\317\001\235\336\001G\2403\240g\250\337X\260U\270\"\302\276\002A\340\227\014\020\220\210%a\204\337\001\370\245\001\021\324\000\006\274\302\001q\336\244\006C\373\326\002q\260\376\257\222\001S\270\002\270\047\300\023\377\300C\300r\310\023\310A\037\310S\320PR\344\260\002\265\321\001L\007\252\234\245\001q\325\320\001!\341\337\001Q\275\330\001E\273\230""\025\354\306\0043\240a\317\211\001\023\352\204\335\006Q\r\001\037\323\337\006\n\260!S\2601\306\337\002\202\003\004\217\332\006U\345\240\002\251C\374\343\001\270\0071\032\t\002\226\326\004\025\377\250c\260\021\260#\260R\257\260y\300\001\265\257\002a\267\252\001q\364\316\t\323\241\0052\227 R\260|\300\1773\300g\310X\320U\230\331\003\375]\333\337\003\031\220$\220a\220\377v\230T\240\021\240&\250g\004\250A\303 \211\334\001!\330\373\337\002\365\030\345\334\002i\272BM\260\024\260\375Q\271\325\001\014\210L\230\001\200\347\001\360\024\253\272\t\313\311\tD\250\003;\2506\362\274\005q\340\004\304\263\004\273\346\003gt\2101\357\244\004\331\345\001\010\021\216\264\001|\372\250\001\207\326\001\037\240\002\240/\213\261\004\024\251\266\001\231\257\001G\335\266\002V\246\326\001\344\337\001\212\342\001\026\204\204\0017\250\370\276\0031\207\236\001\243\334\001\274\342\001X\204\275\003\306\336\003\363\346\001a\330\304\274\004\010\331\276\002\357s\250&\260\355\237\0071\340\004O\r\210S\220\314\335\006\003\007S\207\343\003\377\330\004\t\210\023\210B\210\037g\220R\220w\237\306\002\322\312\001\210\351\0015|\224\347\002\010\376\350\001\t\025\357\336\003\211\351\002~\322\327\002\230x\240t\2501\205\276\006\177\014\300B\300b\310\002\261\330\005\376\354\267\006d\320dg\320gks\320k\350\253\002\355\341\002Q\210a\210\314\001\322e\004\027\364\343\003\305\241\003!\357\350\001C\210\377\177\230b\240\017\250r\2609\026\235\350\003\225\350\002\320\017\037\267\330\002\332\246\001\367\001\340\004\377\307\001R\220q\330\345\004\301\300\0037\346\330\001\327\330\002k\260\021\276\356\001_\230B\230o\360\337\002R\377\260w\270c\300\025\300b\357\310\007\310r\316\331\002\r\210TI\220\216\310\003\261\273\001w\257\213\002\205\271\002\016\253\344\004\340\247\310\003\344\326\001\225\274\003\350\265\001\260\353\002B\220i\n\324\322\002c\305\335\002\026\352\265\005\226m\234\301\001\311\353\007\037u\210B\210d\302\300\002\254\301\007\365\256\005\047\036\230a\3207\207\353\001\"\313\327\003\300r\274\305\330\014\220\302\003\004\240D""\250\362\323\001b\377\260\014\270B\270m\3102\230\326\206\004\304\275\003\266\316\003`\330\203\204\013\206\337\001s|\234\312\002\333\256\001\006\250b\260\007\204\313\004\035\027\314\352\003\021\220\034\244\255\004\312\266\001\275\215\001\352\302\311\003\010\313\330\001b\320\347\002l\250\"\277\250M\270\022\2703\274\276\002B\343\300a\365\331\005\220\342\001\247\333\003t\2503\376\335\246\002f\270B\270g\300R\271\300\377\302\002\245\205\001F\220\"\250\272\005\010\356\251\204\001\002\220\047\341\233\002b\240\001\216\362\204\003a\220x\325\211\004\321\007\341\354\003B\373\300c\344\274\002R\310}\320\\\367_\320_\221\245\005\010\016\210c\247\220\021\220\211\354\002\255\344\001w\334\274\0025\177\250\002\250+\260Q\330\230\035\314\247\300\001\344Cb\250\213!\244\357\002t\210\2171\320\014\034\331\350\002\311\206\004\227\340\003\010\030\211\315\003\347\344\005\251\271\002S\220\300\001\273\213\001\373\301\001\215\340\207\004#\220\344\303\002\225\001\006\002\025\220\347\304\004\325\336\004\321\315\001,\027\023\345\345\006\227\355\002\340\235\004\256\304\001!\2208\356\336\002\226\257\005L\271\270\273\264\001\300\260\001\002\300#\326\300\004=\214\274\260\002\365\311\003b\330\373\205\005\241\205\026\306\345\0013\350\261\343\002\304\317\001\376\335\001G\366\252\0022\270W=\300\323A\004\r\210\\\237\306\002\371\350\005\372\243\232\005\004\265\205\007,\240b\250\r\330\375\274\t\360\361\001\353\335\001)\230\305\306\001#\240\035V\237\351\0022\260W\354\247\001\337\211\003\261\272\0068\307\242\206\376\355\014\267\243\n\021\220\031\370\355\002\304\217\002\362\241\255\002d\315\216\001\220\336\002\021\250$\250\377e\2601\260D\270\005\270\377Q\270d\300)\3101\310\375A\261\355\002\230G\2401\240G\356\307\335\004F\270!\367\242\0025\310\001=\310\347\245\001\320QR\340\353\356\004\216\347\001#A\330\000\n\006\021\337\312\0011\022\022\344\347\001=!\340\227\017\024\000\027\030\353\360\005\325\355\006\316\366\227\001i\230v\253\351\001\376\364\001u\210\355G\347\357\001\230#\335\354\004U\250#\374\376\230\002\376""\333\001\"\270C\270u\300\367L\320P\337\342\001\320WZ\320\205Z\276\335\002\010\342\227\006\343\275\016\300\227\023\375\327\n\360\241\n\347\360\r\235\222\023\270\356\001\350\220\0061\221\272\001\033\037\240B\240l\260\343\221\001\307\364\001\205\222*.\302\232\034\027\220y\373\253\002B\244\311\001\227\324\001*\303\360\001J\367\270\002\020\254\214\003j\271\361\001\226\225\005uQ\344\312\005\036\347\260\001U\230)\352\230\002\376\354\267\002e\230>\250\026\250q|\361\355\001\322\361\0019\240A\240V\213\301\002\3677\270!\236\346\001!\230;\240/a\240v\250\204\303\001W\245\315\001\370\361\001\177>\250\021\250&\260\007\315\302\002\375\001 \003?\250!\2506\260\245\027\264\222\002\021\310\262\001\201\324\t\340\204\324\006\002\312\335\302\004\026\337\366\002V\366\321\002\332\234\001a\300\365v\334\222\007W\264\241\002d\320de\340\271\313\007\271\330\001\207\315\001\257\344\001\335\273\003\001\340\004\364\263\235\001\001\001\340\263\301\001\020\320\020\"\373\240!\370\341\006s\260\047\270\031\377\300\047\310\030\320QY\320\177Y`\320`h\320h\221\240\001^\201\256 \025\320\025\047\246\233\004D\350\307\004\373\023\270\225\300\007c\320cj\320ojr\320r\327\240\001\330\014\000+\025\025\203\362\002h\314\216\006\014\013\003\272\317\001\312\347\001=H\345\323\002\"\270A\340P\005\343\301\005\000\243\300\rp\023\007$\316\340\016\354\004\324\302\001\263\300\021S\027\340\013 \236\337\016\325\322\003\271\230\003\274\230\tJ\240f\276\313\240\0022\260Q\330\024\212\267\001U\304\360\370\002\362\254\002e\235\236\002\217\364\001\224\255\0027\230\047\"\230A\370\230\001.\003W\314\353\002\027\032\217\031\320\031+\311\367\001\342\337\001\266\207\003\"\377\240G\2507\260)\2707\360\240c\330\344\003\330\334\001\214\242\001\027\240\002\240\311\047\224\353\002\345\231\002\023j\001\363\240\001\021\330\372\001\014\340\364\257\047\320\000\037\230qr\274\347\006\010\233\347\033\251\354\001w\320V\363\345\001\250\221\347%)\003\241\336\003`\303\334\005#\355\323\003\017\377\210q\320\000%\240Q\360\377\020\000\017\020\330\025\026\330""\377\027\030\330\032\033\330\033\034\371\330\377\341\034\303\227\001=\270\003\2701\374\212\371\004\376\341\007S\250\010\260\r\270\277T\300\021\300\"\300\344\220\001\021\016\354\341\001e\240=\275\366\001\255\341\003\201\357\001\252\312\001\0014\332\255\003\224\357\n\273\341\021\320\351\006\301\226\004\374\207\003\202\210\002|\207\210\002\217\326\003\027\230\005\230T\222\356\001\263\240[\342\313\002\272\357\001\320\023\331\000\240]k\213\226\005\021\220\022\014\003m\323\312\002}1\327\356\001\005\220V\2306\237\237\001\276\371\374\0015\220\006\220f\243\371\002\003\245\240\310\274\002*\341\325\003\363\363\001&\213\236\002\010\374\002\006\207\327\001\177\220g\230U\240\377$\240c\250\021\320*:\274\252\303\002n\006\320&6\260\260\223\001a\325\330\010\0107\335\307\002q\327\360\001\025\220\370\267\376\005\320\356\002M)\031\230\031\240&x\217\243\002\210\212\002\317\321\001h\240a\330\206\345\004\315\026\336\230\002B\250\353\305\001\267\337\001\021\270\337)\3002\300Q\257\374\003\025\210\375a\270\233\003\025\210d\220!\220%:\373\323\002A\013\005\023\006a\000\017\t\030\256\213\377\001\032\230\021\213\320\001\021\255\346\001|^\272 \004\033\320\033\326\205\001\004\205\240\001\240\272\361\001\315\264\017\201\303\002\233\377\001\217\231\005\020\321\337\002|\367\2304\230\236\342\001\007\250r\260\373\021\330\020\001\024\320\024&\240Ia\207\377\001\353\316\001\023\310\330\005\276\342\001\010\367\266\002\227x\260q\231\311\001u\235\376\002@\003t\257\2201\330\020\245\230\001\020\363\326\001\020\277\023\220=\240\002\240\306\301\001AZ\351\377\0011\211\324\003q\230\221\316\001\016\254\236\001\326\021\002\340\020\334\352\003^\355\226\004n\300wC\300q*\003\024\037\230\000\007\271q\355\251\001\210\242\003\025\220Q\252\344\003\001\317\220\026\220s\311\221\002\314\317\003\340\010\007\017\210y\372\366\002\000\006\204\317\006\210\345\t\313\372\001\023\006\220\236\345\005\312\246\001F\277\372\001\327\372\001\353\344\003.\215\335\003\022\2401\256\344\001\005\252\327\004\226\343\001_f\260C\260u\367\274\001""\340\304\344\004\315u\264\342\004\r\020\346\344\002\034\rv\270}S\240\307\002u\310C\310u\222\276\002\023W\330.\tC\001\001\333\340\002\302\201)\300\345\003\376\333\321\003\020\030\320\030*\250!|\232\257\001\252\370\001S\240\003\2407\343\325\001\376\213\244\001H\240G\2508\2608\177\2701\340\020\023\2205\330\244\002\217\024\033\2301\222\360\001\262\223\004\332\346\003G\372\350\225\002$\215\374\002V\2603\260a\234\214\243\002\354\244\003R\220t\230b\344\277\001D\377\260\005\260R\260t\2704x\334\373\002\327\241\003\267\243\002\340\020\027\220\346\241\003\376\377!t\2203\220e\2302\003\230Q";
-    PyObject *data = __Pyx_DecompressString_LZSS(cstring, 11732, 20495);
+    #elif (CYTHON_COMPRESS_STRINGS) > 0 && (CYTHON_COMPRESS_STRINGS) <= 90 /* compression: lzss (12173 bytes) */
+static const char cstring[] = "\377 at 0x o\377bject>.:\377 <Memory\377View of \377<contigu\377ous and gdir%\001\007\rin\021\005\177strided\"\010o or \004\031><(\t\376A\006>?Canno\377t assign\377 to read\177-only m\240\002\375v\242\000Dimens\357\303\265esb\000com\377pat\303\255vei\377s em blo\377omberg_m\377ixture_p\277rices_\310\000_\357jac.\0103vec\377.Falha a\377o alocar\377 buffers\177 da misi\000\377a lognor\347mal\024\026\240\000lon\177gest_mo\351\000\377onic_sub\377sequence\377.Invalid\377 mode, esxp\243@\332 \047c\047\322!\377\047fortran\317\047, g\246 %\005shwape\360  ax\204 \177Note th\345@\177Cython \230 \357deli\224 ate\274\311 \256Acter!\001n\377 PEP-484\266\350Bre\222as \217\000c\361l\204@\341 \220`buil\373ti\216@ypes.\377 If you \223ne\362@\241@p\254@%\tt\177hen set\200\000\367e \047\315Batio\377n_typingm\047\313div\242\000o \323 \177se.add_\367@\177ecollec*\001\377s.abcdis\377ablediv_\351t\363@\337@ \010\001amo\267unt\367 ev\360@p\377ossuir o\376\241`smo tam\177anho.en8\001\357gcis\004\003dno\377 default\377 __reduc\277e__ du\203\002n\377on-trivi\373al\033\000cinit\377__numpy.\277core.m4\000i\377array fa;il\365\003imp\215@\033\010\337umath\020\016pr\347op_\271\t\010\006yie\373ld\251\035src/b\351z\304\204\002\275 /\213\001/opz\240\"_\227\002pyxu\350\002\306\257\205\001al\233\204\001\377@\247\003da\207ta.\013\020\255c\335\206\001\272\206\003s\377.ASCIIEl\377lipsisFF\335_\352\000HKK\003\001SSL\001\002\234\204\004TT\027\001\253\207\001.\260\207\007\337__Pyx\001\000Di\377ct_NextR\317ef__\366D\344 __\366\313b__\001\005geti\227tem\r\001d0\001\027\000f\347unc\035\001\030\000sta\361t1\002\334#3\001main\336\003\002odulM\002na\315m\002\003ewT\001\203 _c?hecksuT\000\n\001\340?\004\025\001\371`\352@\037\001unp\267ick?\000En \005vyt\342a\230\001qualO\005\304\232e\243fc\311\205\002\277\001\266dex\336\314\001set_\203\005se\321t\262\006\003\006.\007t\364\206\001__\373is\264Aoutin_eaabc\253E_\315\207\003\366\276Aw_\244\204\004alph\347aas\213\212\007\377basi{an\237@ithm\306 \317c_tw\343\210\003\023""\003ge\235o\024\000ric\t\t\204\211\002_\377greeksas\237yncio\327\204\001\201\003s\367bba\272 lier\275_\035\tbarr\020\001b\343sm\304\211\003\000\016K\004bas\347ebe\306 \001\000_si\377gmablack\34376A\013\200\212\034\246\212\026vec\340z\006j\005\212\205\006\234\206\003\207\205\tccl\372\331 _\257`trace\376\331\000kcorrad\217o_su\215\213\003\000\r\223$c\336\327\207\001crr_\332`ri\375c\343 discre\003te\275\206\002\271)\031\n\342\213\002\000\017N\005\376N\000stepsdf$\324\205\001\003\000r\276\210\010\327\210\006d\243\204\001\000\002\374\240a\235\216\003emptye\377ncodeenu\377merateer\377rorexp_s\377mile_eva\377lfixed_q\376\257eflagsfl\277oat64f\217\214\001t\276\263\213\004idimp\344@d\017_vol\333\007\357\000\014\t\204f\360\010\n\313C\033\n~\000ndex\233ine\000is\253\047\263as\225_\326\204\001i\001\003_\014\003\221\204\006i\273s_\245\215\003is_\206\205\001s\327_up\215\207\001s\000\002iz\367ekk\376\207\001kapp\353a3\001\0024\234\215\032mma\377x_iterme\377an_rever\177sionmem\260\217\001\374\312\215\001\351\215\004e_cubi\355c\260\"n_\274\217\001one\337ntsn_\300 in\353gs\323\207\001n\243 non\274\276`\370@asin\323\216\002_\267cdf\334\216\001_p\000\005p\337fnpnu\242\213\002ob\377jpp_weig\377htspackp\363op\355\205\003\320\205\007batc\001h\016\004\227\205\004\010\010\314\212\005\037\004\250\213\t\242\213\014\343qq\232\212\001\344F\252\204\001rrr}e\\\000eregi\347`\377rrhosabr\375_\273\207\002_from_\307atm\361A\022\002\257a_vCec\037\002\207h/\002\276\220\003_\007\r\037shift\342`<\024\027\005xN\n,\005W\tcale\332\213\001\007set\211\216\004\273\220\002Z\002\265\207\002\272\207\002\220\035\002\304\207\001\264\001\014\003n\000\004\022\006s\177_totals\254`\357sofr\355`ple\337t_eff\301\217\001ve\236\260\217\003tart\370\205\002\375\205\001s\367top\256\224\001kess\377tructsvi\361_\205&\t\000M\002_var\357iancI\001ndts_s@\001E\000get\313\223\003\337tolun\342Aup\367dat\375\205\001uesv\357ecxx\211\206\002x_n\377odesxisy\376\004\003O\200\001\330\004\013\210\3779\220A\220Q\200\001\340\377\004\007\200r""\210\023\210A\277\330\010\017\210q\330\001\n\340\377\004\025\220Q\330\004\026\220\003a\330\000\007\013\006\005\0260\0047\002<\002\204<\007H\000\340J\003P\002U\002\017\002\030\375\230\222\000\031\230\024\230R\230\277q\360\006\000\005\010\222\000\022\377\2101\330\010\014\210D\220\377\001\220\025\220b\230\003\230\2731\230\243\000\023\2203\n\000\002\377\230\"\230D\240\002\240\"\377\240B\240d\250\"\250B\377\250b\260\004\260B\260b\377\270\002\270$\270b\300\002\367\300\"\300\320\000\022\220#\220\377R\220r\230\022\2304\230\377r\240\022\2402\240T\250\377\022\2502\250R\250t\260\1772\260R\260r\270\021\364\001\367t\2202\346\000\t\013\2103\373\210ao\001B\210b\220\001\366\000\006\330\010J\047D\310\002\310\025!\005)Aw\006\340\335\014\333\001\033-\376\311\200$q\220\004\220B\220a\326\373@\030\031\352!\022\336 f\230\337F\240!\2401\365Jr\220\327\026\220q\366 6\270 1\340\377\004\023\2207\230&\240\001\374\303\"\225`\027\220w\230f\240\177A\240R\240r\250\021\266a\337s\210#\210U\357 W\230\337C\230q\330\010\313!c\220\317\021\330\014\020\277@\345 \013\210\3657\214@Q\007\006\016\210k\230\227\021\230!\353A\031\373A\201`\360\257\010\000\n\013\361AE\360@a\377\220q\330\014\016\210a\210\377u\220A\330\014\022\220!W\2206\230K\000\021\220\002\001S\001\377\005\220U\230!\2301\330\357\020\025\220V\231b\020\023\220\3771\330\024\033\2303\230c[\240\023\230`a\340\001\t\330\034\000\3775\230\004\230B\230a\230\375s\266bb\250\002\250!\250\2760\000\026\220a\220u\020\006A\267\330\024\032V\0005\240c\000\017\357\210r\220\021\304`S\230\001\377\330\020\033\2302\230Q\230\351a\005\001\215 .\362`\006\260a\177\260z\300\026\300r\310\200 \364z\001\243 9^\001\330\004\n\210\177$\210d\220\"\220Dp\000\356\212$1\210G\236\000\010\016\210\371f\372\205\001\356\205\002\340\004\010\210\001\371\210\275 \000\004\013\2101\200\001\177\360\006\000\033\034\360\014\204\205\001\347v\210S\210\204\001\230\206\002\025\220[\333\240\010\260\000)\260\245@\030\230w\006\230b\237\000\004\007\200\030\t\377\024\320\024&\240o\260R\357\260y\300\001\302""\206\ns\220#\276\243 2\230U\240#\201\205\0025\377\260\002\260\"\260B\260f\377\270B\270e\3002\300R\376\301\000\022\3102\310V\320S\377U\320UV\330\004\027\220\325t\354\000S\356@\021\343\205\002h\250+b\260\235\206\006s\252`5\273 \367\205\001\377e\2603\260d\270\"\270\357A\330\004\030\332\"c\240\021\363\240%\223`\347\205\001X\260S\270\375\004`\000a\330\004\032\230$z\257\000\004\224A\330\004\033\230\322a}4\271`\024\250R\250v#\000\375\002=\003\014\210H\220B\220\205i\237@&\232A\212 \205 \236\204\001g\177\230V\2401\240A\330\235\210\022\377B\210c\220\027\230\003\230=7\300\204\002\010\017\210w\317@\313\210\002]w\025\002\001\230\022\270A\330\023\004\256\217\207\0011\340\004\322`\330\002\000\"\372\212\205\001\340\256@#\210R\210q\372\206\211\001s\265@C\220r\230\023\352\303\204\0057\374`5\200\210\001\330\014\021\367\220\021\340\002\000\024\220R\220\375q\237\211\001W\230A\230S\240\375\002\324 R\240w\250a\250\377q\330\004\024\220A\220W\376\345`g\240Q\240e\2502\277\250V\2604\260q\202\"k\334\244a\206\205\001!\2204[\002A\230\377W\240A\240S\250\002\250\337#\250R\250w\314`u\270}A\230\200Z\025\220Z\230v\261\206\002g\022\2503\316C\r\003Q\240\213\205\002\376\375\212\005E\220\023\220B\220c\373\230\021\202\212\001A\210T\220\024\357\220Q\220a\243\213\002\360\010\000\377\005\t\210\005\210U\220!\373\2202\204!\330\010\r\210W\353\220A\350\211\002\023\362\004a\330\010\377\t\210\021\210%\210q\220\357\007\220q\230\257\212\001C\230r\337\240\027\250\001\250\355CT\270\375\021\250\212\002\013\3101\340\004\005\377\200Q\200e\2101\210Aw\210Q\330\010\002b\210\0027\0027\001\220\022\232\212\002\004\010j\004\372\212\003\271!\335\207\001+\001R\210r\244\002a\376\246\210\0022\230Q\330\014\r\210\327Q\210e\335 s\232\207\001\230B\277\230b\240\003\2402\210@a7\240q\340\026\0041\340G\006\272\004\367\013\2104\247\000\001\220\021\220_$\220b\230\001>\0051I\003_b\220\002\220%\355@\014\327A\345Q\223 \022\213\214\001i\001\023\2201\316\356\010a\230q\262\207\001\270\205\0013\230wf\240B\372BQ\330\014\331\215\001\277\021\027\220r""\230\025\376\204\002C\177\240q\330\020\024\220D\223 \367&\240\002\250\205\002\024\250S\260\305\001\021\001F\325\214\004\276\205\001\014\006D\230\377\001\230\032\2402\240V\250\3774\250v\260T\270\024\270\377R\270v\300R\300u\310\377B\310e\320SV\320V\377Z\320Z\\\320\\b\320\377bd\320di\320ik\377\320kq\320qs\320s\377|\320|\177\360\000\000@\377\002A\002\340\020\026\220d\376\265\215\002\001\240\026\240r\250\026\377\250r\260\025\260b\270\001\237\330\020\021\220\021\335\000\355\206\001V\250\243%\017\003\230\205\001e\272\215\002\025\234`\001\357\250\021\250!\363\204B\024\220G\347\2301\230\215a\245\212\001g\250Q\373\250a\246\205\017U\260$\260a\377\260s\270\"\270K\300qT\201\220\001\311\216\001\021\212\220\001S\315`!\246`\336\262\220\002\220\004\220C\246\210\004\002\240\377$\240b\250\003\2502\250\377Q\330\010\n\210\"\210B\323\210a\376`\035\001s\255\217\004#\240\351R\373 \032\000\047\324\212\002R\220s\377\230#\230U\240\"\240C\372\206\210\004q.\t\003\2202\220S\317\230\003\2303\351\211\001\227\212\023\014\000\377\022\023\330\017\020\330\021\022\377\340\004\013\210?\230!\230\377>\250\023\250C\250s\260\377#\260S\270\t\300\025\300\361a\301\210\002\036\005\331\220\005\023\210D\220\363\003\220\320\207\003\370\221\003\034\230E\240\337\023\240D\250\001\241\220\002S\260\377\010\270\r\300T\310\021\310\275\"\343@c\320QR\234\222\001}\377\220B\220j\240\002\240!\n\251\222\006}\373\000z\237\216\001\312\213\004\304\221\001\242\214\001\377\004\033\2304\230q\240\007\237\240}\260B\260\371\211\004\221\206\001\330\377\010\021\220\022\2204\220q\377\230\007\230u\240B\240g\357\250R\250~\315`u\300B\377\300d\310!\3102\310R\377\310s\320RT\320TU\224\247\222\004\207\213\0011\231\000\024\267!\367\206\003\006;\210e\365\204\001\330\010\027\236\217\002\351\204\001\377C\240v\250Y\260a\260\377w\270a\270w\300a\300\377w\310a\310v\320UV\367\320VW\212\217\0016\220\023\220\377M\240\023\240E\250\022\250\376\322\205\001\330\010\020\220\001\340\004\373\032\230\305@\007\200x\210s\377\220$\220c\230\030\240\023\241\240\265""\222\002\t\001\213\223\002\263\213\003a\250\000F\377\250\"\250D\260\001\260\025\363\260a\263\215\001n\022y\260\t\270\177\021\270\047\300\021\300\047\266 \375\047\262 \320RX\320XY\227\320YZ\337\224\001v\250\210\003\347\206\003\006\374\343\206\003\261\217\001\010\013\2105\220\002\377\220$\220d\230(\240\"]\240\353\217\003\330\r\022\271\216\004H\260\214\002\375\014\037\010!\330\014\026\220h\357\230b\240\005\312b\014\017\210}x\306`$\230c\240\030\372@\267A\330\020\352\214\001c\240\255\"\340j(\000d\342`T\302\221\003\010\210\264&\343\022\220\335\007\275*\227\200-\010\240\004\364\324\"\322\216\001&\200\225\002a\270u\300{A\330\244\014\022\220!\340\301\002E\004\353\210\001s\345\210\003\226\204\004\366\221\004\021\257\222\001U\017\213@#\363\204\0027\346`\014\327\212\003\374\345\214\001\251\214\001V\2501\250G\260\3671\260E\342$!\340\004\014\377\210G\2207\230\047\240\026\377\240w\250e\2607\270!\360F\013\230i\205Y=\010q\200\001\360\255\016\325\205\001\016\017\205\221\001\026\206\230\001\025\357\220Q\360\006\235\223\002\r\320\r\377\037\230q\240\003\2403\240\335c\347\205\002w\260i\357bv\310\337Q\310f\320T\275\220\002\010\013\375\210\360aA\330\014\021\320\021\377#\2401\240C\240s\250\337#\250S\260\003\237\000)\300\3376\310\022\3103\232\204\006\\\320\177\\]\320]^\330\014\222\212\001\204\350\206\004\005\0055\352\205\002\023\004\000\n\025\002\340\354\221\213\0015\001A\330\001\006\340\010\013\377\2102\210R\210t\2204\277\220v\230R\230s\223\210\002\002\257\250$\250d\361\221\002a\202\0206\377\270\022\2704\270y\310\007\377\310q\320PW\320WX\377\320X_\320_`\320`\356*\000\025\220T\210\220\002r\320!\3753\370 C\260s\270#\270\367S\300\003\301\0024\310y\320\357X^\320^(\000c\320c\377d\320dk\320kl\320\177ls\320st\320t\367\212\003\377F\002\360\000\000F\002I\356\003\001I\002P\n\001P\002Q\371\002\000\203\361!G\2302\230X\377\240S\250\004\250B\250a\251\340\246I\332\232\001d\306\211\002\007\363\200\047\"\377\270B\270d\300#\300S\360\313 \330\200B\013x\364\231\001\"\230H\240\207C\240t\324\214\001\273\206\003""\215\231\001\352\205\013a\220\252\205\005\206\214\002\327\213\013\300\214\001\004\347\215\004\345\236\003\340\267\004\027\220\226\221\007\001\330\000\014\004\327\034\230D\344\232\004U\331\235\004\006\260_h\270m\3104\231\204\001R\231\213\002\377Y\320Y[\320[]\320\377]_\320_e\320ef\337\330\004\036\230a\343\235\0029\250\367N\270\"\357\226\003\007\200z\220\375\022\361\230\001\013\210=\230\003\230\037:\240R\240v\373\235\002\273\207\002\233\210\002\262\250\205\001=\326\225\003\275\231\002\007\200\316\214\001|\376\351\220\0022\250T\260\021\260%\223\260q\246\231\004\210\240\002\027\365\225\001\341\222\001c\257\220\023\220C\271\216\004)\217\210\004G\377\2701\270G\3001\300F\377\310!\3107\320RS\3209S\371\212\003\304\205\001\320ab\273\215\005\303\224\003\373\330\0049\013V\2409\250A\377\250W\260A\260W\270A\377\270W\300A\300V\3101\177\310G\320ST\320T\277\213\001w\320ZaA\000\320bc9\013\025\340\250$\030\325\224\002t\226\211\003\212\231\001\306\232\001\313\005\t\346\212\007\021\305\233\004\314\217\001c\240\327\027\250\t\332\000\047\245\214\010&\320\357PQ\320Q\252\214\003^\320^\377_\320_f\320fg\320Sgh\251\214\020\226\226\001\014\255\214\014&\244\210\003\364\324\230\001\263\214\006F\312\214\003\023\2201\340\322\337\214\004!\342\210\001\343\223\001E\261\217\002\014\017\277\210t\2201\220F\233\214\0045\373\250\004\341\215\002\026\260s\270%\377\270r\300\024\300Q\300n\377\320TU\330\020\027\220z\357\240\024\240S\263\000\033\270D\357\300\003\3004\362\234\002\014\017\210\367v\220S\340\234\002v\240S\250w\001\330\020\202\233\001C\230t\360\225\001\361\340\311\211\004\374\241\001\304\227\002E\220\022\220W5\230\002\206\233\002\001\233\214\0014\262\215\002Wb\240\001\306\216\n\020\313\222\006Q\253\220\001\374\374\235\003\360\200C\032\2404\240u\250\377B\250e\2602\260T\270\347\022\2701\375\214%\212\214\002\022\023\330\373\026\027\256\240\003\r\240]\260,\257\270m\310;\335\220\001\004\236\212\001\021k\230&\211\217\004\004\363\244\tT\230\025\001\374\364\234\002\271\214\004\013\2101\330\014\024\337\320""\024)\250\021\213\214\0043\260\177c\270\027\300\t\310\021\250\227\001\325r\233\222\002t\236\235\0023\332\244\004c\260\375\024\253\244\004\020\027\320\027,\250\337A\250R\250r\021\000S\270\377\003\2703\270c\300\027\310\301\t\236\223\001\000\0322\005\377\214\001m\001\023\270\037F\300\"\300D,\013\000\032\271\215\001\342\266\245\001t`\021\000\032l\005\022\2702\373\270T\250\003_\320_a\320\257ac\320c\254\214\001\340\214!-\177\250Q\250c\260\023\260\332\214\003\337W\300I\310Q\352\200#0\260\367\001\260\022\314B\023\270C\270\177s\300#\300W\310I\303\240\001\360\251!\000\0326\001i\005S\300\006\300Gb\310\004,\013\000\032\247\001r\263\216\002\310a\020\000\032\335\005R\336\205\002\251\002c\320\377ce\320eg\320gow\320op\252\217\025#\250T\345\002\377Q\330\014\025\220U\230\"\213\230F\312\242\0041\t\005\225\251\001\270\241\001&\357\260\003\2603\332\232\002\014\024\220\337E\230\022\2306\330\227\002\002\250y!\223\223\001\201\206\001&\240\003\240\377\241\001^\354f1\330\020\031\236\234\002\007\321\246\001\306\311\213\024\022\023\225\244\003\264\253\001\276\230\0016\230\347\023\230D\336\235\002\273\216\001C\250r\334\276@\321\250\0041\220B\266\252\0028\240_=\260\004\260A\356\251\002\023\245\243\001\221\024\024\002\362\213\002\233\221\001q\204\254\001\242\213\004\016\373\210h\343\237\001\020\220\002\220#\277\220T\230\022\2305\235\006\010\367\022\220%\312\252\0023\230d\240\377\"\240E\250\023\250D\260\377\002\260$\260b\270\005\270wS\300\004\274\230\002\"\310A\327\227\001\237\004\220A\220X\314\253\001\344\227\001\002\346\203\246\002\002\230\351\235\001\323\243\001$\250b\273\260\t\367\206\002\010\016\210\330\236\001!\357\340\010\020\220\214\227\001\004\230A\177\230Q\330\010\016\210d\265\253\004\346\255\236\001\001\330\036\006\246\213\010u\230C\377\230w\240i\250q\260\007\377\260q\270\007\270q\300\007\343\300q\270\222\003\354\227\003\246\213\003j\320j$\214\222\001\361\255\0011\315\224\005\300 \016\340\254\003\377\232\003\226\221\201/\340\004\263-\330\353\207\006\233\242\001\010\374\360\215\005\350""\232\0013\220h\230a\330\345\010\313\256\001\010\334\226\001\000\002\010\014\210\276\341\251\003{\240$\240a\246\227\0018\234\340\234\003\351\251\001#\220Q\342\255\002\342\230\002a\352\350\230\001c\275\245\002R\266\243\002u\250Cp\275\255\002\270\211\004\277\232\001\374\242\002C\220x\366\252\001\376\210\243\001D\230\010\240\013\2503\217\250h\260a\210\225\001\330\241\001\307\235\001Q\364\273\245\002\214\241\001u\226b\002\230!\330\256\217\240\004C\230q\310\231\002s\341\232\002\003\377\2604\260r\270\025\270b\372\323@C\337\240\005U\320UW\320-W\310\232\001\340\020\230\260\001\r\263\240\001\272\246\001\345f\356\251\002\014\354\256\001\262\003#\230R\343\230u\315\236\002\350\233\002\342\231\003\023\230A?\230R\230r\240\023\022\004\205\257\001}u\376\250\002C\270r\300\022\374\250\006\0131\330T\002$\342\257\004\272\215\004@\032\323\241\001\371B\354\242\002\320\253\001$\250c\260\022U\260\317\212\001\021\203\221\002cZ\0005\227\257\001}\340\211\027\r\330\021\025\220\211\240\001\276\320\260\007f\250B\250d\331\204\002\002\203\270&\351\215\004\231\252\007\203$\322\254\001\300\215\001\"\314\344\244\002\374\240\001d\250|\001\250\213\003\022\270\3557\201\225\002\001\310\330\252\001S\320P\301S\332\252\002\332\227\001\363\255\003\323\261\001\346\222\001\027\250\367\005\250R\270\250\001\032\230#\230_Q\230d\240!\225\207\002\027\277\207\002\271c\242\215\002\274\252\002a\230x\352\256\003\030z\315\246\002A\252\262\001\016\210Q\210\205\222\003\377w\230c\240\031\250)\260\2131\260\377\221\005G\267\221\006\334\231\003\245\223\001\320\317fn\320n\340\210\001\207\205\n\023\024\376\366\262\001\014\320\013\"\240!\240\3732\240\311\251\001c\260\033\270F\037\300%\300t\310\262\205\005\371\232\004\334\233F\357\016\000\024\025\353\263\003z\220\023\341\220\376\264\005\212\264\002\324\255\001\212\253\002\020\220\001\323\330\t\203\257\002\254\240\004!\321\236\003\330\004\377\031\230\027\240\004\240A\320\377%5\260R\260{\300#\273\300Q\274\241\0027\320R\360\240\002\004\376\302\0477\250$\250i\3207\235G\310\0002\310Q""\200\255\t\341Ag\373\260R\341\244\002D\300\002\300!&\205\211\003\024\220\260\217\003\342\242\004z\277\264\002\311\242\001>\200\227\001V\2602\260Q\256\266\n\026\007\317q\340\004\005\362\251\005\333\236\003\007\230\375s\212\256\002\027\260\002\260!\330\377\013\014\330\016\035\230R\320\377\037/\250s\260%\260r[\270\027o\003\026\220\301\205\001e\237\265\002\272\321\211\003!\314\256\001\n\240\"\214\244\002\027\223\260\001\352\242\014\262\223\0013\205\251\002\234\263\0016\375\250\310\253\003\006\260b\270\007\270wr\300\021\217\253\001X\220R\371\234\002\202\342\243\001a\216\263\001\337\251\001\370\263\001\254\206\001\337a5\363\250\001\234\240\004\362\212\001c\230\024\230\373S\240\235\257\001c\250\022\2506\367\260\022\260\215\235\003r\300\023\300\177B\300f\310B\310g\374\206\0025XC\005\005\367\253\002\014\r\253\256\005\360\212\006\213W\230\360\224\003\010\337\242\007\252\261\001\251@\240\365U\371\214\0031\210\212\005\020\000\005\031\373\230\005\326\257\003\340\0040\260\002_\260&\270\001\270\224\221\003A\244\260\001\3171\330\t\n\207\264\n\247\251\002\320\027\276\270\222\001%\250q\260\004\251\220\002%\317\270s\300!J\007\214\247\003\020\021\047\330\022\023\231\223\021\313\245\003B\273\262\003\264\223\003\371%\224\210\002\231\245\0019\260E\270\022\237\270:\300U\310\307\214\001\253\223\034\020\377\320\020!\240\021\240#\240\337S\250\003\2503\270\221\002G\270\3779\300G\3108\320ST\321\330\357\237\024\274\217\005\304\253\001U\246\271\002\014\023G\320\023$\306\266\004\206\254\001\266\217\001c\203 \367G\3009\373\230\001[\320[\\\311\330\000!\353\217&\340j\005\256\007C\260\037v\270R\270t_\020\007\032\315\220\014BJ\014b\233\217\002\263\025\257#\014\025\220\227\221\n\343\340\014\210\267\001\310\234\001\375\225\001(\250\001|\332\252\010\270\264\001D\300\007\300y\264\242\002\254\262\242\001\252\221\034\020\000\226i\014\354\216\035D\377\270\003\2702\270S\300\001\340\255\267\004\240\236\031\230\252\005\370\267\001\231\235\001%\230t}\240\373\207\001b\260\003\2601\261\261\002\370\217\247\004\355""\233\035\267\251\003Z\320Z[\320\375[\322\243\003l\320lm\320mYn\262\270\004\357\217\017\035\230\272\257\001T\241\257\001\312\264\277\001b\341\232\004\006\266\257\001\305\277\001d\230e!\304\255\002\003\377\275\010\277\265\002S\230\233\266\003\316\304\265\001+\250S\307\276\002\314\267\004\025\220\320\000\032\205\257\001\367\214\001\353\272\003b\273\243\002k\270\373\023\270\307\211\001$\300b\310\001\\\250\257\003F\026\024\220C\222\264\010\033\355\215\002\367\"\260A\243\300\001g\230]\250}!\374\300\001h\230k\250\021\355\221\001_D\230\003\2302\325\217\002B\363\222\002\374\357\277\001\366\270\001B\270b\300\005\300\375R\373AQ\320QU\320U\227X\320X\225\241\003^\211\267\001\0004Ds\230\001\276\260\003\260\235\0013\220a\361\224\006\376\351\206\001\002\250&\260\002\260)+\2701\345\002!\345\260\005e\252\260\002\305%}\004\230\301\004I\260Q\260d\254\247\002\020\333\213\002\365\263\001\002V\305\246\001U\232\260\001\317\263\001\316\256\001\216\214\267\001m\2502\333\264\001\236\232\002\212\273\003d{\300\"\332\232\001\310d\320R\252#\254\344a\321\224\001G\230\237\204\003\210\202\302\001\003>\351\302\002\005\230R\230y\260\267\004\230\262\002g#\210Q\261\226\002\237\254\001\002\230\266\211\001\177\031\250!\2504\250s\315\274\002\310\210\274\001\305\215\002\306\303\001\027\272\304\001\333\257\001u\220\304\313\"\365\235\002\022\261\270\004\226\303\001\331\300\0013\240D\331\274\001\212\275\003a\240\222\001\321\270\003\263\252\003(\331\303\004\216\030\004\330\t\021\206\271\001\302\205\004\213\230\003\023E\230\235\257\001b\211\275\004\357\207\001\277a\014_\005~2\023\n\016\210i\220u\343\245\001\304C\006\310\271\003r\343\225\004\256\304\001\321\215\003g\260uQ\214\007r\376\225\010s\250(\311\253\003N\354\253\0011\330\014\262\200$-\023\004\236\302\001~\371\270\001\t\240\021\200\001\360\236\210\002\366\217\222\003\010\200\222\275\001\320\017&\240\365a\322\276\0027\265\277\002g\270S\300\377\007\300v\310U\320RS\377\330\004\013\320\013\033\2301\272\351\271\002\007\036\004#\260W\272\222\002q\360@\013\300""\215,\224\310\001\352\226\001\220e\320\033\3672\260!\264\306\002w\270e\300\1771\300C\300r\310\027\316\224\002\277Z\320Z`\320`\201\250\001\340\356#\005+\2501\222\307\002\007\260u\377\270A\270S\300\002\300\047;\310\023\307\246\001Y\320Y\327\245\001\366\216\007\237\024\025\340\004\030\325\216+\204\r3\373\260e\205\206\002\003\3007\310&\363\320P\275\301\001|\nC\250u\260\367A\260T\314\215\0026\310\025\310}a\206\233\005\022\000\005\026\220\317\270\004\320\254\257\003\312\274\001\224\273\001\276\230\001t\260\260\002r\250\337\023\250B\250f\301\266\001\200\001\007\360\022\000\315\217\003\237\311\001\263\233\007\322\235\033\227\226\013\376\354\270\001W\240F\250!\250:\377\260Q\260g\270Q\270g\377\300Q\300f\310A\310W\034\265\261\002\354\212\003b\320b\311\257\001\210\253\035\346\212\n_\031\230\026\230r\326\273\002\021\336\302\001\2557\305\265\002\004\026\301\277\001\230\231\212\t\002\374\304\266\002\346\221\001\002\270\047\300\022\300y3\237\212\007\215\233\001\004\026\220i\303\275\002\300\001\005\261\313\001\265\274\001\254\250\001\226\227\001\273\246\001k\270\377\024\270T\300\022\300;\310?b\320PT\320T\372\274\006\300\241\003\321f\352\213\003\233\241\001\241\313\001b\332\230\002{\270\237!\330\t\014\210\251\303\001\375\270\001r\352\354\313\002{\206\004$\375\245\002\002\300,\374M\001\345\263\001\005\033\230)\2402\257\240W\250B\312\232\0029\311\254\005x\266\217\307\001\330\010\270\303\002\007\200\222\254\005\031\213\230\030\335\313\002R\330\247\002\363\217\001\212\223\002:n\204\303\002i\240q\260H\031\230\200\2478?\020\320\020 \240\001\277\234\002\310\264\003\177\007\260x\270x\300q\314\222\035\231Q\273\222\002\203\265\001B\240\243\215\001\230\274\005\007.:\000x\310q\000\033\330\252\222+\337\265\013\006\322\264\003x\300Z\t\201\266\007\021\n\270\222\021\262\266\005p\374\262\t;\017\n\021\244\222\031\047\240q\250\225\006>\264\317\001\004\270G\3008\257\225\003\366\244\n\375\014\304\306\005b\240\007\240x\250\367~\270X\245\311\002\027\320PQ\306\355\261\017\022\000\277\234\003\310\227\006""\310\320\0017\260\377b\270\006\270a\270s\300\215&\231\317\002\0046\000\016\022\r\313\233\001vO\270Q\270c\322\313\005\"\0164\265\312\002\024\324\210\001\256\250\001\001\275\210\001\001\354\257\002\361\257\002\000\007\222\377\257\003\n\340\230\001\335\321\002\021\272\271\004\364\242\005q_\330\014\031\230\033\375\307\002\003\222\276\001\177\017\210\177\230a\230q\247\315\001\377:\230S\240\001\330\024\034\377\320\034.\250a\330\030\035\372\221\237\002%\264 \004\250E\260\021\253\260$\354\210\004\005\360\234\002)\236\261\002U\177\330\030#\240;\250a\303\310\002\366\203\277\001q\340\016/:\250R\250\367s\260!\302\273\001\2707\300!\017\3001\340\024\231\316\003\340\247\001\343\233\001\247\316\006`\000\016\010\027=\004\215\200<\241\317\003A\330\212\004\332\000\006A\325\317\003\001\230\370\310\001d\240\375$\220\247\002\003\2602\260V\270\3754\203\276\001\300S\310\002\310$\370\350\220\001\321\272\003\224\223\005\024\035\320\035/\357\250q\260\005\233\222\002%\270q\277\300\004\300E\310\021(\000e\356\356\263\002X\320X\221\274\001\320^b\373\320b\316\272\003o\320oq\320\377qx\360\000\000y\001D\256\320\272\001D\002O\327\272\001O\314\272\005W\356\345\272\001W\002X\354\272\001X\002_\356\363\272\001_\002`\372\272\001`\002aK\002\330\000o\024\262\263\001\320\302\001\030\263\241\001\377S\250\007\250r\3201C\363\3001\320\026\353\264\001\320hl\320\377lq\320qr\320rv\373\320v\270\310\005\360\000\000A\002T\357\004\312\274\004M\324\274\001M\347\005b\342\274\001wb\002d\351\274\001d\002g\360\274\001wg\002h\367\274\001h\002o\376\274\001wo\002p\205\275\001p\002w\214\275\001\367w\002x\223\275\001x\002y\002\371\330\000\233\375\204\002v\230W\240B\327\240h\250\204\263\003q\263V#\310\337R\310x\320W\314\300\003a\320\375a\275\267\003k\320kt\320t\377u\320uy\360\000\000z\353\001E\215\277\001E\200\277\007\360\000\000\325Q\256eY\251\277\001Y\254g\360\000_\000a\002b\002\000n\330\216\203+~\303\263\006p\320pq\320q\350\000?z\320z{\320{\371\314\003\364\300\004\335J\205\301\001J\002N\214\301\001N\002\272\343\004c\232\301""\001c\002e\241\301\001e\252\251ei\257\301\001i\251eq\275\301\001q\214\247g\376\205\001\002z\221\203$%r\240q\340\376\251\210\016\340\020\031\230\021\330\024\376\002\000\230$\230e\2401\240\177D\250\005\250Q\250d\360\275\001\377\270\004\270E\300\021\300${\300i\216\304\001Q\330\024\025\000\000}\220\377\306\005W\250A\250V\343\252\004]E\351\311\004!\340\020\245\332\0015\251\331\001\360\000\006\000\017\024\r\275\307\001K\220{\240\277+\250Z\260{\300\271\307\001\022\367\000\034\035\225\334\003\021\330\004\021\227\220\025\220\365\326\006\030\244\237\004\305\256\001\026\277\320\047;\2702\270\277\265\001\022\375\300\265\334\004\022\2102\210S\220\337\005\220S\230\006\343\332\002#\240\377Y\250c\260\025\260g\270\365V\256\227\002s\235\336\001\016\210j\230\377\001\230\021\340\0047\260r\357\270\026\270q\302\305\0041\330\004\376\323\215\003B\270c\300\033\310F\270\375\314\005\232\227\001\265\257\001\032\2501\361\252\001\024\216\200\333\002\004\035\230\314\312\002\254\301\014\316\314\001*r\331\225\0022\313\255\003\262\275\001\026\240q\250\331\002\355A\323\331\001z\240\004\010\031\230\032/\2406\250\021\277\340\002a\000\033\276\331\001\376M\n\036\230j\250\006\250a\357\250r\260\022\216\333\001\035\230Z_\240v\250Q\250\365\223\004\005\303\330\003\275%\220\314\004\025\240c\250\340\323\001\005?\260S\270\006\270c\235\252\001\376\312\003\374\035\001\205\267\0015\250\003\2507\260\377#\260U\270#\270[\310w\003\3105\250\257\002]\320]\376\307\001\336\232\340\001A\210Y\220\276\242\0016\240\337\024\240Q\240f\206\316\002\030\270\357\024\270Q\270\261\341\002A\210X\376\257\254\002)\2404\240q\250\r%\260\333\326\001!\306\265\001\334\336\010\003\233\233\004\266\342\001\277F\320*=\270Q\357\343\001v\225\210\337\255\006\004\351\255\n\004\214\343\004\326\303\001j~\266\213\001\260\033\270A\360\014\240\337\0028\222\337\005\302\317\001\251\337\007s\230!\246\337\003\250\332\002\214\367\326\002\300\336\002v\220\256\326\004\232\300\001\225aq\272\273\226\003\010\376\220\010\017\210q\263b\001\373\230\026\327\313\0022""\240Q\330\014:\237\305\004\330\031\r\006\220a\321\326\002\347`\254\346\332\001\357\334\001!\340\217\227\002\010\371\327\0031 \206\014\353\305\001\236\262\003\262\314\001\344\331\003\014\361\325\003\243\330\002\223\340\010\203\320\002\216\222\010\030\357\344\002\260\331\001\025\363\240a\257\324\001\217\301\003|\2409\250\037B\250k\270\021\203\016\212\341\003\245\324\002\261\330R\006\220\263\005\332\324\003\021\340\346\t\021C\220\027\203\205\001\320\334\001\005\001\350\334\003\014\362\346\001\270\261\342\001\326\341\n\235\235\001Q\230c\342\323\002\020\377\023\2206\230\022\2301\330\237\024\034\230A\330\273\207\003\201\323\0032|\273\256\002\344\315\001\047\260\027\270\001\253\207\001\236\371\300\001$\230a\230\310\234\001\326\324\001\024\212\331\207\002!\215\335\002\001\216\330\001\366\341\001\253\321\002!\031\230\356\341\001\214\210\001\230%\377\223\001\204\264\003l\004(\201\247\003\330\333\001\332\337\001#\271\334\0041\327\321\001\267\342\001\377G\2403\240g\250X\260\367U\270\"\317\300\002A\340\014\020%\220\210%a\236\343\001\337\247\001\021\000\006\311\304\001yq\305\246\006\366\326\001\026\250q\260\257\222\001\353S\270\220\234\001\023\330\237\002\023\310A\037\310S\320PR\313\262\002\302\323\001L\007\252\203\247\001q\342\322\001!\373\343\001Q\312\332\001E\273\230\025\371\310\0043\240a\317\211\001\023\352\221\337\006Q\r\001\037\355\343\006\n\260!S\2601\340\343\002\202\003\004\234\334\006U\314\242\002\251C\226\350\001\270\0071\032\t\002\243\330\004\025?\250c\260\021\260#\344\342\003\234\261\002\245a\236\254\001q\316\t\272\243\0052\227 R\377\260|\3003\300g\310X\353\320U\245\333\003]\365\343\003\031\220$\377\220a\220v\230T\240\021?\240&\250\004\250A\303 \265\206\003\352\225\344\002\030\362\336\002i\272BM\260\024\373\260Q\306\327\001\014\210L\230\001\317\200\001\360\024\270\274\t\330\313\tD\250w\003\2506\377\276\005q\340\004\253\265\004\316\325\352\003t\2101\326\246\004\363\351\001\010\021\370\365\265\001\341\252\001\224\330\001\037\240\002\240/\250\362\262\004\266\270\001\200""\261\001G\213\344\004\010\365\245\001R,\243\346\002\204\204\0017\250\205\301\0031\207\236\001\260\336\001\260\326\346\001\221\277\003\323\340\003\215\353\001a\330\321\276\004\010\342\346\300\002s\261\251\002\235\325\001\363\237\0011\340\004\321\r\333\345\001\332\337\005\003\007S\241\347\003\330\004\377\t\210\023\210B\210g\220wR\220w\350\345\003\036\230a\242\355\0015|\256\353\002\010\230\355\001\t\025\374\340\003\243\355\002\334\340\344\001\237\271\001t\2501\222\300\006\014\300\237B\300b\310\002\276\332\005\371\271\006d\377\320dg\320gk\320k\234\317\255\002\372\343\002Q\210a\225\316\001e\004\027\364\216\350\003\305\241\003!\211\355\001C\210\177\230\177b\240\017\250r\260\026\267\354\003\316\257\354\002\320\017\037\304\332\002\235\346\002\340\004\276\214\312\001R\220q\330\004\252\260\0037\271\230\373\205\001\345\332\001k\260\021\356\001_\357\230B\230o\360\345\002R\260w\377\270c\300\025\300b\310\007;\310r\333\333\002\r\210T\232\312\004\276\275\001\tw\257\213\002\222\273\002\016\305\350\004\264\312\003\361\330\001\242\276\003\270\317\267\001\312\357\002\256\346\003$\240c\322\337\002\026\360\321\267\005\226m\251\303\001\343\357\007u\210B\210Ad\317\302\002\271\303\007\334\260\005\315:\241\357\001\"\330\331\003x\300r\322\332\014\235\304\003\004\240D\250\377\325\001\377b\260\014\270B\270m\31012\326\206\004\321\277\003\303\320\003`\330\203\204\013\223\341\001\371s\264\350\002\302\260\001\006\250b\260\007:\221\315\004\027\346\356\003\021\220\034\213\257\004\261\270\001\324\275\215\001\317\313\003\010\330\332\001b\352\353\002l\250\177\"\250M\270\022\2703\311\300\002\307B\300a\202\334\005\235\344\001\264\335\003t\250y3\335\246\002\212\352\001g\300R\300\214\305\002\256\245\205\001F\220\"\217\274\005\010\251\204\001\002\343\220\047\341\233\002\367\352\001^\002a\220x\270\325\211\004\321\007\373\360\003B\300c\361\276\002R\177\310}\320\\_\320_\221\245\005\177\010\016\210c\220\021\220\243\360\002\362\272\346\001w\351\276\002\312\352\001+\260Q\330\302\230\035u\227\352\004\344\341\001""\213!\276\363\002t\210\2171\320\014\034\363\354\002\311\206\004\244\342\003\010\030\226\317\003\364\346\005\220\273\002S\220\300\001\273\213\001\210\304\001\215\340\207\004#\220\361\305\002\225\001\006\002\025\220\364\306\004\342\340\004\336\317\001,\027\023\362\347\006\261\361\002\340\235\004\273\306\001!\2208\373\340\002\375\260\005L\271\270\336\353\001\247\262\001\002\300#\350\354\004=\214\243\262\002\202\314\003b\330\373\205\005\241\205\026\323\347\0013\330\276\345\002\321\321\001\213\340\001G\260\367\252\0012\270{W\300\323A\004\r\210\\\254\310\002\364\206\353\005\243\232\005\004\265\205\007,\240b\250\261\r\344\276\t\212\366\001\370\337\001)\230\322\310\001#;\240V\254\353\0022\260W\262\355\001\337\211\0038\276\242\217\230\362\014\267\243\n\021\220\031\222\362\002\304\217\002\362\265\256\002d\315\216\001\235\340\002\021\250$\250\377e\2601\260D\270\005\270\377Q\270d\300)\3101\310\375A\313\361\002\230G\2401\240G\356\324\337\004F\270!\367\242\0025\310\001>\336\256\001Q\320QR\340\205\363\004\233\351\001#A\330\000\n\006\021\354\314\0011\022\022\361\351\001\305!\340\227\017\024\375\276\010\340\245T\215\246\026\360\n5\000\254\201\"\033\347\364\003Q\220\311%\301\256\001}4\325\257\004\033\300A\300Q\2653\3611\374\200>\226\232\t\227\342\001\024\000\027\0308\263\367\005\220\362\006\244\232\001i\230v\346\355\001\306\373\001\267u\210G\257\366\001\230#\230\361\004U\363\250#\254\233\002\271\340\001\"\270C\270\337u\300L\320P\232\347\001\320W\027Z\320Z\371\341\002\010\220\232\006\370\301\016\356\231\023\300\270\334\n\265/\313\224\023\363\362\001\226\223\006\356\320\002\033\240\017B\240l\260\221\224\001\217\373\001\263\224*\360\234\034\027\027\220y\251\256\002B\337\315\001\322\330\001\213\367\001\225J\214\275\002\020\332\216\003j\201\370\001\304\227\005Q:\237\317\005\036\225\263\001U\230)\230\233\002\201\274\002\257e\230>\250\241\224\001\001\306\365\001!\277\2309\240A\240V\240\305\0027\373\270!\r\003;\240a\240v\345\250\231\307\001W\211\366\001\300\370\001>\250\021\317\250&\260\007""\342\306\0022\004?\250_!\2506\260\027\342\224\002\021\366\264\001\252\274\330\t\340\277\330\006\002\362\306\004\026\247\375\002V\\\261\326\002\210\237\001a\300v\212\225\007W\342\243\002Od\320de\364\317\007\200\367\003A\230\235\002N\362\277\003\001\340\004\341\237\001\001\001\340\310\305\001\347\020\320\020\340\312\001\264\346\005s\260\047\377\270\031\300\047\310\030\320Q\377Y\320Y`\320`h\320yh\277\242\001\257\260 \025\320\025\047\324\235\004\373D\260\242\304\017c\320cj\320ojr\320r\205\243\001\330\014\000+\025\025\276\366\002h\372\220\006\014\013\003\365\323\001\205\354\001=H\240\330\002\"\270A\340P\005\370\305\005\000\270\304\rp\023\007$\244\361\001\215\345\n\354\004\351\306\001\310\304\021\300S\027\013 \331\343\016\354\304\003\347\232\003\352\232\tJ\240}f\371\242\0022\260Q\330\024\270\271\001\211U\270\377\002\240\257\002e\313\240\002\312\370\001\302\257\0027O\230\"\230A\246\233\001.\003W\207\360\002\036\027\032\031\320\031+\221\376\001\235\344\001\266\207\003\377\"\240G\2507\260)\270\3417\240c\223\351\003\223\341\001\272\244\001\027\240\002\223\240\047\317\357\002\223\234\002\023j\001\241\243\001\021\365\330\001\014\340\242\262\047\320\000\037\230\345q\367\353\006\010\326\353\033\344\360\001w\320V\242\256\352\001\330\315\353$)\003\334\342\003`\376\340\005#\376\250\330\003\017\210q\320\000%\240\377Q\360\020\000\017\020\330\025\377\026\330\027\030\330\032\033\330\347\033\034\330\272\346\034\361\231\001=\270\003\363\2701\322\377\004\271\346\007S\250\010\260\377\r\270T\300\021\300\"\300:\222\223\001\021\247\346\001e\240=\314\376\001\350\345\003\004\274\363\001\277\316\0014\210\260\003\317\363\n\366\345\021\213\356\006\357\230\004\360\374\207\003\225\210\002\232\210\002\312\332\003\027\230\005\230\315T\315\362\001\240[\367\317\002\365\363\001\320\023v\331\000\240k\271\230\005\021\220\022\014\003\365m\350\316\0021\222\363\001\005\220V\230\3476\240\021\337\364\001\223\362\001\006\220f\226\336\375\002\003\240\335\300\002*\234\332\003\256\370\001&\362\271\240\002\010\002""\006\302\333\001\177\220g\230{U\240\204\230\001\021\320*:\317\377\002\336n\006\320&6\260\336\225\001a\330\352\010\0107\362\313\002q\222\365\001\025\220f\363\230F\274\377\003I-\031\230\031\240\361&\275\245\002\210\212\002\212\326\001h\240a\330\216\301\351\004\026\240t\210\300\004\222\263\001\365\374\001)\357\3002\300Q\312\367\003\025\210a\375\330\347\235\002\025\210d\220!\220%:\266\330\002A\013\005\023\006a\000\017\t\030\256\341\367\001\032\230\021\240\324\001\021\350\352\001|^\272 \004\033\320\033\326\205\001\004\263\242\001H\365\365\001\373\266\017\226\307\002\230\200\344\002\245\365\003\020\214\344\002\357|\2304\230\331\346\001\007\250r\367\260\021\330\020\001\024\320\024&\223\240a\371\327\001\200\323\001\023\203\335\005\371\346\001\010\356\245\271\002x\260q\256\315\001u\220A\263\220Q-\002\341\347\002\330\020\275\235\001\020\376\361\366\001\020\023\220=\240\002\240.\333\305\001A\330\024\326\220\002\023\221\370\002\246\322\001Y\016\332\240\001\021\002\340\020\375\210\003^\233\231\004\337n\300C\300q*\003\024\037\345\230\000\007q\233\254\001\266\244\003\025\220Q>\345\350\003\001\220\026\220s\367\223\002\341\323\003\037\340\010\017\210y\265\373\002\000\006\231\323\006L\303\351\t\206\377\001\006\220\331\351\005\370\250\001F\372\376\001\270\222\377\001\246\351\003\310\341\003\022\2401\351\350\001\005|\345\333\004\321\347\001f\260C\260u\366\354\001\371\340\377\350\004\366\324\002\360\006\000\r\020\334\241\351\002\034\rv\270S\265\313\002u\3107C\310u\300\300\002W\330.\tC\001\341\001\226\345\002\302\201)\373\351\003\360\325\003\020\030\320\317\030*\250!\310\261\001\345\374\001S\240\347\003\2407\236\332\001\271\246\001H\240G\377\2508\2608\2701\340\020\007\023\2205\206\247\002\205A\315\364\001\340\225\004\225\353\003\335G\226\230\002$\240e\226\230\0023\2609a\272\245\002\232\247\003R\220t\230b\364\300\001\377D\260\005\260R\260t\270\0474\270v\300\234\001 \003\020\253\356\001\001\001\374\357\245\002\377!t\2203\220e\230\0072\230Q";
+    PyObject *data = __Pyx_DecompressString_LZSS(cstring, 12173, 21506);
     #define __Pyx_DecompressString_UNUSED
     if (unlikely(!data)) __PYX_ERR(0, 1, __pyx_L1_error)
     const char* const bytes = __Pyx_PyBytes_AsString(data);
     #if !CYTHON_ASSUME_SAFE_MACROS
     if (likely(bytes)); else { Py_DECREF(data); __PYX_ERR(0, 1, __pyx_L1_error) }
     #endif
-    #else /* compression: none (20495 bytes) */
-static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and direct><contiguous and indirect><strided and direct or indirect><strided and direct><strided and indirect>>?Cannot assign to read-only memoryviewDimens\303\265es incompat\303\255veis em bloomberg_mixture_prices_and_jac.Dimens\303\265es incompat\303\255veis em bloomberg_mixture_prices_vec.Falha ao alocar buffers da mistura lognormal.Falha ao alocar buffers em longest_monotonic_subsequence.Invalid mode, expected \047c\047 or \047fortran\047, got Invalid shape in axis Note that Cython is deliberately stricter than PEP-484 and rejects subclasses of builtin types. If you need to pass subclasses then set the \047annotation_typing\047 directive to False.add_notecollections.abcdisablediv_times e div_amounts devem possuir o mesmo tamanho.enablegcisenabledno default __reduce__ due to non-trivial __cinit__numpy.core.multiarray failed to importnumpy.core.umath failed to importprop_div_times e prop_div_yields devem possuir o mesmo tamanho.src/bz_pricing/core/options_core.pyxunable to allocate array data.unable to allocate shape and strides.ASCIIEllipsisFF_arrHKK_arrSS_arrSequenceTT_arrView.MemoryView__Pyx_PyDict_NextRef__annotate____class____class_getitem____dict____func____getstate____import____main____module____name____new____pyx_checksum__pyx_state__pyx_type__pyx_unpickle_Enum__pyx_vtable____qualname____reduce____reduce_cython____reduce_ex____set_name____setstate____setstate_cython____test___is_coroutineaabcallocate_bufferallow_defaultalphaascontiguousarrayasian_arithmetic_tw_priceasian_geometric_priceasian_price_greeksasyncio.coroutinesbbachelier_price_greeksbarrier_bsm_pricebarrier_bsm_price_greeksbasebetabeta_sigmablack76_price_greeksbloomberg_mixture_prices_and_jacbloomberg_mixture_prices_vecbsm_price_greeksbz_pricing.core.options_coreccline_in_tracebackcorrado_su_pricecorrado_su_price_greekscountcrr_american_discrete_div_price_greekscrr_american_pricecrr_american_price_greekscrr_stepsdf_rdiv_amountsdiv_timesdtypedtype_is_ob""jectemptyencodeenumerateerrorexp_smile_evalfixed_q_defaultflagsfloat64formatfortranidimplied_vol_american_crrimplied_vol_bachelierimplied_vol_black76implied_vol_bsmindexint64is_american_arris_callis_call_arris_geometricis_normalis_outis_upitemsitemsizekk_arrkappa3kappa4longest_monotonic_subsequencemmax_itermemviewmodemonotone_cubic_evaln_componentsn_fixingsnamendimnon_increasingnorm_cdfnorm_pdfnorm_ppfnpnunumpyobjpp_weightspackpopprice_black76_batchprice_options_batchprop_div_timesprop_div_yieldsqq_arrq_defaultrr_arrrebateregisterrhosabr_alpha_from_atm_volsabr_eval_vecsabr_implied_volsabr_normal_implied_volscale_arrsetdefaultshapesigmasigma_arrsigma_atmsigma_nsigmas_totalsizestartstepstepsstopstrikesstructsvi_eval_vecsvi_total_variancetarget_pricetolunpackupdatevaluesvecxx_evalx_nodesxisy_nodesO\200\001\330\004\013\2109\220A\220Q\200\001\340\004\007\200r\210\023\210A\330\010\017\210q\330\004\007\200r\210\023\210A\330\010\017\210q\340\004\025\220Q\330\004\026\220a\330\004\025\220Q\330\004\026\220a\330\004\025\220Q\330\004\026\220a\340\004\025\220Q\330\004\026\220a\330\004\025\220Q\330\004\026\220a\330\004\025\220Q\340\004\025\220Q\330\004\025\220Q\330\004\025\220Q\330\004\025\220Q\330\004\026\220a\330\004\026\220a\340\004\026\220a\330\004\026\220a\330\004\026\220a\330\004\026\220a\340\004\030\230\001\330\004\031\230\024\230R\230q\360\006\000\005\010\200r\210\022\2101\330\010\014\210D\220\001\220\025\220b\230\003\2301\230A\330\010\023\2203\220b\230\002\230\"\230D\240\002\240\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300A\330\010\022\220#\220R\220r\230\022\2304\230r\240\022\2402\240T\250\022\2502\250R\250t\2602\260R\260r\270\021\330\010\017\210t\2202\220Q\330\t\013\2103\210a\330\010\014\210B\210b\220\001\330\010\014\210B\210b\220\001\330\010\023\2203\220b\230\002\230\"\230D\240\002\240\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300D\310\002\310!\330\010\023\2203\220b\230\002\230\"\230D\240\002\240""\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300A\330\010\017\210t\2202\220Q\340\010\014\210D\220\001\220\025\220b\230\003\2301\230D\240\002\240!\330\010\023\2203\220b\230\002\230\"\230D\240\002\240\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300A\330\010\022\220#\220R\220r\230\022\2304\230r\240\022\2402\240T\250\022\2502\250R\250t\2602\260R\260r\270\021\330\010\017\210q\220\004\220B\220a\200\001\340\030\031\360\006\000\005\022\220\025\220f\230F\240!\2401\330\004\007\200r\210\023\210A\330\010\017\210r\220\026\220q\230\003\2306\240\022\2401\340\004\023\2207\230&\240\001\240\022\2402\240Q\330\004\027\220w\230f\240A\240R\240r\250\021\330\004\007\200s\210#\210U\220#\220W\230C\230q\330\010\013\2103\210c\220\021\330\014\020\220\001\220\021\330\010\013\2107\220#\220Q\330\014\020\220\001\220\021\330\010\016\210k\230\021\230!\360\006\000\005\031\230\001\330\004\030\230\001\360\010\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\016\210a\210u\220A\330\014\022\220!\2206\230\021\330\014\021\220\026\220q\230\001\330\014\020\220\005\220U\230!\2301\330\020\025\220V\2301\230A\330\020\023\2201\330\024\033\2303\230c\240\023\240B\240a\340\024\033\2303\230c\240\023\240B\240a\330\020\023\2205\230\004\230B\230a\230s\240\"\240B\240b\250\002\250!\2501\330\024\026\220a\220u\230B\230a\230s\240\"\240A\330\024\032\230!\2305\240\001\330\014\017\210r\220\021\220#\220S\230\001\330\020\033\2302\230Q\230a\330\020\033\2301\340\004.\250b\260\006\260a\260z\300\026\300r\310\021\330\004\023\2201\330\004\023\2209\230B\230a\330\004\n\210$\210d\220\"\220D\230\004\230C\230q\330\010\013\2101\210G\2201\330\010\016\210f\220A\220Q\330\010\017\210q\340\004\010\210\001\210\021\330\004\010\210\001\210\021\330\004\013\2101\200\001\360\014\000\005\022\220\025\220g\230V\2401\240A\330\004\007\200r\210\023\210A\330\010\017\210q\330\004\007\200r\210\023\210B\210c\220\027\230\003\2307\240!\2401\330\010\017\210w\220a\220q\330\004\007\200w\210c\220""\027\230\001\230\022\2302\230Q\330\010\017\210w\220a\220r\230\022\2301\340\004\022\220!\330\004\022\220\"\220B\220a\340\004\n\210#\210R\210q\330\010\017\210s\220\"\220C\220r\230\023\230C\230q\330\010\013\2107\220!\2205\230\003\2301\330\014\021\220\021\340\014\021\220\024\220R\220q\340\004\025\220W\230A\230S\240\002\240#\240R\240w\250a\250q\330\004\024\220A\220W\230B\230g\240Q\240e\2502\250V\2604\260q\270\004\270B\270k\310\021\330\004\013\2107\220!\2204\220r\230\023\230A\230W\240A\240S\250\002\250#\250R\250w\260a\260u\270A\200\001\360\014\000\005\022\220\025\220g\230V\2401\240A\330\004\007\200r\210\023\210A\330\010\017\210q\330\004\007\200r\210\023\210B\210c\220\027\230\003\2307\240!\2401\330\010\017\210w\220a\220q\330\004\007\200w\210c\220\027\230\001\230\022\2302\230Q\330\010\017\210w\220a\220r\230\022\2301\340\004\025\220Z\230v\240R\240r\250\022\2503\250b\260\001\330\004\025\220Z\230v\240Q\240b\250\002\250!\330\004\007\200r\210\023\210E\220\023\220B\220c\230\021\330\010\014\210A\210T\220\024\220Q\220a\330\010\017\210q\360\010\000\005\t\210\005\210U\220!\2202\220R\220q\330\010\r\210W\220A\220R\220r\230\023\230B\230g\240Q\240a\330\010\t\210\021\210%\210q\220\007\220q\230\002\230\"\230C\230r\240\027\250\001\250\024\250R\250v\260T\270\021\270$\270b\300\013\3101\340\004\005\200Q\200e\2101\210A\210Q\330\004\005\200Q\200b\210\002\210%\210q\220\001\220\022\2202\220Q\330\004\010\210\005\210U\220!\2203\220b\230\002\230!\330\010\013\2101\210A\210R\210r\220\023\220B\220a\220q\230\003\2302\230Q\330\014\r\210Q\210e\2204\220s\230!\2301\230B\230b\240\003\2402\240Q\240a\240q\340\014\r\210Q\210e\2201\340\004\010\210\005\210U\220!\2202\220R\220q\330\010\013\2104\210q\220\001\220\021\220$\220b\230\001\330\014\r\210Q\210e\2201\330\014\r\210Q\210b\220\002\220%\220q\340\014\024\220A\220Q\220c\230\022\2301\230A\230Q\330\014\023\2201\220A\220R\220r\230\023\230B\230a\230q\240\001\330\014\027\220t\2303\230f\240B\240e\2502\250Q\330\014\017\210q\330\021\027\220r\230\025\230b\240\004\240C\240q""\330\020\024\220D\230\002\230&\240\002\240%\240r\250\024\250S\260\001\330\020\024\220F\230\"\230D\240\002\240%\240r\250\024\250S\260\001\330\020\024\220D\230\001\230\032\2402\240V\2504\250v\260T\270\024\270R\270v\300R\300u\310B\310e\320SV\320VZ\320Z\\\320\\b\320bd\320di\320ik\320kq\320qs\320s|\320|\177\360\000\000@\002A\002\340\020\026\220d\230\"\230D\240\001\240\026\240r\250\026\250r\260\025\260b\270\001\330\020\021\220\021\220%\220t\2302\230V\2402\240Q\240a\240q\330\020\021\220\021\220\"\220B\220e\2304\230r\240\025\240b\250\001\250\021\250!\340\004\022\220!\330\004\022\220\"\220B\220a\340\004\n\210#\210R\210q\330\010\017\210s\220\"\220C\220r\230\023\230C\230q\330\010\013\2107\220!\2205\230\003\2301\330\014\021\220\021\340\014\021\220\024\220R\220q\340\004\024\220G\2301\230C\230r\240\023\240B\240g\250Q\250a\330\004\024\220A\220W\230B\230g\240Q\240e\2502\250U\260$\260a\260s\270\"\270K\300q\330\004\025\220R\220r\230\021\330\004\025\220S\230\002\230!\330\004\005\330\010\017\210q\220\004\220C\220t\2302\230S\240\002\240$\240b\250\003\2502\250Q\330\010\n\210\"\210B\210a\210q\220\004\220C\220s\230\"\230D\240\002\240#\240R\240q\330\010\n\210\047\220\021\220#\220R\220s\230#\230U\240\"\240C\240r\250\024\250R\250q\330\010\n\210\"\210B\210a\210q\220\003\2202\220S\230\003\2303\230b\240\001\340\004\010\210\001\210\021\330\004\010\210\001\210\021\330\004\013\2101\200\001\360\014\000\022\023\330\017\020\330\021\022\340\004\013\210?\230!\230>\250\023\250C\250s\260#\260S\270\t\300\025\300a\200\001\360\014\000\022\023\330\017\020\330\021\022\360\006\000\005\010\200r\210\023\210D\220\003\2205\230\003\2301\330\010\017\210q\330\004\034\230E\240\023\240D\250\001\250\022\2502\250S\260\010\270\r\300T\310\021\310\"\310B\310c\320QR\330\004\007\200}\220B\220j\240\002\240!\330\010\017\210q\330\004\007\200}\220C\220z\240\022\2401\330\010\017\210q\340\004\031\230\024\230Q\230a\330\004\033\2304\230q\240\007\240}\260B\260a\330\004\032\230$\230a\330\010\t\330\010\021\220\022\2204\220q\230\007\230u""\240B\240g\250R\250~\270R\270u\300B\300d\310!\3102\310R\310s\320RT\320TU\340\004\026\220a\330\004\027\220t\2301\230E\240\024\240R\240q\360\010\000\005\t\210\006\210e\2201\220A\330\010\027\220q\230\003\2303\230f\240C\240v\250Y\260a\260w\270a\270w\300a\300w\310a\310v\320UV\320VW\330\010\013\2106\220\023\220M\240\023\240E\250\022\2501\330\014\r\330\010\020\220\001\340\004\032\230!\330\004\007\200x\210s\220$\220c\230\030\240\023\240A\330\010\022\220$\220c\230\024\230R\230q\330\004\032\230$\230a\230u\240F\250\"\250D\260\001\260\025\260a\340\004\010\210\006\210e\2201\220A\330\010\027\220q\230\003\2303\230f\240C\240y\260\t\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RX\320XY\320YZ\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220b\230\001\330\014\023\2201\330\010\013\2105\220\002\220$\220d\230(\240\"\240A\330\014\022\220!\330\r\022\220\"\220D\230\004\230H\240B\240a\330\014\023\2201\330\010\013\2105\220\002\220!\330\014\026\220h\230b\240\005\240R\240q\330\014\017\210x\220s\230$\230c\240\030\250\023\250A\330\020\032\230$\230c\240\024\240R\240q\340\014\026\220d\230#\230T\240\022\2401\340\004\010\210\006\210e\2201\220A\330\010\022\220$\220c\230\024\230R\230q\330\010\027\220q\230\003\2303\230f\240C\240y\260\t\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RX\320XY\320YZ\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220b\230\010\240\004\240E\250\022\2505\260\002\260&\270\002\270$\270a\270u\300A\330\014\023\2201\330\010\013\2105\220\002\220!\330\014\022\220!\340\014\023\2201\330\004\013\2104\210s\220$\220b\230\001\200\001\360\014\000\022\023\360\010\000\n\013\330\010\021\220\021\330\014\017\210s\220#\220S\230\003\2307\240!\330\014\r\210W\220A\220W\230A\230W\240A\240V\2501\250G\2601\260E\270\021\270\047\300\021\300!\340\004\014\210G\2207\230\047\240\026\240w\250e\2607\270!\200\001\360\014\000\022\023\360\010\000\n\013\330\010\027\220q\230\003\2303\230f\240C\240y\260\t\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RX\320XY""\320YZ\330\004\014\210G\2207\230\047\240\026\240q\200\001\360\016\000\022\023\330\016\017\360\014\000\005\026\220Q\330\004\025\220Q\360\006\000\n\013\330\010\r\320\r\037\230q\240\003\2403\240c\250\023\250C\250w\260i\270w\300a\300v\310Q\310f\320TU\320UV\330\010\013\2106\220\023\220A\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2607\270)\3006\310\022\3103\310a\310v\320UV\320V\\\320\\]\320]^\330\014\024\220D\230\003\2303\230b\240\001\330\014\024\220D\230\003\2305\240\002\240!\330\014\024\220D\230\003\2305\240\002\240!\330\014\024\220D\230\003\2305\240\002\240!\340\014\024\220A\330\014\024\220A\330\014\024\220A\330\014\024\220A\340\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250$\250d\260\"\260B\260a\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T\230\023\230C\230r\320!3\2601\260C\260s\270#\270S\300\003\3006\310\022\3104\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T\230\023\230C\230r\320!3\2601\260C\260s\270#\270S\300\003\3006\310\022\3104\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\024\220G\2302\230X\240S\250\004\250B\250a\340\014\021\320\021#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T\230\023\230C\230r\320!3\2601\260C\260s\270\"\270B\270d\300#\300S\310\007\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\021\320\021#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T""\230\023\230C\230r\320!3\2601\260C\260s\270\"\270B\270d\300#\300S\310\007\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\023\2207\230\"\230H\240C\240t\2502\250Q\340\014\023\2201\330\014\022\220!\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\016\000\022\023\330\017\020\330\021\022\360\006\000\005\010\200r\210\023\210D\220\003\2202\220S\230\004\230C\230r\240\023\240A\330\010\017\210q\340\004\027\220s\230!\2301\230B\230b\240\001\330\004\027\220s\230!\2301\230B\230b\240\001\330\004\034\230D\240\001\240\022\2402\240U\250\"\250B\250b\260\006\260h\270m\3104\310q\320PR\320RT\320TY\320Y[\320[]\320]_\320_e\320ef\330\004\036\230a\230r\240\022\2409\250N\270\"\270B\270a\330\004\007\200z\220\022\2201\330\010\013\210=\230\003\230:\240R\240v\250R\250t\2601\260E\270\021\330\014\023\2201\340\010\013\210=\230\003\2301\330\014\023\2201\330\004\007\200}\220C\220|\2402\240V\2502\250T\260\021\260%\260q\330\010\017\210q\340\004\026\220a\330\004\027\220q\340\004\r\210Q\210c\220\023\220C\220s\230#\230U\240)\2501\250G\2601\260G\2701\270G\3001\300F\310!\3107\320RS\320SX\320XY\320Y`\320`a\320ab\330\004\007\200}\220B\220a\330\010\017\210q\330\004\r\210Q\210c\220\023\220C\220s\230#\230V\2409\250A\250W\260A\260W\270A\270W\300A\300V\3101\310G\320ST\320TY\320YZ\320Za\320ab\320bc\330\004\007\200}\220B\220a\330\010\017\210q\340\004\034\230D\240\001\240\030\250\024\250R\250t\2601\260E\270\021\330\004\030\230\001\360\006\000\005\t\210\006\210e\2201\220A\330\010\021\220\021\220#\220S\230\003\2303\230c\240\027\250\t\260\021\260\047\270\021\270\047\300\021\300\047\310\021\310&\320PQ\320QX\320XY\320Y^\320^_\320_f\320fg\320gh\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220c\230\021\330\014\023\2201\330\010\013\2105\220\002\220$\220d\230&\240\002\240!\330\014\022\220!\330\r\022\220\"\220D\230\004\230F\240\"\240A\330\014\023\2201\340\010\013\2105\220\002\220!\330\014\024""\220F\230\"\230E\240\022\2401\330\014\017\210t\2201\220F\230#\230T\240\022\2405\250\004\250D\260\001\260\026\260s\270%\270r\300\024\300Q\300n\320TU\330\020\027\220z\240\024\240S\250\t\260\033\270D\300\003\3004\300r\310\021\330\014\017\210v\220S\230\004\230C\230v\240S\250\001\330\020\030\230\004\230C\230t\2402\240Q\340\014\024\220D\230\003\2304\230r\240\021\330\010\014\210E\220\022\2205\230\002\230$\230b\240\001\330\014\023\2204\220s\230$\230b\240\001\340\004\010\210\006\210e\2201\220A\330\010\020\220\004\220C\220t\2302\230Q\330\010\021\220\021\220#\220S\230\003\2303\230c\240\027\250\t\260\021\260\047\270\021\270\047\300\021\300\047\310\021\310&\320PQ\320QX\320XY\320Y^\320^_\320_f\320fg\320gh\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220c\230\032\2404\240u\250B\250e\2602\260T\270\022\2701\330\014\023\2201\330\010\013\2105\220\002\220!\330\014\022\220!\340\014\023\2201\330\004\013\2104\210s\220$\220b\230\001\200\001\360\016\000\022\023\330\022\023\330\026\027\360\006\000\005\031\230\r\240]\260,\270m\310;\320VW\330\004\025\220T\230\021\230&\240\005\240R\240q\330\004\025\220Q\330\004\025\220Q\330\004\025\220T\230\021\230&\240\004\240B\240a\360\006\000\n\013\330\010\013\2101\330\014\024\320\024)\250\021\250#\250S\260\003\2603\260c\270\027\300\t\310\021\330\014\017\210r\220\022\2204\220t\2306\240\022\2403\240d\250\"\250B\250c\260\024\260R\260r\270\021\330\020\027\320\027,\250A\250R\250r\260\024\260S\270\003\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250R\250r\260\024\260S\270\003\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2603\260c\270\023\270F\300\"\300D\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2603\260c\270\023\270F\300\"\300D\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2602\260R\260t\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2602\260R\260t\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2603\260c\270\022\2702\270T\300\027\310\t\320Q_\320_a\320ac\320ck""\320kl\340\014\024\320\024-\250Q\250c\260\023\260C\260s\270#\270W\300I\310Q\330\014\017\210r\220\022\2204\220t\2306\240\022\2403\240d\250\"\250B\250c\260\024\260R\260r\270\021\330\020\027\320\0270\260\001\260\022\2602\260T\270\023\270C\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\022\2602\260T\270\023\270C\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260s\270#\270S\300\006\300b\310\004\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260s\270#\270S\300\006\300b\310\004\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260r\270\022\2704\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260r\270\022\2704\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260s\270#\270R\270r\300\024\300W\310I\320Uc\320ce\320eg\320go\320op\340\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250#\250T\260\022\2602\260Q\330\014\025\220U\230\"\230F\240#\240T\250\022\2501\330\014\025\220U\230\"\230D\240\002\240&\250\002\250&\260\003\2603\260b\270\001\330\014\024\220E\230\022\2306\240\023\240D\250\002\250!\330\014\023\2205\230\002\230&\240\003\2404\240r\250\021\330\014\017\210r\220\022\2201\330\020\031\230\025\230b\240\007\240r\250\021\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\016\000\022\023\330\022\023\360\014\000\005\010\200r\210\023\210D\220\003\2206\230\023\230D\240\003\2402\240S\250\004\250C\250r\260\023\260A\330\010\017\210t\2201\220B\220b\230\003\2308\240=\260\004\260A\260R\260r\270\023\270A\330\004\024\220B\220b\230\001\330\004\027\220v\230R\230q\340\004\007\200z\220\022\2201\330\010\016\210h\220a\330\010\020\220\002\220#\220T\230\022\2305\240\003\2404\240r\250\021\330\010\022\220%\220r\230\022\2303\230d\240\"\240E\250\023\250D\260\002\260$\260b\270\005\270S\300\004\300B\300d\310\"\310A\330\010\020\220\004\220A\220X\230R\230q\330\010\020\220\002\220\"\220D\230\002\230&\240\002\240&\250\002\250$\250b\260\t\270\022\2701\330\010\016\210b\220\002\220!\340\010\020\220\006\220b""\230\004\230A\230Q\330\010\016\210d\220#\220R\220r\230\025\230b\240\001\330\010\016\210b\220\002\220!\340\004\r\210Q\210c\220\023\220C\220u\230C\230w\240i\250q\260\007\260q\270\007\270q\300\007\300q\310\007\310q\320PX\320XY\320Ya\320ab\320bj\320jk\320kl\330\004\013\2101\200\001\360\016\000\022\023\330\022\023\360\016\000\005\010\200r\210\023\210D\220\003\2206\230\023\230D\240\003\2402\240S\250\004\250C\250r\260\023\260A\330\010\017\210t\2201\220B\220b\230\003\2308\240=\260\004\260A\260R\260r\270\023\270A\340\004\024\220B\220b\230\001\330\004\027\220v\230R\230q\330\004\025\220Q\330\004\025\220Q\360\010\000\005\010\200z\220\022\2201\330\010\021\220\022\2203\220h\230a\330\010\025\220Q\330\010\021\220\021\330\010\021\220\021\330\010\014\210E\220\025\220a\220{\240$\240a\330\014\023\2208\2303\230b\240\001\330\014\022\220#\220Q\220b\230\002\230!\330\014\026\220a\330\014\026\220c\230\022\2302\230R\230v\240R\240u\250C\250t\2602\260T\270\022\2701\330\014\032\230!\330\010\r\210W\220C\220x\230q\330\010\r\210W\220D\230\010\240\013\2503\250h\260a\340\010\013\2104\210q\220\003\2202\220Q\330\014\021\220\021\330\014\017\210u\220B\220b\230\002\230!\330\020\026\220d\230\"\230C\230q\240\005\240R\240s\250\"\250D\260\003\2604\260r\270\025\270b\300\004\300C\300u\310B\310e\320SU\320UW\320WY\320YZ\340\020\025\220Q\330\r\021\220\021\220\"\220B\220f\230B\230a\330\014\022\220#\220Q\220b\230\002\230#\230R\230u\240C\240r\250\022\2501\330\014\022\220$\220c\230\023\230A\230R\230r\240\023\240C\240r\250\022\2502\250R\250u\260B\260f\270C\270r\300\022\3002\300R\300r\310\022\3101\330\r\021\220\021\220$\220b\230\002\230\"\230F\240\"\240A\330\014\022\220#\220Q\220b\230\002\230#\230R\230u\240C\240r\250\022\2501\330\014\022\220$\220d\230\"\230B\230f\240B\240b\250\002\250$\250c\260\022\2603\260c\270\021\270\"\270B\270c\300\022\3005\310\002\310!\340\014\022\220#\220Q\220b\230\002\230#\230R\230u\240C\240r\250\022\2501\330\014\r\330\021\025\220R\220s\230\"\230D\240\002\240\"\240B\240f\250B\250d\260$\260b\270""\002\270&\300\003\3004\300r\310\022\3102\310V\320SU\320UW\320WY\320YZ\330\020\023\2204\220s\230\"\230B\230b\240\002\240$\240d\250$\250c\260\024\260R\260r\270\022\2707\300#\300S\310\001\310\022\3102\310S\320PS\320SU\320UW\320WX\360\006\000\005\031\230\003\2301\230D\240\001\240\027\250\005\250R\250q\330\004\032\230#\230Q\230d\240!\2404\240r\250\027\260\003\2603\260c\270\022\2701\330\004\032\230$\230a\230x\240r\250\021\330\004\030\230\002\230\"\230A\360\006\000\005\016\210Q\210c\220\023\220C\220w\230c\240\031\250)\2601\260G\2701\270G\3001\300G\3101\310G\320ST\320T\\\320\\]\320]e\320ef\320fn\320no\320op\330\004\013\2101\200\001\360\016\000\022\023\360\006\000\n\013\330\010\021\220\021\330\014\017\210s\220#\220S\230\003\2307\240!\330\014\r\210W\220A\220W\230A\230W\240A\240V\2501\250G\2601\260E\270\021\270\047\300\021\300!\340\004\014\210G\2207\230\047\240\026\240w\250e\2607\270!\200\001\360\016\000\024\025\360\006\000\005\010\200z\220\023\220A\330\010\017\210q\330\004\030\230\001\330\004\007\200v\210R\210q\330\010\020\220\001\330\t\017\210r\220\021\330\010\020\220\001\340\004!\240\024\240R\240q\330\004\031\230\027\240\004\240A\320%5\260R\260{\300#\300Q\300d\310!\3107\320RV\320VW\330\004\032\230#\230Q\230d\240!\2407\250$\250i\3207G\300t\3102\310Q\330\004\032\230$\230b\240\004\240B\240f\250B\250g\260R\260s\270\"\270D\300\002\300!\340\004\007\200z\220\024\220T\230\021\230&\240\002\240!\330\010\017\210z\230\022\2304\230q\240\007\240t\2502\250V\2602\260Q\340\004\007\200r\210\023\210A\330\010\017\210z\230\022\2304\230q\240\007\240q\340\004\005\330\010\t\210\021\210%\210s\220$\220b\230\007\230s\240%\240r\250\027\260\002\260!\330\013\014\330\016\035\230R\320\037/\250s\260%\260r\270\027\300\002\300!\340\004\026\220f\230B\230e\2402\240T\250\023\250D\260\002\260!\330\004\030\230\n\240\"\240D\250\001\250\027\260\001\360\010\000\005\t\210\006\210e\2201\220A\330\010\017\210t\2203\220c\230\022\2306\240\022\2406\250\022\2503\250b\260\006\260b\270\007\270r\300\021\330\010\r\210X\220R""\220v\230R\230u\240B\240a\330\010\013\2104\210q\220\004\220B\220f\230B\230d\240!\2405\250\001\330\014\023\2201\330\010\016\210h\220c\230\024\230S\240\004\240B\240c\250\022\2506\260\022\2606\270\022\2704\270r\300\023\300B\300f\310B\310g\320UW\320WX\330\010\013\2104\210q\220\005\220R\220q\330\014\r\330\010\017\210s\220\"\220A\330\010\020\220\004\220A\220W\230F\240\"\240A\330\010\013\2104\210q\220\006\220b\230\006\230b\240\004\240A\240U\250!\330\014\023\2201\330\004\013\2101\200\001\360\020\000\005\031\230\005\230V\2401\240A\340\0040\260\002\260&\270\001\270\023\270F\300\"\300A\330\004\033\2301\330\t\n\330\010\014\210E\220\025\220a\220q\330\014\021\220\021\220%\320\027)\250\021\250%\250q\260\004\260C\260s\270%\270s\300!\330\004\013\2101\200\001\360\020\000\022\023\330\017\020\330\020\021\330\022\023\360\006\000\005\031\230\r\240]\260,\270m\310;\320VW\330\004\027\220t\2301\230B\230b\240\001\330\004\025\220T\230\021\230%\230r\240\023\240E\250\022\2509\260E\270\022\270:\300U\310\"\310A\330\004\025\220Q\330\004\025\220Q\330\004\025\220T\230\021\230&\240\004\240B\240a\360\006\000\n\013\330\010\020\320\020!\240\021\240#\240S\250\003\2503\250c\260\023\260G\2709\300G\3108\320ST\330\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250#\250T\260\022\2602\260T\270\024\270U\300\"\300A\330\014\023\320\023$\240A\240R\240r\250\024\250S\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[\\\330\014\023\320\023$\240A\240R\240r\250\024\250S\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[\\\330\014\025\220U\230\"\230F\240#\240T\250\022\2501\330\014\025\220U\230\"\230D\240\002\240&\250\002\250&\260\003\2603\260b\270\001\340\014\023\320\023$\240A\240S\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[\\\330\014\023\320\023$\240A\240S\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[\\\330\014\024\220E\230\022\2306\240\023\240D\250\002\250!\340\014\023\320\023$\240A\240S\250\003\2503\250b\260\002\260$\260c\270\023\270G\3009\310G\320S[\320[""\\\330\014\023\320\023$\240A\240S\250\003\2503\250b\260\002\260$\260c\270\023\270G\3009\310G\320S[\320[\\\330\014\023\2205\230\002\230&\240\003\2404\240r\250\021\340\014\017\210r\220\022\2201\330\020\027\320\027(\250\001\250\023\250C\250s\260#\260S\270\002\270\"\270D\300\007\300y\320PW\320W_\320_`\330\020\031\230\025\230b\240\007\240r\250\021\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\020\000\022\023\330\017\020\330\020\021\330\022\023\360\014\000\005\010\200r\210\023\210D\220\003\2206\230\023\230D\240\003\2402\240S\250\004\250C\250r\260\023\260D\270\003\2702\270S\300\001\330\010\017\210q\340\004\027\220s\230!\2301\230B\230b\240\001\330\004\027\220s\230!\2301\230B\230b\240\001\360\010\000\005\t\210\006\210d\220\"\220C\220s\230%\230t\2407\250$\250b\260\003\2601\330\010\013\2101\330\014\023\2201\330\010\021\220\021\220#\220S\230\003\2303\230c\240\027\250\t\260\021\260\047\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RZ\320Z[\320[c\320cd\320dl\320lm\320mn\330\010\017\210q\340\004\024\220B\220b\230\001\330\004\027\220v\230R\230q\330\004\035\230V\2402\240T\250\021\250!\330\004\026\220b\230\002\230$\230b\240\006\240b\250\001\330\004\026\220d\230!\2303\230b\240\003\2402\240T\250\022\2502\250R\250q\340\004\025\220S\230\001\230\022\2302\230S\240\002\240+\250S\260\004\260B\260d\270\"\270A\330\004\025\220S\230\001\230\022\2302\230S\240\002\240+\250S\260\004\260B\260d\270\"\270A\330\004\025\220S\230\002\230\"\230B\230c\240\023\240B\240b\250\004\250B\250k\270\023\270D\300\002\300$\300b\310\001\330\004\025\220S\230\001\230\022\2302\230S\240\002\240+\250S\260\004\260B\260d\270\"\270A\330\004\024\220C\220q\230\002\230\"\230C\230r\240\033\250B\250d\260\"\260A\340\004\026\220g\230]\250!\330\004\026\220h\230k\250\021\340\004\024\220D\230\003\2302\230R\230u\240B\240i\250q\260\004\260B\260d\270\"\270B\270b\300\005\300R\300y\320PQ\320QU\320UX\320X[\320[]\320]^\330\004\024\220D\230\003\2302\230R\230u\240B\240i\250q\260\004\260B\260d\270\"\270B\270b\300\005""\300R\300y\320PQ\320QU\320UX\320X[\320[]\320]^\330\004\024\220D\230\001\330\010\n\210\"\210E\220\022\2203\220a\220r\230\022\2303\230d\240#\240S\250\002\250&\260\002\260)\2701\270D\300\002\300!\330\010\n\210\"\210B\210e\2202\220S\230\001\230\022\2302\230S\240\004\240B\240d\250\"\250I\260Q\260d\270#\270S\300\002\300!\340\004\024\220D\230\001\330\010\n\210\"\210E\220\022\2203\220a\220r\230\022\2303\230d\240#\240S\250\002\250&\260\002\260)\2701\270D\300\002\300!\330\010\n\210\"\210B\210e\2202\220S\230\001\230\022\2302\230S\240\004\240B\240d\250\"\250I\260Q\260d\270#\270S\300\002\300!\340\004\024\220G\2302\230U\240!\330\010\021\220\021\220$\220c\230\023\230B\230m\2502\250S\260\001\260\022\2602\260S\270\004\270B\270d\300\"\300I\310Q\310d\320RU\320UX\320XZ\320Z[\340\004\024\220G\2301\330\010\013\2101\210B\210b\220\003\2203\220b\230\005\230R\230y\250\001\250\024\250R\250q\330\010\n\210#\210Q\210b\220\002\220#\220S\230\002\230%\230r\240\031\250!\2504\250s\260\"\260B\260d\270\"\270D\300\002\300!\360\006\000\005\027\220a\330\004\007\200x\210u\220D\230\001\330\010\013\2101\330\014\022\220!\2202\220R\220r\230\022\2306\240\022\2403\240h\250b\260\002\260\"\260B\260a\340\014\022\220!\2202\220R\220v\230R\230s\240(\250\"\250B\250b\260\002\260\"\260B\260a\330\t\021\220\024\220Q\330\010\013\2101\330\014\022\220%\220r\230\023\230H\240B\240b\250\002\250\"\250B\250b\260\002\260\"\260A\340\014\022\220!\2202\220R\220v\230R\230s\240(\250\"\250B\250b\260\002\260\"\260B\260a\330\n\016\210i\220u\230D\240\001\330\010\013\2101\330\014\022\220!\2202\220R\220r\230\022\2302\230R\230r\240\022\2406\250\022\2503\250g\260Q\340\014\022\220!\2202\220R\220r\230\022\2302\230R\230v\240R\240s\250(\260\"\260B\260a\340\010\013\2101\330\014\022\220!\2202\220R\220r\230\022\2306\240\022\2403\240h\250b\260\002\260\"\260B\260a\340\014\022\220!\2202\220R\220r\230\022\2302\230R\230v\240R\240s\250(\260\"\260B\260a\340\004\013\2107\220$\220b\230\t\240\021\200\001\360\020\000\024\025\340\004\030\230\005\230V\2401\240A""\340\0040\260\002\260&\270\001\270\023\270F\300\"\300A\330\004\033\2301\330\t\n\330\010\014\210E\220\025\220a\220q\330\014\017\210q\330\020\025\220Q\220e\320\0332\260!\2603\260e\2701\270D\300\003\3007\310&\320PU\320UV\340\020\025\220Q\220e\320\033+\2501\250C\250u\260A\260T\270\023\270G\3006\310\025\310a\330\004\013\2101\200\001\360\022\000\005\026\220R\220r\230\021\330\004\013\2102\210R\210r\220\023\220D\230\002\230#\230R\230t\2401\240C\240r\250\023\250B\250f\260B\260a\200\001\360\022\000\022\023\360\006\000\005\010\200r\210\023\210D\220\003\2206\230\023\230A\330\010\017\210t\2201\220B\220b\230\003\2308\240=\260\004\260A\260R\260r\270\023\270A\360\006\000\005\016\210Q\210c\220\023\220C\220s\230#\230W\240F\250!\250:\260Q\260g\270Q\270g\300Q\300f\310A\310W\320TU\320UZ\320Z[\320[b\320bc\320cd\340\004\027\220s\230!\2301\230B\230b\240\001\330\004\027\220s\230!\2301\230B\230b\240\001\330\004\035\230V\2402\240T\250\021\250!\330\004\031\230\026\230r\240\026\240r\250\021\330\004\033\2307\240\"\240A\330\004\026\220c\230\021\230\"\230B\230c\240\023\240B\240b\250\002\250\"\250D\260\002\260&\270\002\270\047\300\022\3003\300b\310\001\330\004\025\220S\230\002\230!\330\004\026\220i\230q\240\001\330\004\026\220i\230q\240\001\340\004\026\220d\230\"\230E\240\022\2402\240R\240u\250B\250k\270\024\270T\300\022\300;\310b\320PT\320TV\320VZ\320Z\\\320\\c\320ce\320ef\330\004\026\220d\230\"\230F\240\"\240B\240b\250\005\250R\250{\270!\330\t\014\210B\210c\220\022\2204\220r\230\024\230R\230{\250\"\250D\260\002\260$\260c\270\027\300\002\300,\310b\320PQ\360\006\000\005\033\230)\2402\240W\250B\250c\260\022\2609\270B\270a\330\004\007\200x\210r\220\021\330\010\022\220!\330\004\007\200q\330\010\017\210q\340\004\031\230\030\240\022\2402\240R\240u\250B\250b\260\002\260!\330\004\013\210:\220W\230B\230i\240q\200\001\360\022\000\022\023\360\006\000\005\031\230\r\240]\260,\270m\310;\320VW\330\004\025\220T\230\021\230&\240\005\240R\240q\330\004\025\220Q\330\004\025\220Q\330\004\025\220T\230\021\230&\240\004""\240B\240a\360\006\000\n\013\330\010\020\320\020 \240\001\240\023\240C\240s\250#\250S\260\007\260x\270x\300q\330\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250#\250T\260\022\2602\260Q\330\014\023\320\023#\2401\240B\240b\250\004\250C\250s\260#\260S\270\007\270x\300x\310q\330\014\023\320\023#\2401\240B\240b\250\004\250C\250s\260#\260S\270\007\270x\300x\310q\330\014\025\220U\230\"\230F\240#\240T\250\022\2501\330\014\025\220U\230\"\230D\240\002\240&\250\002\250&\260\003\2603\260b\270\001\340\014\023\320\023#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270x\300x\310q\330\014\023\320\023#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270x\300x\310q\330\014\024\220E\230\022\2306\240\023\240D\250\002\250!\340\014\023\320\023#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270x\300x\310q\330\014\023\320\023#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270x\300x\310q\330\014\023\2205\230\002\230&\240\003\2404\240r\250\021\340\014\017\210r\220\022\2201\330\020\027\320\027\047\240q\250\003\2503\250c\260\023\260B\260b\270\004\270G\3008\3108\320ST\330\020\031\230\025\230b\240\007\240r\250\021\340\014\024\220A\220W\230B\230b\240\007\240x\250~\270X\300R\300r\310\027\320PQ\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\022\000\023\024\360\006\000\005\031\230\005\230V\2401\240A\360\006\000\0057\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0045\260R\260v\270Q\270c\300\026\300r\310\021\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0044\260B\260f\270A\270S\300\006\300b\310\001\340\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\360\n\000\005\031\230\001\330\004\031\230\021\360\006\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\031\230\033\240A\240S\250\003\2501\330\014\017\210\177\230a\230q\330\020\023\220:\230S\240\001\330\024\034\320\034.\250a\330\030\035""\230Q\230d\240%\240q\250\004\250E\260\021\260$\260e\2701\270D\300\005\300Q\300d\310)\320ST\320TU\330\030#\240;\250a\250w\260a\260w\270a\270q\340\024\034\320\034.\250a\330\030\035\230Q\230d\240%\240q\250\004\250E\260\021\260$\260e\2701\270D\300\005\300Q\300d\310)\320ST\320TU\330\030#\240:\250R\250s\260!\2607\270!\2707\300!\3001\340\024\026\220a\220u\230D\240\003\2406\250\022\2501\330\024\026\220a\220u\230D\240\003\2406\250\022\2501\330\024\026\220a\220u\230D\240\003\2406\250\022\2501\330\024\026\220a\220u\230D\240\003\2406\250\022\2501\340\024\026\220a\220u\320\034.\250a\330\030\035\230Q\230d\240%\240q\250\004\250E\260\021\260$\260e\2701\270D\300\005\300Q\300d\310)\320ST\320TU\330\030#\240;\250a\250w\260a\260w\270a\270q\340\024\026\220a\220u\230A\330\024\026\220a\220u\230A\330\024\026\220a\220u\230A\330\020\023\2205\230\001\230\023\230B\230d\240$\240i\250q\260\003\2602\260V\2704\270u\300A\300S\310\002\310$\310d\320RW\320WX\320X[\320[]\320]^\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^b\320bk\320kl\320lo\320oq\320qx\360\000\000y\001D\002\360\000\000D\002O\002\360\000\000O\002P\002\360\000\000P\002W\002\360\000\000W\002X\002\360\000\000X\002_\002\360\000\000_\002`\002\360\000\000`\002a\002\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^b\320bk\320kl\320lo\320oq\320qx\360\000\000y\001D\002\360\000\000D\002O\002\360\000\000O\002P\002\360\000\000P\002W\002\360\000\000W\002X\002\360\000\000X\002_\002\360\000\000_\002`\002\360\000\000`\002a\002\330\024\027\220z\240\023\240A\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^b\320bg\320gh\320hl\320lq\320qr\320rv\320v\177\360\000\000@\002A\002\360\000\000A\002D\002\360\000\000D\002F\002\360\000\000F\002M\002\360\000\000M\002X\002\360\000\000X\002b\002\360\000\000b\002d\002\360\000\000d\002g\002\360\000\000g\002h\002\360\000\000h\002o\002\360\000""\000o\002p\002\360\000\000p\002w\002\360\000\000w\002x\002\360\000\000x\002y\002\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^b\320bg\320gh\320hl\320lq\320qr\320rv\320v\177\360\000\000@\002A\002\360\000\000A\002D\002\360\000\000D\002F\002\360\000\000F\002M\002\360\000\000M\002X\002\360\000\000X\002b\002\360\000\000b\002d\002\360\000\000d\002g\002\360\000\000g\002h\002\360\000\000h\002o\002\360\000\000o\002p\002\360\000\000p\002w\002\360\000\000w\002x\002\360\000\000x\002y\002\330\024\026\220a\220v\230W\240B\240h\250c\260\024\260R\260q\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310#\310R\310x\320W\\\320\\]\320]a\320af\320fg\320gk\320kt\320tu\320uy\360\000\000z\001E\002\360\000\000E\002P\002\360\000\000P\002Q\002\360\000\000Q\002X\002\360\000\000X\002Y\002\360\000\000Y\002`\002\360\000\000`\002a\002\360\000\000a\002b\002\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310#\310R\310x\320W\\\320\\]\320]a\320af\320fg\320gk\320kt\320tu\320uy\360\000\000z\001E\002\360\000\000E\002P\002\360\000\000P\002Q\002\360\000\000Q\002X\002\360\000\000X\002Y\002\360\000\000Y\002`\002\360\000\000`\002a\002\360\000\000a\002b\002\330\024\027\220z\240\023\240A\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^a\320ac\320ck\320kp\320pq\320qu\320uz\320z{\320{\177\360\000\000@\002I\002\360\000\000I\002J\002\360\000\000J\002N\002\360\000\000N\002Y\002\360\000\000Y\002c\002\360\000\000c\002e\002\360\000\000e\002h\002\360\000\000h\002i\002\360\000\000i\002p\002\360\000\000p\002q\002\360\000\000q\002x\002\360\000\000x\002y\002\360\000\000y\002z\002\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^a\320ac\320ck\320kp\320pq\320qu\320uz\320z{\320{\177\360\000\000@\002I\002\360\000\000I\002J\002\360\000\000J\002N\002\360\000\000N\002Y\002\360\000\000Y\002c\002\360\000\000c\002e\002\360\000\000e""\002h\002\360\000\000h\002i\002\360\000\000i\002p\002\360\000\000p\002q\002\360\000\000q\002x\002\360\000\000x\002y\002\360\000\000y\002z\002\330\024\026\220a\220v\230W\240B\240h\250c\260\024\260R\260q\340\024\026\220a\220u\230A\330\024\026\220a\220u\230A\340\020\031\230\021\330\024\031\230\021\230$\230e\2401\240D\250\005\250Q\250d\260%\260q\270\004\270E\300\021\300$\300i\310q\320PQ\330\024\025\330\024\025\220W\230A\230W\240A\240W\250A\250V\2601\260G\2701\270E\300\021\300\047\310\021\310!\340\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\340\004\014\210K\220{\240+\250Z\260{\300!\200\001\360\022\000\034\035\360\006\000\005\022\220\021\330\004\021\220\025\220g\230V\2401\240A\330\004\030\230\001\230\022\2302\230R\230r\240\026\320\047;\2702\270R\270r\300\022\3001\330\004\007\200r\210\022\2102\210S\220\005\220S\230\006\230a\230s\240#\240Y\250c\260\025\260g\270V\3001\300C\300s\310!\330\010\016\210j\230\001\230\021\340\0047\260r\270\026\270q\300\003\3006\310\022\3101\330\0044\260B\260f\270B\270c\300\033\310F\320RT\320TU\340\004\030\230\005\230R\230r\240\032\2501\330\004\031\230\024\230Q\230a\330\004\035\230T\240\022\2401\330\004\027\220s\230!\2301\230B\230b\240\001\340\004\032\230*\240F\250!\2502\250R\250q\330\004\027\220z\240\026\240q\250\002\250\"\250A\330\004\027\220z\240\026\240q\250\002\250\"\250A\330\004\031\230\032\2406\250\021\250\"\250B\250a\330\004\027\220z\240\026\240q\250\002\250\"\250A\330\004\031\230\032\2406\250\021\250\"\250B\250a\330\004\032\230*\240F\250!\2502\250R\250q\330\004\036\230j\250\006\250a\250r\260\022\2601\330\004\035\230Z\240v\250Q\250b\260\002\260!\330\004\005\330\010\017\210s\220%\220s\230$\230c\240\025\240c\250\024\250S\260\005\260S\270\006\270c\300\021\330\010\013\2104\210s\220%\220s\230&\240\003\2405\250\003\2507\260#\260U\270#\270[\310\003\3105\320PS\320S]\320]`\320`a\340\010\014\210A\210Y\220d\230!\2306\240""\024\240Q\240f\250D\260\001\260\030\270\024\270Q\270a\330\010\014\210A\210X\220T\230\021\230)\2404\240q\250\r\260T\270\021\270!\330\010\016\210k\230\021\230!\360\006\000\005\031\230\003\2301\230B\230b\240\002\240\"\240F\320*=\270Q\330\004\007\200v\210R\210q\330\010\020\220\001\330\004\007\200v\210R\210q\330\010\020\220\001\330\004\031\230\024\230R\230q\330\004\036\230j\250\007\250r\260\033\270A\360\014\000\n\013\330\010\016\210a\210u\220A\330\010\020\220\001\330\010\014\210E\220\025\220a\220s\230!\330\014\022\220!\2205\230\003\2301\230B\230b\240\001\330\014\017\210v\220Q\220c\230\022\2301\330\020\030\230\006\230a\230q\330\010\022\220!\330\010\014\210E\220\025\220a\220q\330\014\017\210q\220\005\220S\230\001\230\026\230q\240\003\2402\240Q\330\014\027\220s\230!\2301\330\010\014\210E\220\025\220a\220q\330\014\017\210q\220\006\220a\330\014\017\210q\220\005\220W\230B\230c\240\021\240!\340\010\022\220!\330\010\r\210Q\210e\2201\330\010\014\210E\220\025\220a\220s\230!\330\014\027\220s\230\"\230B\230b\240\003\2403\240b\250\002\250!\330\014\021\220\021\220%\220s\230!\2301\340\010\023\2201\330\010\014\210E\220\025\220a\220q\330\014\030\230\003\2301\230C\230r\240\025\240a\240q\330\010\020\220\004\220C\220|\2409\250B\250k\270\021\330\010\014\210E\220\025\220a\220q\330\014\017\210q\220\005\220U\230!\2303\230b\240\001\330\014\021\220\021\220%\220s\230\"\230B\230b\240\002\240\"\240C\240r\250\021\340\010\014\210E\220\025\220a\220q\330\014\021\220\027\230\001\230\021\330\014\021\220\027\230\001\230\023\230C\230q\330\014\025\220Q\330\014\020\220\001\330\014\020\220\005\220U\230!\2301\330\020\030\230\005\230Q\230c\240\022\2401\330\020\023\2206\230\022\2301\330\024\034\230A\330\020\031\230\021\330\024\027\220q\230\003\2302\230S\240\004\240C\240s\250\047\260\027\270\001\330\024\025\220T\230\021\230$\230a\230t\2401\240D\250\001\250\024\250Q\250d\260!\2604\260q\270\001\340\020\026\220a\220u\230A\330\020\032\230!\2305\240\001\330\020\031\230\021\230%\230q\330\020\032\230#\230Q\230c\240\022""\2401\330\020\025\220S\230\001\230\023\230B\230c\240\021\240#\240R\240r\250\022\2501\340\014\026\220a\220u\230G\2403\240g\250X\260U\270\"\270F\300\"\300A\340\014\020\220\005\220U\230!\2303\230a\330\020\025\220S\230\001\230\021\330\020\025\220S\230\001\230\021\330\020\027\220q\230\003\2302\230R\230u\240C\240r\250\026\250q\260\003\2602\260S\270\002\270\047\300\023\300C\300r\310\023\310A\310S\320PR\320RV\320VX\320XY\340\014\020\220\005\220U\230!\2302\230R\230q\330\020\032\230!\330\020\025\220Q\330\020\024\220E\230\025\230a\230r\240\022\2403\240a\330\024\031\230\023\230A\230S\240\002\240#\240Q\240a\330\024\037\230s\240\"\240B\240b\250\n\260!\2601\330\024\032\230!\330\020\027\220q\230\004\230B\230b\240\003\2402\240U\250(\260\"\260C\260r\270\021\340\014\020\220\005\220U\230!\2301\330\020\027\220q\230\004\230B\230b\240\002\240\"\240C\240r\250\025\250c\260\021\260#\260R\260y\300\001\300\023\300B\300a\340\014\017\210q\330\020\027\220q\230\003\2302\230R\230r\240\022\2406\250\022\2502\250X\260R\260|\3003\300g\310X\320UZ\320Z\\\320\\]\340\004\010\210\001\210\031\220$\220a\220v\230T\240\021\240&\250\004\250A\250X\260T\270\021\270!\330\004\010\210\001\210\030\220\024\220Q\220i\230t\2401\240M\260\024\260Q\260a\330\004\014\210L\230\001\200\001\360\024\000\005\010\200r\210\023\210D\220\003\2202\220S\230\004\230C\230r\240\023\240D\250\003\2506\260\023\260A\330\010\017\210q\340\004!\240\024\240R\240q\360\006\000\005\010\200t\2101\210B\210b\220\003\2202\220Q\330\010\021\220\023\220A\220S\230\001\330\010\021\220\037\240\002\240/\260\022\2606\270\022\2707\300#\300U\310\"\310G\320SU\320UV\330\010\021\220\024\220R\220u\230B\230c\240\022\2407\250#\250T\260\022\2601\330\010\022\220$\220b\230\004\230B\230d\240\"\240E\250\022\2503\250b\260\004\260B\260a\330\010\020\220\006\220b\230\010\240\003\2404\240s\250&\260\002\260&\270\002\270\047\300\022\3001\340\004\r\210S\220\001\220\022\2202\220Q\330\004\r\210S\220\001\220\022\2202\220S\230\004\230B\230a\330\004\t\210\023\210B\210g\220R\220w\230b""\240\001\330\004\036\230a\330\004\007\200|\2202\220Q\330\010\026\220a\330\t\025\220R\220q\330\010\026\220a\330\004\032\230$\230a\230x\240t\2501\250D\260\002\260$\260b\270\014\300B\300b\310\002\310\"\310B\310c\320QS\320SU\320UW\320Wd\320dg\320gk\320km\320mn\330\004\n\210#\210Q\210a\340\004\027\220w\230b\240\001\330\004\027\220u\230B\230a\330\004\033\2307\240!\330\010\014\210C\210\177\230b\240\017\250r\260\026\260r\270\021\330\010\013\2103\210a\320\017\037\230u\240B\240h\250b\260\001\340\004\017\210v\220R\220q\330\004\017\210r\220\022\2207\230$\230a\230u\240B\240k\260\021\340\004\r\210_\230B\230o\250R\250v\260R\260w\270c\300\025\300b\310\007\310r\320QR\330\004\r\210T\220\022\2205\230\002\230#\230R\230w\240c\250\024\250R\250q\330\004\016\210d\220\"\220D\230\002\230$\230b\240\005\240R\240s\250\"\250D\260\002\260!\330\004\013\2109\220B\220i\230s\240$\240c\250\026\250r\260\026\260r\270\027\300\002\300!\200\001\360\024\000\005\010\200r\210\023\210D\220\003\2206\230\023\230A\330\010\017\210q\330\004\007\200u\210B\210d\220%\220r\230\023\230D\240\003\2402\240S\250\001\330\010\017\210q\340\004\036\230a\330\004\007\200|\2202\220Q\330\010\026\220a\330\t\025\220R\220q\330\010\026\220a\360\006\000\005\"\240\024\240R\240q\360\006\000\005\010\200t\2101\210B\210b\220\003\2202\220Q\330\010\013\2104\210q\220\006\220b\230\001\330\014\023\2206\230\023\230D\240\004\240D\250\002\250$\250b\260\014\270B\270m\3102\310S\320PR\320RU\320UW\320W]\320]_\320_`\330\010\021\220\023\220A\220S\230\001\330\010\021\220\021\220%\220s\230$\230b\240\006\240b\250\006\250b\260\007\260s\270%\270r\300\027\310\002\310!\330\010\021\220\034\230R\230u\240B\240c\250\022\2507\260#\260T\270\022\2701\330\010\022\220$\220b\230\004\230B\230l\250\"\250M\270\022\2703\270b\300\004\300B\300a\330\010\017\210v\220R\220s\230!\2303\230f\240C\240t\2503\250f\260B\260f\270B\270g\300R\300q\340\004\007\200t\2101\210F\220\"\220A\330\010\017\210q\330\010\r\210S\220\002\220\047\230\023\230B\230b\240\001\330\010\022\220$\220a\220x\230t""\2401\240D\250\002\250$\250b\260\014\270B\270b\300\002\300\"\300B\300c\310\022\3102\310R\310}\320\\_\320_c\320ce\320ef\330\010\016\210c\220\021\220!\330\010\023\2202\220R\220w\230d\240!\2405\250\002\250+\260Q\330\010\022\220$\220b\230\004\230B\230l\250\"\250M\270\022\2703\270b\300\004\300B\300a\330\010\017\210u\220B\220i\230s\240$\240b\250\006\250b\260\001\340\004\007\200t\2101\320\014\034\230B\230a\330\010\021\220\023\220A\220R\220r\230\021\330\010\017\210v\220S\230\002\230\"\230C\230r\240\021\330\010\r\210S\220\002\220\047\230\022\2301\330\010\021\220\021\340\010\016\210c\220\021\220#\220Q\330\010\016\210c\220\021\220#\220Q\330\010\025\220T\230\022\2305\240\002\240!\330\010\017\210v\220S\230\002\230\"\230C\230r\240\021\330\010\r\210S\220\002\220\047\230\022\2301\330\010\021\220\023\220A\220R\220r\230\023\230D\240\002\240!\340\004\016\210d\220!\2208\2304\230q\240\004\240B\240d\250\"\250L\270\002\270\"\270B\270b\300\002\300#\300R\300r\310\022\310=\320X[\320[_\320_a\320ab\330\004\n\210#\210Q\210a\330\004\017\210r\220\022\2207\230$\230a\230u\240B\240k\260\021\340\004\r\210Q\210e\2203\220d\230\"\230F\240\"\240F\250\"\250G\2603\260e\2702\270W\300B\300a\330\004\r\210\\\230\022\2305\240\002\240#\240R\240w\250c\260\024\260R\260q\330\004\016\210d\220\"\220D\230\002\230,\240b\250\r\260R\260s\270\"\270D\300\002\300!\330\004\013\2105\220\002\220)\2303\230d\240#\240V\2502\250V\2602\260W\270B\270a\200\001\360\024\000\005\031\230\005\230V\2401\240A\360\006\000\0057\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0045\260R\260v\270Q\270c\300\026\300r\310\021\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0044\260B\260f\270A\270S\300\006\300b\310\001\340\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\360\n\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\031\230\033\240A\240S\250\003\2501\330\014\021\220""\031\230!\2301\330\014\025\220Q\330\020\025\220Q\220d\230%\230q\240\004\240E\250\021\250$\250e\2601\260D\270\005\270Q\270d\300)\3101\310A\330\020\033\2301\230G\2401\240G\2501\250G\2601\260F\270!\2707\300!\3005\310\001\310\027\320PQ\320QR\340\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220E\230\022\2301\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220D\230\002\230!\340\004\014\210K\220{\240+\250Z\260{\300!\200\001\360\024\000\027\030\360\006\000\005\022\220\025\220g\230V\2401\240A\330\004\021\220\025\220i\230v\240Q\240a\330\004\007\200u\210G\2206\230\021\230#\230S\240\002\240#\240U\250#\250V\2601\260C\260s\270\"\270C\270u\300L\320PV\320VW\320WZ\320Z]\320]^\330\010\016\210j\230\001\230\021\340\0040\260\002\260&\270\001\270\023\270F\300\"\300A\330\004\030\230\005\230R\230r\240\032\2501\330\004\031\230\024\230Q\230a\330\004\027\220s\230!\2301\230B\230b\240\001\360\n\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\021\220\027\230\001\230\021\330\014\021\220\027\230\001\230\023\230C\230q\330\014\022\220!\330\014\020\220\005\220U\230!\2301\330\020\031\230\033\240B\240l\260!\2604\260r\270\021\330\020\023\2206\230\022\2301\330\024\034\230A\330\020\031\230\021\330\024\027\220q\230\003\2302\230S\240\004\240C\240s\250\047\260\027\270\001\330\024\025\220W\230A\230W\240A\240W\250A\250V\2601\260G\2701\270E\300\021\300\047\310\021\310!\340\020\027\220y\240\001\240\023\240B\240a\330\014\020\220\004\220D\230\004\230J\240b\250\001\330\020\027\220u\230B\230j\250\002\250!\330\014\017\210q\220\005\220Q\330\004\013\2101\200\001\360\036\000\005\026\220U\230)\2406\250\021\250!\330\004\026\220e\230>\250\026\250q\260\001\330\004\032\230!\2309\240A\240V\2506\260\022\2607\270!\330\004\032\230!\230;\240a\240v\250V\2602\260W\270A\330\004\032\230!\230>\250\021\250&\260\007\260r\270\027\300\001\330\004\032\230!\230?\250!\2506\260\027\270\002\270\047\300\021\340\004\030\230\r\240]\260,\270m""\310;\320VW\340\004\025\220T\230\021\230&\240\002\240\"\240D\250\001\250\026\250t\2602\260V\2702\270T\300\021\300$\300a\300v\310S\320PR\320RV\320VW\320W\\\320\\d\320de\330\004\025\220Q\330\004\025\220Q\330\004\030\230\004\230A\230T\240\022\2407\250$\250b\260\001\340\004\031\230\021\330\004\031\230\021\340\t\n\330\010\020\320\020\"\240!\2403\240c\250\023\250C\250s\260\047\270\031\300\047\310\030\320QY\320Y`\320`h\320hp\320pq\330\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250#\250T\260\022\2602\260Q\330\014\025\320\025\047\240q\250\002\250\"\250D\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\320\025\047\240q\250\002\250\"\250D\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\220W\230B\230h\240c\250\024\250R\250q\330\014\025\220W\230B\230d\240\"\240F\250\"\250H\260C\260s\270\"\270A\340\014\025\320\025\047\240q\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\320\025\047\240q\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\024\220G\2302\230X\240S\250\004\250B\250a\340\014\025\320\025\047\240q\250\003\2503\250b\260\002\260$\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\320\025\047\240q\250\003\2503\250b\260\002\260$\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\023\2207\230\"\230H\240C\240t\2502\250Q\340\014\017\210r\220\022\2206\230\022\2301\330\020\023\2206\230\022\2301\330\024\034\230J\240f\250A\250V\2602\260Q\330\024\030\230\005\230U\240!\2401\330\030\035\230Q\230e\2406\250\021\250#\250R\250q\330\020\023\2207\230\"\230A\330\024\034\230J\240f\250A\250W\260B\260a\330\024\030\230\005\230U\240!\2401\330\030\035\230Q\230e\2406\250\021\250#\250R\250q\330\020\031\320\031+\2501\330\024\027\220s\230#\230S\240\002\240\"\240G\2507\260)\2707\300\047\310\030\320QX\320X_\320_g\320gh\340\020\031\230\027\240\002\240\047""\250\022\2501\330\020\023\2206\230\023\230A\330\024\030\230\001\230\021\330\020\023\2206\230\023\230A\330\024\030\230\001\230\021\340\014\024\220A\220W\230B\230b\240\007\240x\250~\270X\300R\300r\310\027\320PQ\340\004\014\210G\2207\230\047\240\026\240w\250a\320\000\037\230q\360\016\000\022\023\330\016\017\360\010\000\n\013\330\010\r\320\r\037\230q\240\003\2403\240c\250\023\250C\250w\260i\270w\300a\300w\310a\310w\320VW\320WX\330\010\013\2106\220\023\220A\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2607\270)\3006\310\022\3103\310a\310w\320VW\320W^\320^_\320_`\330\014\023\2204\220s\230#\230R\230q\330\010\017\210q\320\000%\240Q\360\020\000\017\020\330\025\026\330\027\030\330\032\033\330\033\034\330\017\020\330\021\022\360\006\000\005\010\200r\210\023\210D\220\003\2202\220S\230\004\230C\230r\240\023\240D\250\003\250=\270\003\2701\330\010\017\210q\340\004\034\230D\240\001\240\022\2402\240S\250\010\260\r\270T\300\021\300\"\300B\300c\310\021\330\004\036\230e\240=\260\001\330\004\007\200}\220C\220z\240\022\2406\250\022\2504\250q\260\005\260Q\330\010\017\210q\330\004\007\200}\220C\220|\2402\240V\2502\250T\260\021\260%\260q\330\010\017\210q\360\014\000\005\026\220Q\330\004\026\220a\330\004\032\230!\330\004\032\230!\330\004\032\230!\330\004\032\230!\340\004\007\200z\220\027\230\005\230T\240\023\240A\240[\260\002\260!\330\010\021\220\022\320\023%\240Q\240k\260\026\260r\270\021\330\010\021\220\022\320\023%\240Q\240m\2606\270\022\2701\330\010\020\220\005\220V\2306\240\021\240!\330\010\013\2105\220\006\220f\230A\230S\240\003\2401\330\014\022\220*\230A\230Q\330\010\021\220\021\220&\230\001\230\021\330\010\021\220\021\220&\230\001\230\021\340\004\007\200\177\220g\230U\240$\240c\250\021\320*:\270\"\270A\330\010\021\220\022\320\023%\240Q\320&6\260f\270B\270a\330\010\021\220\022\320\023%\240Q\320&7\260v\270R\270q\330\010\021\220\025\220f\230F\240!\2401\330\010\013\2105\220\006\220f\230A\230S\240\003\2401\330\014\022\220*\230A\230Q\330\010\021\220\021\220&\230\001\230\021\330""\010\021\220\021\220&\230\001\230\021\340\004\031\230\031\240&\250\003\2507\260!\330\004\032\230\"\230B\230h\240a\330\004\034\230D\240\001\240\026\240t\2501\250B\250b\260\003\2602\260T\270\021\270)\3002\300Q\340\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210d\220!\220:\230R\230u\240A\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\360\006\000\005\032\230\021\330\004\031\230\021\340\004\027\220|\2401\330\004\033\320\033+\2501\330\004\034\230A\330\004\032\230!\360\006\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\024\220D\230\001\230\021\330\014\017\210v\220R\220q\330\020\021\330\014\017\210|\2304\230v\240S\250\007\250r\260\021\330\020\021\330\014\024\320\024&\240a\330\020\023\2203\220c\230\023\230C\230w\240i\250q\330\020\030\230\010\240\007\240x\250x\260q\340\014\017\210u\220A\220Q\330\020\021\330\014\017\210t\2201\330\020\036\230a\330\020\032\230!\330\020\023\220=\240\002\240(\250\"\250A\330\024\033\2301\330\020\023\2204\220q\230\006\230b\240\016\250c\260\021\330\024\033\2301\340\020\024\220G\2302\230^\2503\250f\260B\260n\300C\300q\330\024\033\2301\330\024\037\230q\330\024\033\2301\330\024\037\230q\330\024\025\330\014\025\220Q\330\014\025\220Q\340\010\013\2105\220\001\220\026\220s\230%\230q\240\001\330\014\023\2201\340\010\017\210y\230\002\230!\330\010\017\210y\230\002\230!\330\010\013\2104\210q\220\006\220c\230\021\330\014\023\2201\330\010\013\2104\210q\220\006\220c\230\021\330\014\023\2201\340\010\014\210F\220%\220q\230\001\330\014\017\210t\2201\220E\230\022\2306\240\022\2401\330\020\030\230\005\230R\230u\240C\240u\250B\250f\260C\260u\270B\270a\340\020\030\230\004\230C\230u\240B\240a\360\006\000\r\020\210v\220S\230\005\230R\230u\240C\240u\250B\250f\260C\260v\270S\300\005\300R\300u\310C\310u\320TV\320VW\330\020\030\230\004\230C\230u\240B\240a\340\020\030\230\001""\340\014\024\320\024&\240a\330\020\023\2203\220c\230\023\230C\230w\240i\250q\330\020\030\230\010\240\007\240x\250x\260q\340\014\017\210u\220A\220Q\330\020\030\230\004\230C\230u\240B\240a\330\020\030\320\030*\250!\330\024\027\220s\230#\230S\240\003\2407\250)\2601\330\024\034\230H\240G\2508\2608\2701\340\020\023\2205\230\001\230\021\330\024\033\2301\340\014\024\220F\230\"\230A\330\014\017\210t\2201\220G\2303\230d\240$\240e\2502\250V\2603\260a\330\020\027\220q\330\014\020\220\005\220R\220t\2304\230v\240R\240u\250D\260\005\260R\260t\2704\270v\300R\300q\330\020\027\220q\330\020\027\220q\340\020\027\220q\330\020\027\220q\340\010\017\210t\2203\220e\2302\230Q";
+    #else /* compression: none (21506 bytes) */
+static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and direct><contiguous and indirect><strided and direct or indirect><strided and direct><strided and indirect>>?Cannot assign to read-only memoryviewDimens\303\265es incompat\303\255veis em bloomberg_mixture_prices_and_jac.Dimens\303\265es incompat\303\255veis em bloomberg_mixture_prices_vec.Falha ao alocar buffers da mistura lognormal.Falha ao alocar buffers em longest_monotonic_subsequence.Invalid mode, expected \047c\047 or \047fortran\047, got Invalid shape in axis Note that Cython is deliberately stricter than PEP-484 and rejects subclasses of builtin types. If you need to pass subclasses then set the \047annotation_typing\047 directive to False.add_notecollections.abcdisablediv_times e div_amounts devem possuir o mesmo tamanho.enablegcisenabledno default __reduce__ due to non-trivial __cinit__numpy.core.multiarray failed to importnumpy.core.umath failed to importprop_div_times e prop_div_yields devem possuir o mesmo tamanho.src/bz_pricing/core/options_core.pyxunable to allocate array data.unable to allocate shape and strides.ASCIIEllipsisFF_arrHKK_arrSS_arrSequenceTT_arrView.MemoryView__Pyx_PyDict_NextRef__annotate____class____class_getitem____dict____func____getstate____import____main____module____name____new____pyx_checksum__pyx_state__pyx_type__pyx_unpickle_Enum__pyx_vtable____qualname____reduce____reduce_cython____reduce_ex____set_name____setstate____setstate_cython____test___is_coroutineaabcallocate_bufferallow_defaultalphaascontiguousarrayasian_arithmetic_tw_priceasian_geometric_priceasian_price_greeksasyncio.coroutinesbbachelier_price_greeksbarrier_bsm_pricebarrier_bsm_price_greeksbasebetabeta_sigmablack76_price_greeksbloomberg_mixture_prices_and_jacbloomberg_mixture_prices_vecbsm_price_greeksbz_pricing.core.options_coreccline_in_tracebackcorrado_su_pricecorrado_su_price_greekscountcrr_american_discrete_div_price_greekscrr_american_pricecrr_american_price_greekscrr_stepsdf_arrdf_rdiv_amountsdiv_timesdtypedtype""_is_objectemptyencodeenumerateerrorexp_smile_evalfixed_q_defaultflagsfloat64formatfortranidimplied_vol_american_crrimplied_vol_bachelierimplied_vol_black76implied_vol_bsmindexint64is_american_arris_callis_call_arris_geometricis_normalis_outis_upitemsitemsizekk_arrkappa3kappa4longest_monotonic_subsequencemmax_itermean_reversionmemviewmodemonotone_cubic_evaln_componentsn_fixingsnamendimnon_increasingnorm_cdfnorm_pdfnorm_ppfnpnunumpyobjpp_weightspackpopprice_bachelier_batchprice_black76_batchprice_options_batchprop_div_timesprop_div_yieldsqq_arrq_defaultrr_arrrebateregisterrhosabr_alpha_from_atm_volsabr_eval_vecsabr_implied_volsabr_normal_implied_volsabr_shifted_alpha_from_atm_volsabr_shifted_eval_vecsabr_shifted_implied_volscale_arrsetdefaultshapeshiftsigmasigma_arrsigma_atmsigma_nsigma_n_arrsigmas_totalsizesofr_caplet_effective_timestartstepstepsstopstrikesstructsvi_eval_vecsvi_total_variancet_endt_starttarget_pricetolunpackupdatevaluesvecxx_evalx_nodesxisy_nodesO\200\001\330\004\013\2109\220A\220Q\200\001\340\004\007\200r\210\023\210A\330\010\017\210q\330\004\007\200r\210\023\210A\330\010\017\210q\340\004\025\220Q\330\004\026\220a\330\004\025\220Q\330\004\026\220a\330\004\025\220Q\330\004\026\220a\340\004\025\220Q\330\004\026\220a\330\004\025\220Q\330\004\026\220a\330\004\025\220Q\340\004\025\220Q\330\004\025\220Q\330\004\025\220Q\330\004\025\220Q\330\004\026\220a\330\004\026\220a\340\004\026\220a\330\004\026\220a\330\004\026\220a\330\004\026\220a\340\004\030\230\001\330\004\031\230\024\230R\230q\360\006\000\005\010\200r\210\022\2101\330\010\014\210D\220\001\220\025\220b\230\003\2301\230A\330\010\023\2203\220b\230\002\230\"\230D\240\002\240\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300A\330\010\022\220#\220R\220r\230\022\2304\230r\240\022\2402\240T\250\022\2502\250R\250t\2602\260R\260r\270\021\330\010\017\210t\2202\220Q\330\t\013\2103\210a\330\010\014\210B\210b\220\001\330\010\014\210B\210b\220\001\330\010\023\2203\220b\230\002""\230\"\230D\240\002\240\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300D\310\002\310!\330\010\023\2203\220b\230\002\230\"\230D\240\002\240\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300A\330\010\017\210t\2202\220Q\340\010\014\210D\220\001\220\025\220b\230\003\2301\230D\240\002\240!\330\010\023\2203\220b\230\002\230\"\230D\240\002\240\"\240B\240d\250\"\250B\250b\260\004\260B\260b\270\002\270$\270b\300\002\300\"\300A\330\010\022\220#\220R\220r\230\022\2304\230r\240\022\2402\240T\250\022\2502\250R\250t\2602\260R\260r\270\021\330\010\017\210q\220\004\220B\220a\200\001\340\030\031\360\006\000\005\022\220\025\220f\230F\240!\2401\330\004\007\200r\210\023\210A\330\010\017\210r\220\026\220q\230\003\2306\240\022\2401\340\004\023\2207\230&\240\001\240\022\2402\240Q\330\004\027\220w\230f\240A\240R\240r\250\021\330\004\007\200s\210#\210U\220#\220W\230C\230q\330\010\013\2103\210c\220\021\330\014\020\220\001\220\021\330\010\013\2107\220#\220Q\330\014\020\220\001\220\021\330\010\016\210k\230\021\230!\360\006\000\005\031\230\001\330\004\030\230\001\360\010\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\016\210a\210u\220A\330\014\022\220!\2206\230\021\330\014\021\220\026\220q\230\001\330\014\020\220\005\220U\230!\2301\330\020\025\220V\2301\230A\330\020\023\2201\330\024\033\2303\230c\240\023\240B\240a\340\024\033\2303\230c\240\023\240B\240a\330\020\023\2205\230\004\230B\230a\230s\240\"\240B\240b\250\002\250!\2501\330\024\026\220a\220u\230B\230a\230s\240\"\240A\330\024\032\230!\2305\240\001\330\014\017\210r\220\021\220#\220S\230\001\330\020\033\2302\230Q\230a\330\020\033\2301\340\004.\250b\260\006\260a\260z\300\026\300r\310\021\330\004\023\2201\330\004\023\2209\230B\230a\330\004\n\210$\210d\220\"\220D\230\004\230C\230q\330\010\013\2101\210G\2201\330\010\016\210f\220A\220Q\330\010\017\210q\340\004\010\210\001\210\021\330\004\010\210\001\210\021\330\004\013\2101\200\001\360\006\000\033\034\360\014\000\005\010\200v""\210S\220\001\330\010\017\210q\330\004\025\220[\240\010\250\002\250)\2601\330\004\030\230\006\230b\240\001\330\004\007\200v\210S\220\001\330\010\017\210q\330\004\024\320\024&\240o\260R\260y\300\001\330\004\007\200r\210\023\210A\330\010\017\210s\220#\220V\2302\230U\240#\240T\250\022\2505\260\002\260\"\260B\260f\270B\270e\3002\300R\300r\310\022\3102\310V\320SU\320UV\330\004\027\220t\2302\230S\240\001\240\021\240\"\240B\240h\250b\260\001\330\004\031\230\024\230R\230s\240!\2405\250\002\250\"\250B\250e\2603\260d\270\"\270A\330\004\030\230\004\230B\230c\240\021\240%\240r\250\022\2502\250X\260S\270\004\270B\270a\330\004\032\230$\230b\240\004\240B\240a\330\004\033\2306\240\022\2404\240r\250\024\250R\250v\260S\270\002\270\"\270A\330\004\014\210H\220B\220i\230s\240&\250\002\250!\200\001\360\014\000\005\022\220\025\220g\230V\2401\240A\330\004\007\200r\210\023\210A\330\010\017\210q\330\004\007\200r\210\023\210B\210c\220\027\230\003\2307\240!\2401\330\010\017\210w\220a\220q\330\004\007\200w\210c\220\027\230\001\230\022\2302\230Q\330\010\017\210w\220a\220r\230\022\2301\340\004\022\220!\330\004\022\220\"\220B\220a\340\004\n\210#\210R\210q\330\010\017\210s\220\"\220C\220r\230\023\230C\230q\330\010\013\2107\220!\2205\230\003\2301\330\014\021\220\021\340\014\021\220\024\220R\220q\340\004\025\220W\230A\230S\240\002\240#\240R\240w\250a\250q\330\004\024\220A\220W\230B\230g\240Q\240e\2502\250V\2604\260q\270\004\270B\270k\310\021\330\004\013\2107\220!\2204\220r\230\023\230A\230W\240A\240S\250\002\250#\250R\250w\260a\260u\270A\200\001\360\014\000\005\022\220\025\220g\230V\2401\240A\330\004\007\200r\210\023\210A\330\010\017\210q\330\004\007\200r\210\023\210B\210c\220\027\230\003\2307\240!\2401\330\010\017\210w\220a\220q\330\004\007\200w\210c\220\027\230\001\230\022\2302\230Q\330\010\017\210w\220a\220r\230\022\2301\340\004\025\220Z\230v\240R\240r\250\022\2503\250b\260\001\330\004\025\220Z\230v\240Q\240b\250\002\250!\330\004\007\200r\210\023\210E\220\023\220B\220c\230\021\330\010\014\210A""\210T\220\024\220Q\220a\330\010\017\210q\360\010\000\005\t\210\005\210U\220!\2202\220R\220q\330\010\r\210W\220A\220R\220r\230\023\230B\230g\240Q\240a\330\010\t\210\021\210%\210q\220\007\220q\230\002\230\"\230C\230r\240\027\250\001\250\024\250R\250v\260T\270\021\270$\270b\300\013\3101\340\004\005\200Q\200e\2101\210A\210Q\330\004\005\200Q\200b\210\002\210%\210q\220\001\220\022\2202\220Q\330\004\010\210\005\210U\220!\2203\220b\230\002\230!\330\010\013\2101\210A\210R\210r\220\023\220B\220a\220q\230\003\2302\230Q\330\014\r\210Q\210e\2204\220s\230!\2301\230B\230b\240\003\2402\240Q\240a\240q\340\014\r\210Q\210e\2201\340\004\010\210\005\210U\220!\2202\220R\220q\330\010\013\2104\210q\220\001\220\021\220$\220b\230\001\330\014\r\210Q\210e\2201\330\014\r\210Q\210b\220\002\220%\220q\340\014\024\220A\220Q\220c\230\022\2301\230A\230Q\330\014\023\2201\220A\220R\220r\230\023\230B\230a\230q\240\001\330\014\027\220t\2303\230f\240B\240e\2502\250Q\330\014\017\210q\330\021\027\220r\230\025\230b\240\004\240C\240q\330\020\024\220D\230\002\230&\240\002\240%\240r\250\024\250S\260\001\330\020\024\220F\230\"\230D\240\002\240%\240r\250\024\250S\260\001\330\020\024\220D\230\001\230\032\2402\240V\2504\250v\260T\270\024\270R\270v\300R\300u\310B\310e\320SV\320VZ\320Z\\\320\\b\320bd\320di\320ik\320kq\320qs\320s|\320|\177\360\000\000@\002A\002\340\020\026\220d\230\"\230D\240\001\240\026\240r\250\026\250r\260\025\260b\270\001\330\020\021\220\021\220%\220t\2302\230V\2402\240Q\240a\240q\330\020\021\220\021\220\"\220B\220e\2304\230r\240\025\240b\250\001\250\021\250!\340\004\022\220!\330\004\022\220\"\220B\220a\340\004\n\210#\210R\210q\330\010\017\210s\220\"\220C\220r\230\023\230C\230q\330\010\013\2107\220!\2205\230\003\2301\330\014\021\220\021\340\014\021\220\024\220R\220q\340\004\024\220G\2301\230C\230r\240\023\240B\240g\250Q\250a\330\004\024\220A\220W\230B\230g\240Q\240e\2502\250U\260$\260a\260s\270\"\270K\300q\330\004\025\220R\220r\230\021\330\004\025\220S\230\002\230!\330\004\005\330\010\017\210q""\220\004\220C\220t\2302\230S\240\002\240$\240b\250\003\2502\250Q\330\010\n\210\"\210B\210a\210q\220\004\220C\220s\230\"\230D\240\002\240#\240R\240q\330\010\n\210\047\220\021\220#\220R\220s\230#\230U\240\"\240C\240r\250\024\250R\250q\330\010\n\210\"\210B\210a\210q\220\003\2202\220S\230\003\2303\230b\240\001\340\004\010\210\001\210\021\330\004\010\210\001\210\021\330\004\013\2101\200\001\360\014\000\022\023\330\017\020\330\021\022\340\004\013\210?\230!\230>\250\023\250C\250s\260#\260S\270\t\300\025\300a\200\001\360\014\000\022\023\330\017\020\330\021\022\360\006\000\005\010\200r\210\023\210D\220\003\2205\230\003\2301\330\010\017\210q\330\004\034\230E\240\023\240D\250\001\250\022\2502\250S\260\010\270\r\300T\310\021\310\"\310B\310c\320QR\330\004\007\200}\220B\220j\240\002\240!\330\010\017\210q\330\004\007\200}\220C\220z\240\022\2401\330\010\017\210q\340\004\031\230\024\230Q\230a\330\004\033\2304\230q\240\007\240}\260B\260a\330\004\032\230$\230a\330\010\t\330\010\021\220\022\2204\220q\230\007\230u\240B\240g\250R\250~\270R\270u\300B\300d\310!\3102\310R\310s\320RT\320TU\340\004\026\220a\330\004\027\220t\2301\230E\240\024\240R\240q\360\010\000\005\t\210\006\210e\2201\220A\330\010\027\220q\230\003\2303\230f\240C\240v\250Y\260a\260w\270a\270w\300a\300w\310a\310v\320UV\320VW\330\010\013\2106\220\023\220M\240\023\240E\250\022\2501\330\014\r\330\010\020\220\001\340\004\032\230!\330\004\007\200x\210s\220$\220c\230\030\240\023\240A\330\010\022\220$\220c\230\024\230R\230q\330\004\032\230$\230a\230u\240F\250\"\250D\260\001\260\025\260a\340\004\010\210\006\210e\2201\220A\330\010\027\220q\230\003\2303\230f\240C\240y\260\t\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RX\320XY\320YZ\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220b\230\001\330\014\023\2201\330\010\013\2105\220\002\220$\220d\230(\240\"\240A\330\014\022\220!\330\r\022\220\"\220D\230\004\230H\240B\240a\330\014\023\2201\330\010\013\2105\220\002\220!\330\014\026\220h\230b\240\005\240R\240q\330\014""\017\210x\220s\230$\230c\240\030\250\023\250A\330\020\032\230$\230c\240\024\240R\240q\340\014\026\220d\230#\230T\240\022\2401\340\004\010\210\006\210e\2201\220A\330\010\022\220$\220c\230\024\230R\230q\330\010\027\220q\230\003\2303\230f\240C\240y\260\t\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RX\320XY\320YZ\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220b\230\010\240\004\240E\250\022\2505\260\002\260&\270\002\270$\270a\270u\300A\330\014\023\2201\330\010\013\2105\220\002\220!\330\014\022\220!\340\014\023\2201\330\004\013\2104\210s\220$\220b\230\001\200\001\360\014\000\022\023\360\010\000\n\013\330\010\021\220\021\330\014\017\210s\220#\220S\230\003\2307\240!\330\014\r\210W\220A\220W\230A\230W\240A\240V\2501\250G\2601\260E\270\021\270\047\300\021\300!\340\004\014\210G\2207\230\047\240\026\240w\250e\2607\270!\200\001\360\014\000\022\023\360\010\000\n\013\330\010\027\220q\230\003\2303\230f\240C\240y\260\t\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RX\320XY\320YZ\330\004\014\210G\2207\230\047\240\026\240q\200\001\360\016\000\022\023\330\016\017\360\014\000\005\026\220Q\330\004\025\220Q\360\006\000\n\013\330\010\r\320\r\037\230q\240\003\2403\240c\250\023\250C\250w\260i\270w\300a\300v\310Q\310f\320TU\320UV\330\010\013\2106\220\023\220A\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2607\270)\3006\310\022\3103\310a\310v\320UV\320V\\\320\\]\320]^\330\014\024\220D\230\003\2303\230b\240\001\330\014\024\220D\230\003\2305\240\002\240!\330\014\024\220D\230\003\2305\240\002\240!\330\014\024\220D\230\003\2305\240\002\240!\340\014\024\220A\330\014\024\220A\330\014\024\220A\330\014\024\220A\340\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250$\250d\260\"\260B\260a\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T\230\023\230C\230r\320!3\2601\260C\260s\270#\270S\300\003\3006\310\022\3104\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls""\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T\230\023\230C\230r\320!3\2601\260C\260s\270#\270S\300\003\3006\310\022\3104\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\024\220G\2302\230X\240S\250\004\250B\250a\340\014\021\320\021#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T\230\023\230C\230r\320!3\2601\260C\260s\270\"\270B\270d\300#\300S\310\007\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\021\320\021#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270y\310\007\310q\320PW\320WX\320X_\320_`\320`a\330\014\025\220T\230\023\230C\230r\320!3\2601\260C\260s\270\"\270B\270d\300#\300S\310\007\310y\320X^\320^`\320`c\320cd\320dk\320kl\320ls\320st\320t\177\360\000\000@\002F\002\360\000\000F\002I\002\360\000\000I\002P\002\360\000\000P\002Q\002\330\014\023\2207\230\"\230H\240C\240t\2502\250Q\340\014\023\2201\330\014\022\220!\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\016\000\022\023\330\017\020\330\021\022\360\006\000\005\010\200r\210\023\210D\220\003\2202\220S\230\004\230C\230r\240\023\240A\330\010\017\210q\340\004\027\220s\230!\2301\230B\230b\240\001\330\004\027\220s\230!\2301\230B\230b\240\001\330\004\034\230D\240\001\240\022\2402\240U\250\"\250B\250b\260\006\260h\270m\3104\310q\320PR\320RT\320TY\320Y[\320[]\320]_\320_e\320ef\330\004\036\230a\230r\240\022\2409\250N\270\"\270B\270a\330\004\007\200z\220\022\2201\330\010\013\210=\230\003\230:\240R\240v\250R\250t\2601\260E\270\021\330\014\023\2201\340\010\013\210=\230\003\2301\330\014\023\2201\330\004\007\200}\220C\220|\2402\240V""\2502\250T\260\021\260%\260q\330\010\017\210q\340\004\026\220a\330\004\027\220q\340\004\r\210Q\210c\220\023\220C\220s\230#\230U\240)\2501\250G\2601\260G\2701\270G\3001\300F\310!\3107\320RS\320SX\320XY\320Y`\320`a\320ab\330\004\007\200}\220B\220a\330\010\017\210q\330\004\r\210Q\210c\220\023\220C\220s\230#\230V\2409\250A\250W\260A\260W\270A\270W\300A\300V\3101\310G\320ST\320TY\320YZ\320Za\320ab\320bc\330\004\007\200}\220B\220a\330\010\017\210q\340\004\034\230D\240\001\240\030\250\024\250R\250t\2601\260E\270\021\330\004\030\230\001\360\006\000\005\t\210\006\210e\2201\220A\330\010\021\220\021\220#\220S\230\003\2303\230c\240\027\250\t\260\021\260\047\270\021\270\047\300\021\300\047\310\021\310&\320PQ\320QX\320XY\320Y^\320^_\320_f\320fg\320gh\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220c\230\021\330\014\023\2201\330\010\013\2105\220\002\220$\220d\230&\240\002\240!\330\014\022\220!\330\r\022\220\"\220D\230\004\230F\240\"\240A\330\014\023\2201\340\010\013\2105\220\002\220!\330\014\024\220F\230\"\230E\240\022\2401\330\014\017\210t\2201\220F\230#\230T\240\022\2405\250\004\250D\260\001\260\026\260s\270%\270r\300\024\300Q\300n\320TU\330\020\027\220z\240\024\240S\250\t\260\033\270D\300\003\3004\300r\310\021\330\014\017\210v\220S\230\004\230C\230v\240S\250\001\330\020\030\230\004\230C\230t\2402\240Q\340\014\024\220D\230\003\2304\230r\240\021\330\010\014\210E\220\022\2205\230\002\230$\230b\240\001\330\014\023\2204\220s\230$\230b\240\001\340\004\010\210\006\210e\2201\220A\330\010\020\220\004\220C\220t\2302\230Q\330\010\021\220\021\220#\220S\230\003\2303\230c\240\027\250\t\260\021\260\047\270\021\270\047\300\021\300\047\310\021\310&\320PQ\320QX\320XY\320Y^\320^_\320_f\320fg\320gh\330\010\017\210v\220R\220q\330\010\013\2104\210q\220\006\220c\230\032\2404\240u\250B\250e\2602\260T\270\022\2701\330\014\023\2201\330\010\013\2105\220\002\220!\330\014\022\220!\340\014\023\2201\330\004\013\2104\210s\220$\220b\230\001\200\001\360\016\000\022\023\330\022\023\330\026\027\360""\006\000\005\031\230\r\240]\260,\270m\310;\320VW\330\004\025\220T\230\021\230&\240\005\240R\240q\330\004\025\220Q\330\004\025\220Q\330\004\025\220T\230\021\230&\240\004\240B\240a\360\006\000\n\013\330\010\013\2101\330\014\024\320\024)\250\021\250#\250S\260\003\2603\260c\270\027\300\t\310\021\330\014\017\210r\220\022\2204\220t\2306\240\022\2403\240d\250\"\250B\250c\260\024\260R\260r\270\021\330\020\027\320\027,\250A\250R\250r\260\024\260S\270\003\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250R\250r\260\024\260S\270\003\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2603\260c\270\023\270F\300\"\300D\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2603\260c\270\023\270F\300\"\300D\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2602\260R\260t\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2602\260R\260t\2703\270c\300\027\310\t\320QR\330\020\027\320\027,\250A\250S\260\003\2603\260c\270\022\2702\270T\300\027\310\t\320Q_\320_a\320ac\320ck\320kl\340\014\024\320\024-\250Q\250c\260\023\260C\260s\270#\270W\300I\310Q\330\014\017\210r\220\022\2204\220t\2306\240\022\2403\240d\250\"\250B\250c\260\024\260R\260r\270\021\330\020\027\320\0270\260\001\260\022\2602\260T\270\023\270C\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\022\2602\260T\270\023\270C\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260s\270#\270S\300\006\300b\310\004\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260s\270#\270S\300\006\300b\310\004\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260r\270\022\2704\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260r\270\022\2704\270s\300#\300W\310I\320UV\330\020\027\320\0270\260\001\260\023\260C\260s\270#\270R\270r\300\024\300W\310I\320Uc\320ce\320eg\320go\320op\340\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250#\250T\260\022\2602\260Q\330\014\025\220U\230\"\230F\240#\240T\250\022\2501\330\014\025\220U\230\"\230D\240\002""\240&\250\002\250&\260\003\2603\260b\270\001\330\014\024\220E\230\022\2306\240\023\240D\250\002\250!\330\014\023\2205\230\002\230&\240\003\2404\240r\250\021\330\014\017\210r\220\022\2201\330\020\031\230\025\230b\240\007\240r\250\021\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\016\000\022\023\330\022\023\360\014\000\005\010\200r\210\023\210D\220\003\2206\230\023\230D\240\003\2402\240S\250\004\250C\250r\260\023\260A\330\010\017\210t\2201\220B\220b\230\003\2308\240=\260\004\260A\260R\260r\270\023\270A\330\004\024\220B\220b\230\001\330\004\027\220v\230R\230q\340\004\007\200z\220\022\2201\330\010\016\210h\220a\330\010\020\220\002\220#\220T\230\022\2305\240\003\2404\240r\250\021\330\010\022\220%\220r\230\022\2303\230d\240\"\240E\250\023\250D\260\002\260$\260b\270\005\270S\300\004\300B\300d\310\"\310A\330\010\020\220\004\220A\220X\230R\230q\330\010\020\220\002\220\"\220D\230\002\230&\240\002\240&\250\002\250$\250b\260\t\270\022\2701\330\010\016\210b\220\002\220!\340\010\020\220\006\220b\230\004\230A\230Q\330\010\016\210d\220#\220R\220r\230\025\230b\240\001\330\010\016\210b\220\002\220!\340\004\r\210Q\210c\220\023\220C\220u\230C\230w\240i\250q\260\007\260q\270\007\270q\300\007\300q\310\007\310q\320PX\320XY\320Ya\320ab\320bj\320jk\320kl\330\004\013\2101\200\001\360\016\000\022\023\330\022\023\360\016\000\005\010\200r\210\023\210D\220\003\2206\230\023\230D\240\003\2402\240S\250\004\250C\250r\260\023\260A\330\010\017\210t\2201\220B\220b\230\003\2308\240=\260\004\260A\260R\260r\270\023\270A\340\004\024\220B\220b\230\001\330\004\027\220v\230R\230q\330\004\025\220Q\330\004\025\220Q\360\010\000\005\010\200z\220\022\2201\330\010\021\220\022\2203\220h\230a\330\010\025\220Q\330\010\021\220\021\330\010\021\220\021\330\010\014\210E\220\025\220a\220{\240$\240a\330\014\023\2208\2303\230b\240\001\330\014\022\220#\220Q\220b\230\002\230!\330\014\026\220a\330\014\026\220c\230\022\2302\230R\230v\240R\240u\250C\250t\2602\260T\270\022\2701\330\014\032\230!\330\010\r\210W\220C""\220x\230q\330\010\r\210W\220D\230\010\240\013\2503\250h\260a\340\010\013\2104\210q\220\003\2202\220Q\330\014\021\220\021\330\014\017\210u\220B\220b\230\002\230!\330\020\026\220d\230\"\230C\230q\240\005\240R\240s\250\"\250D\260\003\2604\260r\270\025\270b\300\004\300C\300u\310B\310e\320SU\320UW\320WY\320YZ\340\020\025\220Q\330\r\021\220\021\220\"\220B\220f\230B\230a\330\014\022\220#\220Q\220b\230\002\230#\230R\230u\240C\240r\250\022\2501\330\014\022\220$\220c\230\023\230A\230R\230r\240\023\240C\240r\250\022\2502\250R\250u\260B\260f\270C\270r\300\022\3002\300R\300r\310\022\3101\330\r\021\220\021\220$\220b\230\002\230\"\230F\240\"\240A\330\014\022\220#\220Q\220b\230\002\230#\230R\230u\240C\240r\250\022\2501\330\014\022\220$\220d\230\"\230B\230f\240B\240b\250\002\250$\250c\260\022\2603\260c\270\021\270\"\270B\270c\300\022\3005\310\002\310!\340\014\022\220#\220Q\220b\230\002\230#\230R\230u\240C\240r\250\022\2501\330\014\r\330\021\025\220R\220s\230\"\230D\240\002\240\"\240B\240f\250B\250d\260$\260b\270\002\270&\300\003\3004\300r\310\022\3102\310V\320SU\320UW\320WY\320YZ\330\020\023\2204\220s\230\"\230B\230b\240\002\240$\240d\250$\250c\260\024\260R\260r\270\022\2707\300#\300S\310\001\310\022\3102\310S\320PS\320SU\320UW\320WX\360\006\000\005\031\230\003\2301\230D\240\001\240\027\250\005\250R\250q\330\004\032\230#\230Q\230d\240!\2404\240r\250\027\260\003\2603\260c\270\022\2701\330\004\032\230$\230a\230x\240r\250\021\330\004\030\230\002\230\"\230A\360\006\000\005\016\210Q\210c\220\023\220C\220w\230c\240\031\250)\2601\260G\2701\270G\3001\300G\3101\310G\320ST\320T\\\320\\]\320]e\320ef\320fn\320no\320op\330\004\013\2101\200\001\360\016\000\022\023\330\023\024\360\006\000\005\014\320\013\"\240!\2402\240R\240w\250c\260\033\270F\300%\300t\3101\200\001\360\016\000\022\023\360\006\000\n\013\330\010\021\220\021\330\014\017\210s\220#\220S\230\003\2307\240!\330\014\r\210W\220A\220W\230A\230W\240A\240V\2501\250G\2601\260E\270\021\270\047\300\021\300!\340\004\014\210G\2207\230\047\240""\026\240w\250e\2607\270!\200\001\360\016\000\024\025\360\006\000\005\010\200z\220\023\220A\330\010\017\210q\330\004\030\230\001\330\004\007\200v\210R\210q\330\010\020\220\001\330\t\017\210r\220\021\330\010\020\220\001\340\004!\240\024\240R\240q\330\004\031\230\027\240\004\240A\320%5\260R\260{\300#\300Q\300d\310!\3107\320RV\320VW\330\004\032\230#\230Q\230d\240!\2407\250$\250i\3207G\300t\3102\310Q\330\004\032\230$\230b\240\004\240B\240f\250B\250g\260R\260s\270\"\270D\300\002\300!\340\004\007\200z\220\024\220T\230\021\230&\240\002\240!\330\010\017\210z\230\022\2304\230q\240\007\240t\2502\250V\2602\260Q\340\004\007\200r\210\023\210A\330\010\017\210z\230\022\2304\230q\240\007\240q\340\004\005\330\010\t\210\021\210%\210s\220$\220b\230\007\230s\240%\240r\250\027\260\002\260!\330\013\014\330\016\035\230R\320\037/\250s\260%\260r\270\027\300\002\300!\340\004\026\220f\230B\230e\2402\240T\250\023\250D\260\002\260!\330\004\030\230\n\240\"\240D\250\001\250\027\260\001\360\010\000\005\t\210\006\210e\2201\220A\330\010\017\210t\2203\220c\230\022\2306\240\022\2406\250\022\2503\250b\260\006\260b\270\007\270r\300\021\330\010\r\210X\220R\220v\230R\230u\240B\240a\330\010\013\2104\210q\220\004\220B\220f\230B\230d\240!\2405\250\001\330\014\023\2201\330\010\016\210h\220c\230\024\230S\240\004\240B\240c\250\022\2506\260\022\2606\270\022\2704\270r\300\023\300B\300f\310B\310g\320UW\320WX\330\010\013\2104\210q\220\005\220R\220q\330\014\r\330\010\017\210s\220\"\220A\330\010\020\220\004\220A\220W\230F\240\"\240A\330\010\013\2104\210q\220\006\220b\230\006\230b\240\004\240A\240U\250!\330\014\023\2201\330\004\013\2101\200\001\360\020\000\005\031\230\005\230V\2401\240A\340\0040\260\002\260&\270\001\270\023\270F\300\"\300A\330\004\033\2301\330\t\n\330\010\014\210E\220\025\220a\220q\330\014\021\220\021\220%\320\027)\250\021\250%\250q\260\004\260C\260s\270%\270s\300!\330\004\013\2101\200\001\360\020\000\022\023\330\017\020\330\020\021\330\022\023\360\006\000\005\031\230\r\240]\260,\270m\310;\320VW\330""\004\027\220t\2301\230B\230b\240\001\330\004\025\220T\230\021\230%\230r\240\023\240E\250\022\2509\260E\270\022\270:\300U\310\"\310A\330\004\025\220Q\330\004\025\220Q\330\004\025\220T\230\021\230&\240\004\240B\240a\360\006\000\n\013\330\010\020\320\020!\240\021\240#\240S\250\003\2503\250c\260\023\260G\2709\300G\3108\320ST\330\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250#\250T\260\022\2602\260T\270\024\270U\300\"\300A\330\014\023\320\023$\240A\240R\240r\250\024\250S\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[\\\330\014\023\320\023$\240A\240R\240r\250\024\250S\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[\\\330\014\025\220U\230\"\230F\240#\240T\250\022\2501\330\014\025\220U\230\"\230D\240\002\240&\250\002\250&\260\003\2603\260b\270\001\340\014\023\320\023$\240A\240S\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[\\\330\014\023\320\023$\240A\240S\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[\\\330\014\024\220E\230\022\2306\240\023\240D\250\002\250!\340\014\023\320\023$\240A\240S\250\003\2503\250b\260\002\260$\260c\270\023\270G\3009\310G\320S[\320[\\\330\014\023\320\023$\240A\240S\250\003\2503\250b\260\002\260$\260c\270\023\270G\3009\310G\320S[\320[\\\330\014\023\2205\230\002\230&\240\003\2404\240r\250\021\340\014\017\210r\220\022\2201\330\020\027\320\027(\250\001\250\023\250C\250s\260#\260S\270\002\270\"\270D\300\007\300y\320PW\320W_\320_`\330\020\031\230\025\230b\240\007\240r\250\021\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\020\000\022\023\330\017\020\330\020\021\330\022\023\360\014\000\005\010\200r\210\023\210D\220\003\2206\230\023\230D\240\003\2402\240S\250\004\250C\250r\260\023\260D\270\003\2702\270S\300\001\330\010\017\210q\340\004\027\220s\230!\2301\230B\230b\240\001\330\004\027\220s\230!\2301\230B\230b\240\001\360\010\000\005\t\210\006\210d\220\"\220C\220s\230%\230t\2407\250$\250b\260\003\2601\330\010\013\2101\330\014\023\2201\330\010\021\220\021\220#\220S\230\003\2303""\230c\240\027\250\t\260\021\260\047\270\021\270\047\300\021\300\047\310\021\310\047\320QR\320RZ\320Z[\320[c\320cd\320dl\320lm\320mn\330\010\017\210q\340\004\024\220B\220b\230\001\330\004\027\220v\230R\230q\330\004\035\230V\2402\240T\250\021\250!\330\004\026\220b\230\002\230$\230b\240\006\240b\250\001\330\004\026\220d\230!\2303\230b\240\003\2402\240T\250\022\2502\250R\250q\340\004\025\220S\230\001\230\022\2302\230S\240\002\240+\250S\260\004\260B\260d\270\"\270A\330\004\025\220S\230\001\230\022\2302\230S\240\002\240+\250S\260\004\260B\260d\270\"\270A\330\004\025\220S\230\002\230\"\230B\230c\240\023\240B\240b\250\004\250B\250k\270\023\270D\300\002\300$\300b\310\001\330\004\025\220S\230\001\230\022\2302\230S\240\002\240+\250S\260\004\260B\260d\270\"\270A\330\004\024\220C\220q\230\002\230\"\230C\230r\240\033\250B\250d\260\"\260A\340\004\026\220g\230]\250!\330\004\026\220h\230k\250\021\340\004\024\220D\230\003\2302\230R\230u\240B\240i\250q\260\004\260B\260d\270\"\270B\270b\300\005\300R\300y\320PQ\320QU\320UX\320X[\320[]\320]^\330\004\024\220D\230\003\2302\230R\230u\240B\240i\250q\260\004\260B\260d\270\"\270B\270b\300\005\300R\300y\320PQ\320QU\320UX\320X[\320[]\320]^\330\004\024\220D\230\001\330\010\n\210\"\210E\220\022\2203\220a\220r\230\022\2303\230d\240#\240S\250\002\250&\260\002\260)\2701\270D\300\002\300!\330\010\n\210\"\210B\210e\2202\220S\230\001\230\022\2302\230S\240\004\240B\240d\250\"\250I\260Q\260d\270#\270S\300\002\300!\340\004\024\220D\230\001\330\010\n\210\"\210E\220\022\2203\220a\220r\230\022\2303\230d\240#\240S\250\002\250&\260\002\260)\2701\270D\300\002\300!\330\010\n\210\"\210B\210e\2202\220S\230\001\230\022\2302\230S\240\004\240B\240d\250\"\250I\260Q\260d\270#\270S\300\002\300!\340\004\024\220G\2302\230U\240!\330\010\021\220\021\220$\220c\230\023\230B\230m\2502\250S\260\001\260\022\2602\260S\270\004\270B\270d\300\"\300I\310Q\310d\320RU\320UX\320XZ\320Z[\340\004\024\220G\2301\330\010\013\2101\210B\210b\220\003\2203\220b\230\005\230R\230y\250\001\250\024""\250R\250q\330\010\n\210#\210Q\210b\220\002\220#\220S\230\002\230%\230r\240\031\250!\2504\250s\260\"\260B\260d\270\"\270D\300\002\300!\360\006\000\005\027\220a\330\004\007\200x\210u\220D\230\001\330\010\013\2101\330\014\022\220!\2202\220R\220r\230\022\2306\240\022\2403\240h\250b\260\002\260\"\260B\260a\340\014\022\220!\2202\220R\220v\230R\230s\240(\250\"\250B\250b\260\002\260\"\260B\260a\330\t\021\220\024\220Q\330\010\013\2101\330\014\022\220%\220r\230\023\230H\240B\240b\250\002\250\"\250B\250b\260\002\260\"\260A\340\014\022\220!\2202\220R\220v\230R\230s\240(\250\"\250B\250b\260\002\260\"\260B\260a\330\n\016\210i\220u\230D\240\001\330\010\013\2101\330\014\022\220!\2202\220R\220r\230\022\2302\230R\230r\240\022\2406\250\022\2503\250g\260Q\340\014\022\220!\2202\220R\220r\230\022\2302\230R\230v\240R\240s\250(\260\"\260B\260a\340\010\013\2101\330\014\022\220!\2202\220R\220r\230\022\2306\240\022\2403\240h\250b\260\002\260\"\260B\260a\340\014\022\220!\2202\220R\220r\230\022\2302\230R\230v\240R\240s\250(\260\"\260B\260a\340\004\013\2107\220$\220b\230\t\240\021\200\001\360\020\000\022\023\330\023\024\360\006\000\005\010\200q\330\010\017\320\017&\240a\240r\250\022\2507\260\"\260B\260g\270S\300\007\300v\310U\320RS\330\004\013\320\013\033\2301\230B\230b\240\007\240r\250\022\2507\260#\260W\270F\300%\300q\200\001\360\020\000\022\023\330\023\024\360\006\000\005\031\230\005\230V\2401\240A\340\0040\260\002\260&\270\001\270\023\270F\300\"\300A\330\004\033\2301\330\t\n\330\010\014\210E\220\025\220a\220q\330\014\017\210q\330\020\025\220Q\220e\320\0332\260!\2602\260R\260w\270e\3001\300C\300r\310\027\320PS\320SZ\320Z`\320`e\320ef\340\020\025\220Q\220e\320\033+\2501\250B\250b\260\007\260u\270A\270S\300\002\300\047\310\023\310G\320SY\320Y^\320^_\330\004\013\2101\200\001\360\020\000\024\025\340\004\030\230\005\230V\2401\240A\340\0040\260\002\260&\270\001\270\023\270F\300\"\300A\330\004\033\2301\330\t\n\330\010\014\210E\220\025\220a\220q\330\014\017\210q\330\020\025\220Q\220e\320\0332\260!""\2603\260e\2701\270D\300\003\3007\310&\320PU\320UV\340\020\025\220Q\220e\320\033+\2501\250C\250u\260A\260T\270\023\270G\3006\310\025\310a\330\004\013\2101\200\001\360\022\000\005\026\220R\220r\230\021\330\004\013\2102\210R\210r\220\023\220D\230\002\230#\230R\230t\2401\240C\240r\250\023\250B\250f\260B\260a\200\001\360\022\000\022\023\360\006\000\005\010\200r\210\023\210D\220\003\2206\230\023\230A\330\010\017\210t\2201\220B\220b\230\003\2308\240=\260\004\260A\260R\260r\270\023\270A\360\006\000\005\016\210Q\210c\220\023\220C\220s\230#\230W\240F\250!\250:\260Q\260g\270Q\270g\300Q\300f\310A\310W\320TU\320UZ\320Z[\320[b\320bc\320cd\340\004\027\220s\230!\2301\230B\230b\240\001\330\004\027\220s\230!\2301\230B\230b\240\001\330\004\035\230V\2402\240T\250\021\250!\330\004\031\230\026\230r\240\026\240r\250\021\330\004\033\2307\240\"\240A\330\004\026\220c\230\021\230\"\230B\230c\240\023\240B\240b\250\002\250\"\250D\260\002\260&\270\002\270\047\300\022\3003\300b\310\001\330\004\025\220S\230\002\230!\330\004\026\220i\230q\240\001\330\004\026\220i\230q\240\001\340\004\026\220d\230\"\230E\240\022\2402\240R\240u\250B\250k\270\024\270T\300\022\300;\310b\320PT\320TV\320VZ\320Z\\\320\\c\320ce\320ef\330\004\026\220d\230\"\230F\240\"\240B\240b\250\005\250R\250{\270!\330\t\014\210B\210c\220\022\2204\220r\230\024\230R\230{\250\"\250D\260\002\260$\260c\270\027\300\002\300,\310b\320PQ\360\006\000\005\033\230)\2402\240W\250B\250c\260\022\2609\270B\270a\330\004\007\200x\210r\220\021\330\010\022\220!\330\004\007\200q\330\010\017\210q\340\004\031\230\030\240\022\2402\240R\240u\250B\250b\260\002\260!\330\004\013\210:\220W\230B\230i\240q\200\001\360\022\000\022\023\360\006\000\005\031\230\r\240]\260,\270m\310;\320VW\330\004\025\220T\230\021\230&\240\005\240R\240q\330\004\025\220Q\330\004\025\220Q\330\004\025\220T\230\021\230&\240\004\240B\240a\360\006\000\n\013\330\010\020\320\020 \240\001\240\023\240C\240s\250#\250S\260\007\260x\270x\300q\330\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b""\250\002\250#\250T\260\022\2602\260Q\330\014\023\320\023#\2401\240B\240b\250\004\250C\250s\260#\260S\270\007\270x\300x\310q\330\014\023\320\023#\2401\240B\240b\250\004\250C\250s\260#\260S\270\007\270x\300x\310q\330\014\025\220U\230\"\230F\240#\240T\250\022\2501\330\014\025\220U\230\"\230D\240\002\240&\250\002\250&\260\003\2603\260b\270\001\340\014\023\320\023#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270x\300x\310q\330\014\023\320\023#\2401\240C\240s\250#\250S\260\003\2606\270\022\2704\270x\300x\310q\330\014\024\220E\230\022\2306\240\023\240D\250\002\250!\340\014\023\320\023#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270x\300x\310q\330\014\023\320\023#\2401\240C\240s\250\"\250B\250d\260#\260S\270\007\270x\300x\310q\330\014\023\2205\230\002\230&\240\003\2404\240r\250\021\340\014\017\210r\220\022\2201\330\020\027\320\027\047\240q\250\003\2503\250c\260\023\260B\260b\270\004\270G\3008\3108\320ST\330\020\031\230\025\230b\240\007\240r\250\021\340\014\024\220A\220W\230B\230b\240\007\240x\250~\270X\300R\300r\310\027\320PQ\340\004\014\210G\2207\230\047\240\026\240w\250a\200\001\360\022\000\023\024\360\006\000\005\031\230\005\230V\2401\240A\360\006\000\0057\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0045\260R\260v\270Q\270c\300\026\300r\310\021\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0044\260B\260f\270A\270S\300\006\300b\310\001\340\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\360\n\000\005\031\230\001\330\004\031\230\021\360\006\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\031\230\033\240A\240S\250\003\2501\330\014\017\210\177\230a\230q\330\020\023\220:\230S\240\001\330\024\034\320\034.\250a\330\030\035\230Q\230d\240%\240q\250\004\250E\260\021\260$\260e\2701\270D\300\005\300Q\300d\310)\320ST\320TU\330\030#\240;\250a\250w\260a\260w\270a\270q\340\024\034\320\034.\250a""\330\030\035\230Q\230d\240%\240q\250\004\250E\260\021\260$\260e\2701\270D\300\005\300Q\300d\310)\320ST\320TU\330\030#\240:\250R\250s\260!\2607\270!\2707\300!\3001\340\024\026\220a\220u\230D\240\003\2406\250\022\2501\330\024\026\220a\220u\230D\240\003\2406\250\022\2501\330\024\026\220a\220u\230D\240\003\2406\250\022\2501\330\024\026\220a\220u\230D\240\003\2406\250\022\2501\340\024\026\220a\220u\320\034.\250a\330\030\035\230Q\230d\240%\240q\250\004\250E\260\021\260$\260e\2701\270D\300\005\300Q\300d\310)\320ST\320TU\330\030#\240;\250a\250w\260a\260w\270a\270q\340\024\026\220a\220u\230A\330\024\026\220a\220u\230A\330\024\026\220a\220u\230A\330\020\023\2205\230\001\230\023\230B\230d\240$\240i\250q\260\003\2602\260V\2704\270u\300A\300S\310\002\310$\310d\320RW\320WX\320X[\320[]\320]^\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^b\320bk\320kl\320lo\320oq\320qx\360\000\000y\001D\002\360\000\000D\002O\002\360\000\000O\002P\002\360\000\000P\002W\002\360\000\000W\002X\002\360\000\000X\002_\002\360\000\000_\002`\002\360\000\000`\002a\002\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^b\320bk\320kl\320lo\320oq\320qx\360\000\000y\001D\002\360\000\000D\002O\002\360\000\000O\002P\002\360\000\000P\002W\002\360\000\000W\002X\002\360\000\000X\002_\002\360\000\000_\002`\002\360\000\000`\002a\002\330\024\027\220z\240\023\240A\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^b\320bg\320gh\320hl\320lq\320qr\320rv\320v\177\360\000\000@\002A\002\360\000\000A\002D\002\360\000\000D\002F\002\360\000\000F\002M\002\360\000\000M\002X\002\360\000\000X\002b\002\360\000\000b\002d\002\360\000\000d\002g\002\360\000\000g\002h\002\360\000\000h\002o\002\360\000\000o\002p\002\360\000\000p\002w\002\360\000\000w\002x\002\360\000\000x\002y\002\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]""\320]^\320^b\320bg\320gh\320hl\320lq\320qr\320rv\320v\177\360\000\000@\002A\002\360\000\000A\002D\002\360\000\000D\002F\002\360\000\000F\002M\002\360\000\000M\002X\002\360\000\000X\002b\002\360\000\000b\002d\002\360\000\000d\002g\002\360\000\000g\002h\002\360\000\000h\002o\002\360\000\000o\002p\002\360\000\000p\002w\002\360\000\000w\002x\002\360\000\000x\002y\002\330\024\026\220a\220v\230W\240B\240h\250c\260\024\260R\260q\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310#\310R\310x\320W\\\320\\]\320]a\320af\320fg\320gk\320kt\320tu\320uy\360\000\000z\001E\002\360\000\000E\002P\002\360\000\000P\002Q\002\360\000\000Q\002X\002\360\000\000X\002Y\002\360\000\000Y\002`\002\360\000\000`\002a\002\360\000\000a\002b\002\330\024\035\320\035/\250q\260\005\260Q\260d\270%\270q\300\004\300E\310\021\310#\310R\310x\320W\\\320\\]\320]a\320af\320fg\320gk\320kt\320tu\320uy\360\000\000z\001E\002\360\000\000E\002P\002\360\000\000P\002Q\002\360\000\000Q\002X\002\360\000\000X\002Y\002\360\000\000Y\002`\002\360\000\000`\002a\002\360\000\000a\002b\002\330\024\027\220z\240\023\240A\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^a\320ac\320ck\320kp\320pq\320qu\320uz\320z{\320{\177\360\000\000@\002I\002\360\000\000I\002J\002\360\000\000J\002N\002\360\000\000N\002Y\002\360\000\000Y\002c\002\360\000\000c\002e\002\360\000\000e\002h\002\360\000\000h\002i\002\360\000\000i\002p\002\360\000\000p\002q\002\360\000\000q\002x\002\360\000\000x\002y\002\360\000\000y\002z\002\330\030!\240\024\240S\250\007\250r\3201C\3001\300E\310\021\310$\310e\320ST\320TX\320X]\320]^\320^a\320ac\320ck\320kp\320pq\320qu\320uz\320z{\320{\177\360\000\000@\002I\002\360\000\000I\002J\002\360\000\000J\002N\002\360\000\000N\002Y\002\360\000\000Y\002c\002\360\000\000c\002e\002\360\000\000e\002h\002\360\000\000h\002i\002\360\000\000i\002p\002\360\000\000p\002q\002\360\000\000q\002x\002\360\000\000x\002y\002\360\000\000y\002z\002\330\024\026\220a\220v\230W""\240B\240h\250c\260\024\260R\260q\340\024\026\220a\220u\230A\330\024\026\220a\220u\230A\340\020\031\230\021\330\024\031\230\021\230$\230e\2401\240D\250\005\250Q\250d\260%\260q\270\004\270E\300\021\300$\300i\310q\320PQ\330\024\025\330\024\025\220W\230A\230W\240A\240W\250A\250V\2601\260G\2701\270E\300\021\300\047\310\021\310!\340\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\330\020\022\220!\2205\230\001\340\004\014\210K\220{\240+\250Z\260{\300!\200\001\360\022\000\034\035\360\006\000\005\022\220\021\330\004\021\220\025\220g\230V\2401\240A\330\004\030\230\001\230\022\2302\230R\230r\240\026\320\047;\2702\270R\270r\300\022\3001\330\004\007\200r\210\022\2102\210S\220\005\220S\230\006\230a\230s\240#\240Y\250c\260\025\260g\270V\3001\300C\300s\310!\330\010\016\210j\230\001\230\021\340\0047\260r\270\026\270q\300\003\3006\310\022\3101\330\0044\260B\260f\270B\270c\300\033\310F\320RT\320TU\340\004\030\230\005\230R\230r\240\032\2501\330\004\031\230\024\230Q\230a\330\004\035\230T\240\022\2401\330\004\027\220s\230!\2301\230B\230b\240\001\340\004\032\230*\240F\250!\2502\250R\250q\330\004\027\220z\240\026\240q\250\002\250\"\250A\330\004\027\220z\240\026\240q\250\002\250\"\250A\330\004\031\230\032\2406\250\021\250\"\250B\250a\330\004\027\220z\240\026\240q\250\002\250\"\250A\330\004\031\230\032\2406\250\021\250\"\250B\250a\330\004\032\230*\240F\250!\2502\250R\250q\330\004\036\230j\250\006\250a\250r\260\022\2601\330\004\035\230Z\240v\250Q\250b\260\002\260!\330\004\005\330\010\017\210s\220%\220s\230$\230c\240\025\240c\250\024\250S\260\005\260S\270\006\270c\300\021\330\010\013\2104\210s\220%\220s\230&\240\003\2405\250\003\2507\260#\260U\270#\270[\310\003\3105\320PS\320S]\320]`\320`a\340\010\014\210A\210Y\220d\230!\2306\240\024\240Q\240f\250D\260\001\260\030\270\024\270Q\270a\330\010\014\210A\210X\220T\230\021\230)\2404\240q\250\r\260T\270\021\270!\330\010\016\210k\230\021\230!\360\006\000""\005\031\230\003\2301\230B\230b\240\002\240\"\240F\320*=\270Q\330\004\007\200v\210R\210q\330\010\020\220\001\330\004\007\200v\210R\210q\330\010\020\220\001\330\004\031\230\024\230R\230q\330\004\036\230j\250\007\250r\260\033\270A\360\014\000\n\013\330\010\016\210a\210u\220A\330\010\020\220\001\330\010\014\210E\220\025\220a\220s\230!\330\014\022\220!\2205\230\003\2301\230B\230b\240\001\330\014\017\210v\220Q\220c\230\022\2301\330\020\030\230\006\230a\230q\330\010\022\220!\330\010\014\210E\220\025\220a\220q\330\014\017\210q\220\005\220S\230\001\230\026\230q\240\003\2402\240Q\330\014\027\220s\230!\2301\330\010\014\210E\220\025\220a\220q\330\014\017\210q\220\006\220a\330\014\017\210q\220\005\220W\230B\230c\240\021\240!\340\010\022\220!\330\010\r\210Q\210e\2201\330\010\014\210E\220\025\220a\220s\230!\330\014\027\220s\230\"\230B\230b\240\003\2403\240b\250\002\250!\330\014\021\220\021\220%\220s\230!\2301\340\010\023\2201\330\010\014\210E\220\025\220a\220q\330\014\030\230\003\2301\230C\230r\240\025\240a\240q\330\010\020\220\004\220C\220|\2409\250B\250k\270\021\330\010\014\210E\220\025\220a\220q\330\014\017\210q\220\005\220U\230!\2303\230b\240\001\330\014\021\220\021\220%\220s\230\"\230B\230b\240\002\240\"\240C\240r\250\021\340\010\014\210E\220\025\220a\220q\330\014\021\220\027\230\001\230\021\330\014\021\220\027\230\001\230\023\230C\230q\330\014\025\220Q\330\014\020\220\001\330\014\020\220\005\220U\230!\2301\330\020\030\230\005\230Q\230c\240\022\2401\330\020\023\2206\230\022\2301\330\024\034\230A\330\020\031\230\021\330\024\027\220q\230\003\2302\230S\240\004\240C\240s\250\047\260\027\270\001\330\024\025\220T\230\021\230$\230a\230t\2401\240D\250\001\250\024\250Q\250d\260!\2604\260q\270\001\340\020\026\220a\220u\230A\330\020\032\230!\2305\240\001\330\020\031\230\021\230%\230q\330\020\032\230#\230Q\230c\240\022\2401\330\020\025\220S\230\001\230\023\230B\230c\240\021\240#\240R\240r\250\022\2501\340\014\026\220a\220u\230G\2403\240g\250X\260U\270\"\270F\300\"\300A\340\014\020\220""\005\220U\230!\2303\230a\330\020\025\220S\230\001\230\021\330\020\025\220S\230\001\230\021\330\020\027\220q\230\003\2302\230R\230u\240C\240r\250\026\250q\260\003\2602\260S\270\002\270\047\300\023\300C\300r\310\023\310A\310S\320PR\320RV\320VX\320XY\340\014\020\220\005\220U\230!\2302\230R\230q\330\020\032\230!\330\020\025\220Q\330\020\024\220E\230\025\230a\230r\240\022\2403\240a\330\024\031\230\023\230A\230S\240\002\240#\240Q\240a\330\024\037\230s\240\"\240B\240b\250\n\260!\2601\330\024\032\230!\330\020\027\220q\230\004\230B\230b\240\003\2402\240U\250(\260\"\260C\260r\270\021\340\014\020\220\005\220U\230!\2301\330\020\027\220q\230\004\230B\230b\240\002\240\"\240C\240r\250\025\250c\260\021\260#\260R\260y\300\001\300\023\300B\300a\340\014\017\210q\330\020\027\220q\230\003\2302\230R\230r\240\022\2406\250\022\2502\250X\260R\260|\3003\300g\310X\320UZ\320Z\\\320\\]\340\004\010\210\001\210\031\220$\220a\220v\230T\240\021\240&\250\004\250A\250X\260T\270\021\270!\330\004\010\210\001\210\030\220\024\220Q\220i\230t\2401\240M\260\024\260Q\260a\330\004\014\210L\230\001\200\001\360\024\000\005\010\200r\210\023\210D\220\003\2202\220S\230\004\230C\230r\240\023\240D\250\003\2506\260\023\260A\330\010\017\210q\340\004!\240\024\240R\240q\360\006\000\005\010\200t\2101\210B\210b\220\003\2202\220Q\330\010\021\220\023\220A\220S\230\001\330\010\021\220\037\240\002\240/\260\022\2606\270\022\2707\300#\300U\310\"\310G\320SU\320UV\330\010\021\220\024\220R\220u\230B\230c\240\022\2407\250#\250T\260\022\2601\330\010\022\220$\220b\230\004\230B\230d\240\"\240E\250\022\2503\250b\260\004\260B\260a\330\010\020\220\006\220b\230\010\240\003\2404\240s\250&\260\002\260&\270\002\270\047\300\022\3001\340\004\r\210S\220\001\220\022\2202\220Q\330\004\r\210S\220\001\220\022\2202\220S\230\004\230B\230a\330\004\t\210\023\210B\210g\220R\220w\230b\240\001\330\004\036\230a\330\004\007\200|\2202\220Q\330\010\026\220a\330\t\025\220R\220q\330\010\026\220a\330\004\032\230$\230a\230x\240t\2501\250D\260\002\260$\260b\270""\014\300B\300b\310\002\310\"\310B\310c\320QS\320SU\320UW\320Wd\320dg\320gk\320km\320mn\330\004\n\210#\210Q\210a\340\004\027\220w\230b\240\001\330\004\027\220u\230B\230a\330\004\033\2307\240!\330\010\014\210C\210\177\230b\240\017\250r\260\026\260r\270\021\330\010\013\2103\210a\320\017\037\230u\240B\240h\250b\260\001\340\004\017\210v\220R\220q\330\004\017\210r\220\022\2207\230$\230a\230u\240B\240k\260\021\340\004\r\210_\230B\230o\250R\250v\260R\260w\270c\300\025\300b\310\007\310r\320QR\330\004\r\210T\220\022\2205\230\002\230#\230R\230w\240c\250\024\250R\250q\330\004\016\210d\220\"\220D\230\002\230$\230b\240\005\240R\240s\250\"\250D\260\002\260!\330\004\013\2109\220B\220i\230s\240$\240c\250\026\250r\260\026\260r\270\027\300\002\300!\200\001\360\024\000\005\010\200r\210\023\210D\220\003\2206\230\023\230A\330\010\017\210q\330\004\007\200u\210B\210d\220%\220r\230\023\230D\240\003\2402\240S\250\001\330\010\017\210q\340\004\036\230a\330\004\007\200|\2202\220Q\330\010\026\220a\330\t\025\220R\220q\330\010\026\220a\360\006\000\005\"\240\024\240R\240q\360\006\000\005\010\200t\2101\210B\210b\220\003\2202\220Q\330\010\013\2104\210q\220\006\220b\230\001\330\014\023\2206\230\023\230D\240\004\240D\250\002\250$\250b\260\014\270B\270m\3102\310S\320PR\320RU\320UW\320W]\320]_\320_`\330\010\021\220\023\220A\220S\230\001\330\010\021\220\021\220%\220s\230$\230b\240\006\240b\250\006\250b\260\007\260s\270%\270r\300\027\310\002\310!\330\010\021\220\034\230R\230u\240B\240c\250\022\2507\260#\260T\270\022\2701\330\010\022\220$\220b\230\004\230B\230l\250\"\250M\270\022\2703\270b\300\004\300B\300a\330\010\017\210v\220R\220s\230!\2303\230f\240C\240t\2503\250f\260B\260f\270B\270g\300R\300q\340\004\007\200t\2101\210F\220\"\220A\330\010\017\210q\330\010\r\210S\220\002\220\047\230\023\230B\230b\240\001\330\010\022\220$\220a\220x\230t\2401\240D\250\002\250$\250b\260\014\270B\270b\300\002\300\"\300B\300c\310\022\3102\310R\310}\320\\_\320_c\320ce\320ef\330\010\016\210c\220\021\220!\330\010\023\2202\220R""\220w\230d\240!\2405\250\002\250+\260Q\330\010\022\220$\220b\230\004\230B\230l\250\"\250M\270\022\2703\270b\300\004\300B\300a\330\010\017\210u\220B\220i\230s\240$\240b\250\006\250b\260\001\340\004\007\200t\2101\320\014\034\230B\230a\330\010\021\220\023\220A\220R\220r\230\021\330\010\017\210v\220S\230\002\230\"\230C\230r\240\021\330\010\r\210S\220\002\220\047\230\022\2301\330\010\021\220\021\340\010\016\210c\220\021\220#\220Q\330\010\016\210c\220\021\220#\220Q\330\010\025\220T\230\022\2305\240\002\240!\330\010\017\210v\220S\230\002\230\"\230C\230r\240\021\330\010\r\210S\220\002\220\047\230\022\2301\330\010\021\220\023\220A\220R\220r\230\023\230D\240\002\240!\340\004\016\210d\220!\2208\2304\230q\240\004\240B\240d\250\"\250L\270\002\270\"\270B\270b\300\002\300#\300R\300r\310\022\310=\320X[\320[_\320_a\320ab\330\004\n\210#\210Q\210a\330\004\017\210r\220\022\2207\230$\230a\230u\240B\240k\260\021\340\004\r\210Q\210e\2203\220d\230\"\230F\240\"\240F\250\"\250G\2603\260e\2702\270W\300B\300a\330\004\r\210\\\230\022\2305\240\002\240#\240R\240w\250c\260\024\260R\260q\330\004\016\210d\220\"\220D\230\002\230,\240b\250\r\260R\260s\270\"\270D\300\002\300!\330\004\013\2105\220\002\220)\2303\230d\240#\240V\2502\250V\2602\260W\270B\270a\200\001\360\024\000\005\031\230\005\230V\2401\240A\360\006\000\0057\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0045\260R\260v\270Q\270c\300\026\300r\310\021\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0044\260B\260f\270A\270S\300\006\300b\310\001\340\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\360\n\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\031\230\033\240A\240S\250\003\2501\330\014\021\220\031\230!\2301\330\014\025\220Q\330\020\025\220Q\220d\230%\230q\240\004\240E\250\021\250$\250e\2601\260D\270\005\270Q\270d\300)\3101\310A\330\020\033\2301\230G\2401\240G\2501""\250G\2601\260F\270!\2707\300!\3005\310\001\310\027\320PQ\320QR\340\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220E\230\022\2301\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220D\230\002\230!\340\004\014\210K\220{\240+\250Z\260{\300!\200\001\360\024\000\005\031\230\005\230V\2401\240A\360\006\000\0057\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0046\260b\270\006\270a\270s\300&\310\002\310!\330\0045\260R\260v\270Q\270c\300\026\300r\310\021\330\0046\260b\270\006\270a\270s\300&\310\002\310!\340\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\330\004\030\230\001\360\n\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\031\230\033\240A\240S\250\003\2501\330\014\021\220\031\230!\2301\330\014\033\2301\330\020\025\220Q\220d\230%\230q\240\004\240F\250!\2504\250u\260A\260T\270\033\300A\300Q\330\020\033\2301\230G\2401\240G\2501\250G\2601\260F\270!\2701\340\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220F\230\"\230A\330\014\016\210a\210u\220E\230\022\2301\330\014\016\210a\210u\220F\230\"\230A\340\004\014\210K\220{\240+\250Z\260q\200\001\360\024\000\027\030\360\006\000\005\022\220\025\220g\230V\2401\240A\330\004\021\220\025\220i\230v\240Q\240a\330\004\007\200u\210G\2206\230\021\230#\230S\240\002\240#\240U\250#\250V\2601\260C\260s\270\"\270C\270u\300L\320PV\320VW\320WZ\320Z]\320]^\330\010\016\210j\230\001\230\021\340\0040\260\002\260&\270\001\270\023\270F\300\"\300A\330\004\030\230\005\230R\230r\240\032\2501\330\004\031\230\024\230Q\230a\330\004\027\220s\230!\2301\230B\230b\240\001\360\n\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\021\220\027\230\001\230\021\330\014\021\220\027\230\001\230\023\230C\230q\330\014\022\220!\330\014\020\220\005\220U\230!\2301\330\020\031\230\033\240B\240l\260!\2604\260r\270\021\330\020\023\2206\230\022\2301\330""\024\034\230A\330\020\031\230\021\330\024\027\220q\230\003\2302\230S\240\004\240C\240s\250\047\260\027\270\001\330\024\025\220W\230A\230W\240A\240W\250A\250V\2601\260G\2701\270E\300\021\300\047\310\021\310!\340\020\027\220y\240\001\240\023\240B\240a\330\014\020\220\004\220D\230\004\230J\240b\250\001\330\020\027\220u\230B\230j\250\002\250!\330\014\017\210q\220\005\220Q\330\004\013\2101\200\001\360\036\000\005\026\220U\230)\2406\250\021\250!\330\004\026\220e\230>\250\026\250q\260\001\330\004\032\230!\2309\240A\240V\2506\260\022\2607\270!\330\004\032\230!\230;\240a\240v\250V\2602\260W\270A\330\004\032\230!\230>\250\021\250&\260\007\260r\270\027\300\001\330\004\032\230!\230?\250!\2506\260\027\270\002\270\047\300\021\340\004\030\230\r\240]\260,\270m\310;\320VW\340\004\025\220T\230\021\230&\240\002\240\"\240D\250\001\250\026\250t\2602\260V\2702\270T\300\021\300$\300a\300v\310S\320PR\320RV\320VW\320W\\\320\\d\320de\330\004\025\220Q\330\004\025\220Q\330\004\030\230\004\230A\230T\240\022\2407\250$\250b\260\001\340\004\031\230\021\330\004\031\230\021\340\t\n\330\010\020\320\020\"\240!\2403\240c\250\023\250C\250s\260\047\270\031\300\047\310\030\320QY\320Y`\320`h\320hp\320pq\330\010\013\2102\210R\210t\2204\220v\230R\230s\240$\240b\250\002\250#\250T\260\022\2602\260Q\330\014\025\320\025\047\240q\250\002\250\"\250D\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\320\025\047\240q\250\002\250\"\250D\260\003\2603\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\220W\230B\230h\240c\250\024\250R\250q\330\014\025\220W\230B\230d\240\"\240F\250\"\250H\260C\260s\270\"\270A\340\014\025\320\025\047\240q\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\320\025\047\240q\250\003\2503\250c\260\023\260C\260v\270R\270t\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\024\220G\2302\230X\240S\250\004\250B\250a\340\014\025\320\025\047\240q\250\003\2503\250b\260\002\260$""\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\025\320\025\047\240q\250\003\2503\250b\260\002\260$\260c\270\023\270G\3009\310G\320S[\320[c\320cj\320jr\320rz\320z{\330\014\023\2207\230\"\230H\240C\240t\2502\250Q\340\014\017\210r\220\022\2206\230\022\2301\330\020\023\2206\230\022\2301\330\024\034\230J\240f\250A\250V\2602\260Q\330\024\030\230\005\230U\240!\2401\330\030\035\230Q\230e\2406\250\021\250#\250R\250q\330\020\023\2207\230\"\230A\330\024\034\230J\240f\250A\250W\260B\260a\330\024\030\230\005\230U\240!\2401\330\030\035\230Q\230e\2406\250\021\250#\250R\250q\330\020\031\320\031+\2501\330\024\027\220s\230#\230S\240\002\240\"\240G\2507\260)\2707\300\047\310\030\320QX\320X_\320_g\320gh\340\020\031\230\027\240\002\240\047\250\022\2501\330\020\023\2206\230\023\230A\330\024\030\230\001\230\021\330\020\023\2206\230\023\230A\330\024\030\230\001\230\021\340\014\024\220A\220W\230B\230b\240\007\240x\250~\270X\300R\300r\310\027\320PQ\340\004\014\210G\2207\230\047\240\026\240w\250a\320\000\037\230q\360\016\000\022\023\330\016\017\360\010\000\n\013\330\010\r\320\r\037\230q\240\003\2403\240c\250\023\250C\250w\260i\270w\300a\300w\310a\310w\320VW\320WX\330\010\013\2106\220\023\220A\330\014\021\320\021#\2401\240C\240s\250#\250S\260\003\2607\270)\3006\310\022\3103\310a\310w\320VW\320W^\320^_\320_`\330\014\023\2204\220s\230#\230R\230q\330\010\017\210q\320\000%\240Q\360\020\000\017\020\330\025\026\330\027\030\330\032\033\330\033\034\330\017\020\330\021\022\360\006\000\005\010\200r\210\023\210D\220\003\2202\220S\230\004\230C\230r\240\023\240D\250\003\250=\270\003\2701\330\010\017\210q\340\004\034\230D\240\001\240\022\2402\240S\250\010\260\r\270T\300\021\300\"\300B\300c\310\021\330\004\036\230e\240=\260\001\330\004\007\200}\220C\220z\240\022\2406\250\022\2504\250q\260\005\260Q\330\010\017\210q\330\004\007\200}\220C\220|\2402\240V\2502\250T\260\021\260%\260q\330\010\017\210q\360\014\000\005\026\220Q\330\004\026\220a\330\004\032\230!\330\004\032\230!\330\004\032""\230!\330\004\032\230!\340\004\007\200z\220\027\230\005\230T\240\023\240A\240[\260\002\260!\330\010\021\220\022\320\023%\240Q\240k\260\026\260r\270\021\330\010\021\220\022\320\023%\240Q\240m\2606\270\022\2701\330\010\020\220\005\220V\2306\240\021\240!\330\010\013\2105\220\006\220f\230A\230S\240\003\2401\330\014\022\220*\230A\230Q\330\010\021\220\021\220&\230\001\230\021\330\010\021\220\021\220&\230\001\230\021\340\004\007\200\177\220g\230U\240$\240c\250\021\320*:\270\"\270A\330\010\021\220\022\320\023%\240Q\320&6\260f\270B\270a\330\010\021\220\022\320\023%\240Q\320&7\260v\270R\270q\330\010\021\220\025\220f\230F\240!\2401\330\010\013\2105\220\006\220f\230A\230S\240\003\2401\330\014\022\220*\230A\230Q\330\010\021\220\021\220&\230\001\230\021\330\010\021\220\021\220&\230\001\230\021\340\004\031\230\031\240&\250\003\2507\260!\330\004\032\230\"\230B\230h\240a\330\004\034\230D\240\001\240\026\240t\2501\250B\250b\260\003\2602\260T\270\021\270)\3002\300Q\340\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210d\220!\220:\230R\230u\240A\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\330\004\010\210\001\210\025\210a\360\006\000\005\032\230\021\330\004\031\230\021\340\004\027\220|\2401\330\004\033\320\033+\2501\330\004\034\230A\330\004\032\230!\360\006\000\n\013\330\010\014\210E\220\025\220a\220q\330\014\024\220D\230\001\230\021\330\014\017\210v\220R\220q\330\020\021\330\014\017\210|\2304\230v\240S\250\007\250r\260\021\330\020\021\330\014\024\320\024&\240a\330\020\023\2203\220c\230\023\230C\230w\240i\250q\330\020\030\230\010\240\007\240x\250x\260q\340\014\017\210u\220A\220Q\330\020\021\330\014\017\210t\2201\330\020\036\230a\330\020\032\230!\330\020\023\220=\240\002\240(\250\"\250A\330\024\033\2301\330\020\023\2204\220q\230\006\230b\240\016\250c\260\021\330\024\033\2301\340\020\024\220G\2302\230^\2503\250f\260B\260n\300C""\300q\330\024\033\2301\330\024\037\230q\330\024\033\2301\330\024\037\230q\330\024\025\330\014\025\220Q\330\014\025\220Q\340\010\013\2105\220\001\220\026\220s\230%\230q\240\001\330\014\023\2201\340\010\017\210y\230\002\230!\330\010\017\210y\230\002\230!\330\010\013\2104\210q\220\006\220c\230\021\330\014\023\2201\330\010\013\2104\210q\220\006\220c\230\021\330\014\023\2201\340\010\014\210F\220%\220q\230\001\330\014\017\210t\2201\220E\230\022\2306\240\022\2401\330\020\030\230\005\230R\230u\240C\240u\250B\250f\260C\260u\270B\270a\340\020\030\230\004\230C\230u\240B\240a\360\006\000\r\020\210v\220S\230\005\230R\230u\240C\240u\250B\250f\260C\260v\270S\300\005\300R\300u\310C\310u\320TV\320VW\330\020\030\230\004\230C\230u\240B\240a\340\020\030\230\001\340\014\024\320\024&\240a\330\020\023\2203\220c\230\023\230C\230w\240i\250q\330\020\030\230\010\240\007\240x\250x\260q\340\014\017\210u\220A\220Q\330\020\030\230\004\230C\230u\240B\240a\330\020\030\320\030*\250!\330\024\027\220s\230#\230S\240\003\2407\250)\2601\330\024\034\230H\240G\2508\2608\2701\340\020\023\2205\230\001\230\021\330\024\033\2301\340\014\024\220F\230\"\230A\330\014\017\210t\2201\220G\2303\230d\240$\240e\2502\250V\2603\260a\330\020\027\220q\330\014\020\220\005\220R\220t\2304\230v\240R\240u\250D\260\005\260R\260t\2704\270v\300R\300q\330\020\027\220q\330\020\027\220q\340\020\027\220q\330\020\027\220q\340\010\017\210t\2203\220e\2302\230Q";
     PyObject *data = NULL;
     #define __Pyx_DecompressString_UNUSED
     #define __Pyx_DecompressString_LZSS_UNUSED
     #endif
     PyObject **stringtab = __pyx_mstate->__pyx_string_tab;
     Py_ssize_t pos = 0;
-    for (int i = 0; i < 205; i++) {
+    for (int i = 0; i < 216; i++) {
       Py_ssize_t bytes_length = str_length_index[i].length;
       PyObject *string = PyUnicode_DecodeUTF8(bytes + pos, bytes_length, NULL);
       if (likely(string) && i >= 34) PyUnicode_InternInPlace(&string);
@@ -51982,8 +54673,8 @@ static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and dir
       stringtab[i] = string;
       pos += bytes_length;
     }
-    for (int i = 205; i < 238; i++) {
-      Py_ssize_t bytes_length = bytes_length_index[i-205].length;
+    for (int i = 216; i < 254; i++) {
+      Py_ssize_t bytes_length = bytes_length_index[i-216].length;
       PyObject *string = PyBytes_FromStringAndSize(bytes + pos, bytes_length);
       stringtab[i] = string;
       pos += bytes_length;
@@ -51993,15 +54684,15 @@ static const char bytes[] = " at 0x object>.: <MemoryView of <contiguous and dir
       }
     }
     Py_XDECREF(data);
-    for (Py_ssize_t i = 0; i < 238; i++) {
+    for (Py_ssize_t i = 0; i < 254; i++) {
       if (unlikely(PyObject_Hash(stringtab[i]) == -1)) {
         __PYX_ERR(0, 1, __pyx_L1_error)
       }
     }
     #if CYTHON_IMMORTAL_CONSTANTS
     {
-      PyObject **table = stringtab + 205;
-      for (Py_ssize_t i=0; i<33; ++i) {
+      PyObject **table = stringtab + 216;
+      for (Py_ssize_t i=0; i<38; ++i) {
         #if PY_VERSION_HEX >= 0x030F0000
         PyUnstable_SetImmortal(table[i]);
         #elif CYTHON_COMPILING_IN_CPYTHON_FREETHREADING
@@ -52077,7 +54768,7 @@ typedef struct {
     unsigned int num_kwonly_args : 1;
     unsigned int nlocals : 4;
     unsigned int flags : 10;
-    unsigned int first_line : 11;
+    unsigned int first_line : 12;
 } __Pyx_PyCode_New_function_description;
 #ifdef __cplusplus
 } /* anonymous namespace */
@@ -52260,6 +54951,31 @@ static int __Pyx_CreateCodeObjects(__pyx_mstatetype *__pyx_mstate) {
     const __Pyx_PyCode_New_function_description descr = {9, 0, 0, 9, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 1867};
     PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_strikes, __pyx_mstate->__pyx_n_u_is_call, __pyx_mstate->__pyx_n_u_F, __pyx_mstate->__pyx_n_u_r, __pyx_mstate->__pyx_n_u_T, __pyx_mstate->__pyx_n_u_vec, __pyx_mstate->__pyx_n_u_n_components, __pyx_mstate->__pyx_n_u_allow_default, __pyx_mstate->__pyx_n_u_fixed_q_default};
     __pyx_mstate_global->__pyx_codeobj_tab[32] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_options_core, __pyx_mstate->__pyx_n_u_bloomberg_mixture_prices_and_jac, __pyx_mstate->__pyx_kp_b_iso88591_gV1A_2Rr_2Rr_1_r_2S_S_as_Yc_gV1, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[32])) goto bad;
+  }
+  {
+    const __Pyx_PyCode_New_function_description descr = {9, 0, 0, 9, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 1998};
+    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_F, __pyx_mstate->__pyx_n_u_K, __pyx_mstate->__pyx_n_u_T, __pyx_mstate->__pyx_n_u_alpha, __pyx_mstate->__pyx_n_u_beta, __pyx_mstate->__pyx_n_u_rho, __pyx_mstate->__pyx_n_u_nu, __pyx_mstate->__pyx_n_u_shift, __pyx_mstate->__pyx_n_u_is_normal};
+    __pyx_mstate_global->__pyx_codeobj_tab[33] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_options_core, __pyx_mstate->__pyx_n_u_sabr_shifted_implied_vol, __pyx_mstate->__pyx_kp_b_iso88591_q_ar_7_BgS_vURS_1Bb_r_7_WF_q, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[33])) goto bad;
+  }
+  {
+    const __Pyx_PyCode_New_function_description descr = {8, 0, 0, 8, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 2015};
+    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_F, __pyx_mstate->__pyx_n_u_T, __pyx_mstate->__pyx_n_u_sigma_atm, __pyx_mstate->__pyx_n_u_beta, __pyx_mstate->__pyx_n_u_rho, __pyx_mstate->__pyx_n_u_nu, __pyx_mstate->__pyx_n_u_shift, __pyx_mstate->__pyx_n_u_is_normal};
+    __pyx_mstate_global->__pyx_codeobj_tab[34] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_options_core, __pyx_mstate->__pyx_n_u_sabr_shifted_alpha_from_atm_vol, __pyx_mstate->__pyx_kp_b_iso88591_2Rwc_F_t1, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[34])) goto bad;
+  }
+  {
+    const __Pyx_PyCode_New_function_description descr = {9, 0, 0, 9, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 2029};
+    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_F, __pyx_mstate->__pyx_n_u_K_arr, __pyx_mstate->__pyx_n_u_T, __pyx_mstate->__pyx_n_u_alpha, __pyx_mstate->__pyx_n_u_beta, __pyx_mstate->__pyx_n_u_rho, __pyx_mstate->__pyx_n_u_nu, __pyx_mstate->__pyx_n_u_shift, __pyx_mstate->__pyx_n_u_is_normal};
+    __pyx_mstate_global->__pyx_codeobj_tab[35] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_options_core, __pyx_mstate->__pyx_n_u_sabr_shifted_eval_vec, __pyx_mstate->__pyx_kp_b_iso88591_V1A_0_F_A_1_E_aq_q_Qe_2_2Rwe1Cr, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[35])) goto bad;
+  }
+  {
+    const __Pyx_PyCode_New_function_description descr = {3, 0, 0, 3, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 2054};
+    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_t_start, __pyx_mstate->__pyx_n_u_t_end, __pyx_mstate->__pyx_n_u_mean_reversion};
+    __pyx_mstate_global->__pyx_codeobj_tab[36] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_options_core, __pyx_mstate->__pyx_n_u_sofr_caplet_effective_time, __pyx_mstate->__pyx_kp_b_iso88591_vS_q_1_b_vS_q_oRy_r_A_s_V2U_T_5, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[36])) goto bad;
+  }
+  {
+    const __Pyx_PyCode_New_function_description descr = {7, 0, 0, 7, (unsigned int)(CO_OPTIMIZED|CO_NEWLOCALS), 2080};
+    PyObject* const varnames[] = {__pyx_mstate->__pyx_n_u_is_call_arr, __pyx_mstate->__pyx_n_u_F_arr, __pyx_mstate->__pyx_n_u_K_arr, __pyx_mstate->__pyx_n_u_df_arr, __pyx_mstate->__pyx_n_u_T_arr, __pyx_mstate->__pyx_n_u_sigma_n_arr, __pyx_mstate->__pyx_n_u_scale_arr};
+    __pyx_mstate_global->__pyx_codeobj_tab[37] = __Pyx_PyCode_New(descr, varnames, __pyx_mstate->__pyx_kp_u_src_bz_pricing_core_options_core, __pyx_mstate->__pyx_n_u_price_bachelier_batch, __pyx_mstate->__pyx_kp_b_iso88591_V1A_7b_as_6b_as_6b_as_5RvQc_r_6_3, tuple_dedup_map); if (unlikely(!__pyx_mstate_global->__pyx_codeobj_tab[37])) goto bad;
   }
   Py_DECREF(tuple_dedup_map);
   return 0;

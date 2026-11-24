@@ -1,8 +1,9 @@
 import datetime
 import os
-from typing import Dict, Optional, Sequence
+from typing import Dict, Optional, Sequence, Tuple, Union
 
 import bizdays
+import numpy as np
 import pandas as pd
 
 from bz_pricing.core._anbima_holidays import (
@@ -16,6 +17,16 @@ _URL_ANBIMA_FERIADOS = "https://www.anbima.com.br/feriados/arqs/feriados_naciona
 
 # Cache segregado por identificador de calendário para evitar colisões globais.
 _CALENDARS_CACHE: Dict[str, bizdays.Calendar] = {}
+_CALENDAR_BIZ_ORDS_CACHE: Dict[int, Tuple[Tuple[str, int, int, int], np.ndarray]] = {}
+_WEEKDAY_IDX = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
+}
 
 
 def _load_embedded_anbima_holidays():
@@ -121,3 +132,102 @@ def get_calendar(
 
     _CALENDARS_CACHE[cal_key] = cal
     return cal
+
+
+def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndarray]:
+    """Retorna e armazena em cache o vetor ordenado de ordinais de dias úteis do calendário."""
+    start_ord = cal.startdate.toordinal()
+    end_ord = cal.enddate.toordinal()
+    sig = (str(cal.name), start_ord, end_ord, len(cal.holidays))
+    cached = _CALENDAR_BIZ_ORDS_CACHE.get(id(cal))
+    if cached is not None and cached[0] == sig:
+        return start_ord, end_ord, cached[1]
+
+    mask = np.ones(end_ord - start_ord + 1, dtype=bool)
+    all_ords = np.arange(start_ord, end_ord + 1, dtype=np.int64)
+    if cal.weekdays:
+        wk_days = {
+            _WEEKDAY_IDX[str(w).strip().lower()]
+            for w in cal.weekdays
+            if str(w).strip().lower() in _WEEKDAY_IDX
+        }
+        if wk_days:
+            wdays = (all_ords - 1) % 7
+            for wd in wk_days:
+                mask &= (wdays != wd)
+
+    if len(cal.holidays) > 0:
+        hol_ords = np.fromiter(
+            (h.toordinal() for h in cal.holidays),
+            dtype=np.int64,
+            count=len(cal.holidays),
+        )
+        in_range = (hol_ords >= start_ord) & (hol_ords <= end_ord)
+        if np.any(in_range):
+            mask[hol_ords[in_range] - start_ord] = False
+
+    biz_ords = all_ords[mask]
+    _CALENDAR_BIZ_ORDS_CACHE[id(cal)] = (sig, biz_ords)
+    return start_ord, end_ord, biz_ords
+
+
+def bizdays_batch(
+    cal: bizdays.Calendar,
+    base_date: Union[datetime.date, str],
+    target_dates: Union[Sequence[Union[datetime.date, str]], np.ndarray],
+) -> np.ndarray:
+    """
+    Calcula dias úteis em lote entre `base_date` e `target_dates` via busca binária NumPy,
+    preservando exatamente a convenção de fronteira de `bizdays.Calendar.bizdays`.
+    """
+    if isinstance(base_date, str):
+        base_dt = pd.to_datetime(base_date, dayfirst="/" in base_date).date()
+    elif isinstance(base_date, datetime.datetime):
+        base_dt = base_date.date()
+    else:
+        base_dt = base_date
+
+    if isinstance(target_dates, np.ndarray) and np.issubdtype(target_dates.dtype, np.integer):
+        target_ords = np.asarray(target_dates, dtype=np.int64).ravel()
+    else:
+        n_t = len(target_dates)
+        if n_t == 0:
+            return np.empty(0, dtype=np.int32)
+        target_ords = np.empty(n_t, dtype=np.int64)
+        for i, d in enumerate(target_dates):
+            if isinstance(d, datetime.date) and not isinstance(d, datetime.datetime):
+                target_ords[i] = d.toordinal()
+            elif isinstance(d, datetime.datetime):
+                target_ords[i] = d.date().toordinal()
+            else:
+                target_ords[i] = pd.to_datetime(str(d), dayfirst="/" in str(d)).date().toordinal()
+
+    if len(target_ords) == 0:
+        return np.empty(0, dtype=np.int32)
+
+    base_ord = base_dt.toordinal()
+    if len(cal.holidays) == 0 and not cal.weekdays:
+        return (target_ords - base_ord).astype(np.int32)
+
+    start_ord, end_ord, biz_ords = _get_calendar_biz_ordinals(cal)
+    if base_ord < start_ord or base_ord > end_ord or np.any((target_ords < start_ord) | (target_ords > end_ord)):
+        return np.array(
+            [int(cal.bizdays(base_dt, datetime.date.fromordinal(int(o)))) for o in target_ords],
+            dtype=np.int32,
+        )
+
+    out = np.zeros(len(target_ords), dtype=np.int32)
+    fwd = target_ords >= base_ord
+    if np.any(fwd):
+        i1 = int(np.searchsorted(biz_ords, base_ord, side="left"))
+        i2 = np.searchsorted(biz_ords, target_ords[fwd], side="right") - 1
+        out[fwd] = np.maximum(0, i2 - i1).astype(np.int32)
+
+    rev = ~fwd
+    if np.any(rev):
+        t_rev = target_ords[rev]
+        i1_r = np.searchsorted(biz_ords, t_rev, side="left")
+        i2_r = int(np.searchsorted(biz_ords, base_ord, side="right")) - 1
+        out[rev] = (-np.maximum(0, i2_r - i1_r)).astype(np.int32)
+
+    return out

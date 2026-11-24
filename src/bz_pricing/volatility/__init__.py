@@ -19,11 +19,19 @@ from .bloomberg_surface import (
     filter_surface_quotes_bbg,
     reconcile_multi_maturity_dividends_bbg,
 )
+from .sofr_surface import (
+    SOFRCapletVolSurface,
+    SOFRSwaptionVolCube,
+    ShiftedSABRSlice,
+)
 
 __all__ = [
     "SVISlice",
     "SABRSlice",
+    "ShiftedSABRSlice",
     "VolatilitySurface",
+    "SOFRCapletVolSurface",
+    "SOFRSwaptionVolCube",
     "BloombergMixtureSurface",
     "LognormalMixtureSlice",
     "KalmanDividendFilter",

@@ -1847,6 +1847,8 @@ struct __pyx_opt_args_10bz_pricing_4core_13interpolators_12Interpolator_interpol
 };
 struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_get_rate;
 struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_discount_factor;
+struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_get_rates;
+struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_discount_factors;
 struct __pyx_opt_args_10bz_pricing_4core_6curves_17NelsonSiegelCurve_discount_factor;
 struct __pyx_opt_args_10bz_pricing_4core_6curves_13SvenssonCurve_discount_factor;
 struct __pyx_opt_args_10bz_pricing_4core_6curves_30BloombergConvenienceYieldCurve_forward_price;
@@ -1861,7 +1863,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_extract_linear360_knot_indices;
  *     cdef bint _has_convention
  *     cpdef double get_rate(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *
- * 
+ *     cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=*)
 */
 struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_get_rate {
   int __pyx_n;
@@ -1872,15 +1874,39 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_get_rate {
  *     cdef bint _has_convention
  *     cpdef double get_rate(self, double t, double t_sec=*) except *
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
- * 
- * cdef class FlatCurve(Curve):
+ *     cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=*)
+ *     cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=*)
 */
 struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_discount_factor {
   int __pyx_n;
   double t_sec;
 };
 
-/* "bz_pricing/core/curves.pxd":59
+/* "bz_pricing/core/curves.pxd":14
+ *     cpdef double get_rate(self, double t, double t_sec=*) except *
+ *     cpdef double discount_factor(self, double t, double t_sec=*) except *
+ *     cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=*)             # <<<<<<<<<<<<<<
+ *     cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=*)
+ * 
+*/
+struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_get_rates {
+  int __pyx_n;
+  __Pyx_memviewslice t_sec_arr;
+};
+
+/* "bz_pricing/core/curves.pxd":15
+ *     cpdef double discount_factor(self, double t, double t_sec=*) except *
+ *     cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=*)
+ *     cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=*)             # <<<<<<<<<<<<<<
+ * 
+ * cdef class FlatCurve(Curve):
+*/
+struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_discount_factors {
+  int __pyx_n;
+  __Pyx_memviewslice t_sec_arr;
+};
+
+/* "bz_pricing/core/curves.pxd":61
  *     cdef double _lambda1
  *     cpdef double instantaneous_forward(self, double t) except *
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
@@ -1892,7 +1918,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_17NelsonSiegelCurve_discount_fa
   double t_sec;
 };
 
-/* "bz_pricing/core/curves.pxd":69
+/* "bz_pricing/core/curves.pxd":71
  *     cdef double _lambda2
  *     cpdef double instantaneous_forward(self, double t) except *
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
@@ -1904,7 +1930,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_13SvenssonCurve_discount_factor
   double t_sec;
 };
 
-/* "bz_pricing/core/curves.pxd":96
+/* "bz_pricing/core/curves.pxd":98
  *     cdef dict _diagnostics
  *     cdef double _get_pre_cont(self, double t, double t_sec, double tau) except *
  *     cpdef double forward_price(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
@@ -1916,7 +1942,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_30BloombergConvenienceYieldCurv
   double t_sec;
 };
 
-/* "bz_pricing/core/curves.pxd":97
+/* "bz_pricing/core/curves.pxd":99
  *     cdef double _get_pre_cont(self, double t, double t_sec, double tau) except *
  *     cpdef double forward_price(self, double t, double t_sec=*) except *
  *     cpdef double cash_dividend_pv(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
@@ -1928,7 +1954,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_30BloombergConvenienceYieldCurv
   double t_sec;
 };
 
-/* "bz_pricing/core/curves.pxd":98
+/* "bz_pricing/core/curves.pxd":100
  *     cpdef double forward_price(self, double t, double t_sec=*) except *
  *     cpdef double cash_dividend_pv(self, double t, double t_sec=*) except *
  *     cpdef double cash_dividend_fv(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
@@ -1940,7 +1966,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_30BloombergConvenienceYieldCurv
   double t_sec;
 };
 
-/* "bz_pricing/core/curves.pxd":99
+/* "bz_pricing/core/curves.pxd":101
  *     cpdef double cash_dividend_pv(self, double t, double t_sec=*) except *
  *     cpdef double cash_dividend_fv(self, double t, double t_sec=*) except *
  *     cpdef double borrow_cost_rate(self, double t, double t_sec=*) except *             # <<<<<<<<<<<<<<
@@ -1952,7 +1978,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_30BloombergConvenienceYieldCurv
   double t_sec;
 };
 
-/* "bz_pricing/core/curves.pxd":101
+/* "bz_pricing/core/curves.pxd":103
  *     cpdef double borrow_cost_rate(self, double t, double t_sec=*) except *
  * 
  * cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, double start_bin_frac=*)             # <<<<<<<<<<<<<<
@@ -1964,7 +1990,7 @@ struct __pyx_opt_args_10bz_pricing_4core_6curves_cum_seasonality_exact {
   double start_bin_frac;
 };
 
-/* "bz_pricing/core/curves.pxd":103
+/* "bz_pricing/core/curves.pxd":105
  * cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, double start_bin_frac=*)
  * 
  * cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double tolerance=*)             # <<<<<<<<<<<<<<
@@ -2321,8 +2347,8 @@ struct __pyx_obj_10bz_pricing_4core_6curves_Curve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":15
- *     cpdef double discount_factor(self, double t, double t_sec=*) except *
+/* "bz_pricing/core/curves.pxd":17
+ *     cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=*)
  * 
  * cdef class FlatCurve(Curve):             # <<<<<<<<<<<<<<
  *     cdef double _rate
@@ -2334,7 +2360,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_FlatCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":18
+/* "bz_pricing/core/curves.pxd":20
  *     cdef double _rate
  * 
  * cdef class AdditiveCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2347,7 +2373,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_AdditiveCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":21
+/* "bz_pricing/core/curves.pxd":23
  *     cdef list _curves
  * 
  * cdef class MultiplicativeCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2361,7 +2387,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_MultiplicativeCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":25
+/* "bz_pricing/core/curves.pxd":27
  *     cdef double _scalar
  * 
  * cdef class SimpleCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2378,7 +2404,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_SimpleCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":32
+/* "bz_pricing/core/curves.pxd":34
  *     cdef Interpolator _interpolator
  * 
  * cdef class ComplexCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2395,7 +2421,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_ComplexCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":39
+/* "bz_pricing/core/curves.pxd":41
  *     cdef list _interpolators # Lista de objetos Interpolator para cada tranche
  * 
  * cdef class InflationCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2409,7 +2435,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_InflationCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":43
+/* "bz_pricing/core/curves.pxd":45
  *     cdef Curve _real_curve
  * 
  * cdef class ConvenienceYieldCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2425,7 +2451,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_ConvenienceYieldCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":49
+/* "bz_pricing/core/curves.pxd":51
  *     cdef SimpleCurve _interp_curve
  * 
  * cdef class SpreadCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2439,7 +2465,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_SpreadCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":53
+/* "bz_pricing/core/curves.pxd":55
  *     cdef Curve _curve_b
  * 
  * cdef class NelsonSiegelCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2455,7 +2481,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_NelsonSiegelCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":61
+/* "bz_pricing/core/curves.pxd":63
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *
  * 
  * cdef class SvenssonCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2473,7 +2499,7 @@ struct __pyx_obj_10bz_pricing_4core_6curves_SvenssonCurve {
 };
 
 
-/* "bz_pricing/core/curves.pxd":71
+/* "bz_pricing/core/curves.pxd":73
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *
  * 
  * cdef class BloombergConvenienceYieldCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2789,12 +2815,14 @@ static struct __pyx_vtabstruct_10bz_pricing_4core_13interpolators_MonotoneConvex
 struct __pyx_vtabstruct_10bz_pricing_4core_6curves_Curve {
   double (*get_rate)(struct __pyx_obj_10bz_pricing_4core_6curves_Curve *, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_get_rate *__pyx_optional_args);
   double (*discount_factor)(struct __pyx_obj_10bz_pricing_4core_6curves_Curve *, double, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_discount_factor *__pyx_optional_args);
+  PyObject *(*get_rates)(struct __pyx_obj_10bz_pricing_4core_6curves_Curve *, __Pyx_memviewslice, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_get_rates *__pyx_optional_args);
+  PyObject *(*discount_factors)(struct __pyx_obj_10bz_pricing_4core_6curves_Curve *, __Pyx_memviewslice, int __pyx_skip_dispatch, struct __pyx_opt_args_10bz_pricing_4core_6curves_5Curve_discount_factors *__pyx_optional_args);
 };
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_Curve *__pyx_vtabptr_10bz_pricing_4core_6curves_Curve;
 
 
-/* "bz_pricing/core/curves.pxd":15
- *     cpdef double discount_factor(self, double t, double t_sec=*) except *
+/* "bz_pricing/core/curves.pxd":17
+ *     cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=*)
  * 
  * cdef class FlatCurve(Curve):             # <<<<<<<<<<<<<<
  *     cdef double _rate
@@ -2807,7 +2835,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_FlatCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_FlatCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_FlatCurve;
 
 
-/* "bz_pricing/core/curves.pxd":18
+/* "bz_pricing/core/curves.pxd":20
  *     cdef double _rate
  * 
  * cdef class AdditiveCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2821,7 +2849,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_AdditiveCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_AdditiveCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_AdditiveCurve;
 
 
-/* "bz_pricing/core/curves.pxd":21
+/* "bz_pricing/core/curves.pxd":23
  *     cdef list _curves
  * 
  * cdef class MultiplicativeCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2835,7 +2863,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_MultiplicativeCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_MultiplicativeCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_MultiplicativeCurve;
 
 
-/* "bz_pricing/core/curves.pxd":25
+/* "bz_pricing/core/curves.pxd":27
  *     cdef double _scalar
  * 
  * cdef class SimpleCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2849,7 +2877,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_SimpleCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_SimpleCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_SimpleCurve;
 
 
-/* "bz_pricing/core/curves.pxd":32
+/* "bz_pricing/core/curves.pxd":34
  *     cdef Interpolator _interpolator
  * 
  * cdef class ComplexCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2863,7 +2891,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_ComplexCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_ComplexCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_ComplexCurve;
 
 
-/* "bz_pricing/core/curves.pxd":39
+/* "bz_pricing/core/curves.pxd":41
  *     cdef list _interpolators # Lista de objetos Interpolator para cada tranche
  * 
  * cdef class InflationCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2877,7 +2905,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_InflationCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_InflationCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_InflationCurve;
 
 
-/* "bz_pricing/core/curves.pxd":43
+/* "bz_pricing/core/curves.pxd":45
  *     cdef Curve _real_curve
  * 
  * cdef class ConvenienceYieldCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2891,7 +2919,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_ConvenienceYieldCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_ConvenienceYieldCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_ConvenienceYieldCurve;
 
 
-/* "bz_pricing/core/curves.pxd":49
+/* "bz_pricing/core/curves.pxd":51
  *     cdef SimpleCurve _interp_curve
  * 
  * cdef class SpreadCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2905,7 +2933,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_SpreadCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_SpreadCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_SpreadCurve;
 
 
-/* "bz_pricing/core/curves.pxd":53
+/* "bz_pricing/core/curves.pxd":55
  *     cdef Curve _curve_b
  * 
  * cdef class NelsonSiegelCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2920,7 +2948,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_NelsonSiegelCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_NelsonSiegelCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_NelsonSiegelCurve;
 
 
-/* "bz_pricing/core/curves.pxd":61
+/* "bz_pricing/core/curves.pxd":63
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *
  * 
  * cdef class SvenssonCurve(Curve):             # <<<<<<<<<<<<<<
@@ -2935,7 +2963,7 @@ struct __pyx_vtabstruct_10bz_pricing_4core_6curves_SvenssonCurve {
 static struct __pyx_vtabstruct_10bz_pricing_4core_6curves_SvenssonCurve *__pyx_vtabptr_10bz_pricing_4core_6curves_SvenssonCurve;
 
 
-/* "bz_pricing/core/curves.pxd":71
+/* "bz_pricing/core/curves.pxd":73
  *     cpdef double discount_factor(self, double t, double t_sec=*) except *
  * 
  * cdef class BloombergConvenienceYieldCurve(Curve):             # <<<<<<<<<<<<<<
@@ -45378,8 +45406,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_FlatCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_FlatCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_FlatCurve) __PYX_ERR(3, 15, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_FlatCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_FlatCurve) != 1)) __PYX_ERR(3, 15, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_FlatCurve) __PYX_ERR(3, 17, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_FlatCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_FlatCurve) != 1)) __PYX_ERR(3, 17, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_AdditiveCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "AdditiveCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_AdditiveCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_AdditiveCurve),
@@ -45388,8 +45416,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_AdditiveCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_AdditiveCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_AdditiveCurve) __PYX_ERR(3, 18, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_AdditiveCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_AdditiveCurve) != 1)) __PYX_ERR(3, 18, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_AdditiveCurve) __PYX_ERR(3, 20, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_AdditiveCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_AdditiveCurve) != 1)) __PYX_ERR(3, 20, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_MultiplicativeCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "MultiplicativeCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_MultiplicativeCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_MultiplicativeCurve),
@@ -45398,8 +45426,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_MultiplicativeCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_MultiplicativeCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_MultiplicativeCurve) __PYX_ERR(3, 21, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_MultiplicativeCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_MultiplicativeCurve) != 1)) __PYX_ERR(3, 21, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_MultiplicativeCurve) __PYX_ERR(3, 23, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_MultiplicativeCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_MultiplicativeCurve) != 1)) __PYX_ERR(3, 23, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SimpleCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "SimpleCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_SimpleCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_SimpleCurve),
@@ -45408,8 +45436,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_SimpleCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_SimpleCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SimpleCurve) __PYX_ERR(3, 25, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SimpleCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_SimpleCurve) != 1)) __PYX_ERR(3, 25, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SimpleCurve) __PYX_ERR(3, 27, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SimpleCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_SimpleCurve) != 1)) __PYX_ERR(3, 27, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ComplexCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "ComplexCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_ComplexCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_ComplexCurve),
@@ -45418,8 +45446,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_ComplexCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_ComplexCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ComplexCurve) __PYX_ERR(3, 32, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ComplexCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_ComplexCurve) != 1)) __PYX_ERR(3, 32, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ComplexCurve) __PYX_ERR(3, 34, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ComplexCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_ComplexCurve) != 1)) __PYX_ERR(3, 34, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_InflationCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "InflationCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_InflationCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_InflationCurve),
@@ -45428,8 +45456,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_InflationCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_InflationCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_InflationCurve) __PYX_ERR(3, 39, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_InflationCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_InflationCurve) != 1)) __PYX_ERR(3, 39, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_InflationCurve) __PYX_ERR(3, 41, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_InflationCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_InflationCurve) != 1)) __PYX_ERR(3, 41, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ConvenienceYieldCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "ConvenienceYieldCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_ConvenienceYieldCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_ConvenienceYieldCurve),
@@ -45438,8 +45466,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_ConvenienceYieldCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_ConvenienceYieldCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ConvenienceYieldCurve) __PYX_ERR(3, 43, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ConvenienceYieldCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_ConvenienceYieldCurve) != 1)) __PYX_ERR(3, 43, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ConvenienceYieldCurve) __PYX_ERR(3, 45, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_ConvenienceYieldCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_ConvenienceYieldCurve) != 1)) __PYX_ERR(3, 45, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SpreadCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "SpreadCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_SpreadCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_SpreadCurve),
@@ -45448,8 +45476,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_SpreadCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_SpreadCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SpreadCurve) __PYX_ERR(3, 49, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SpreadCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_SpreadCurve) != 1)) __PYX_ERR(3, 49, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SpreadCurve) __PYX_ERR(3, 51, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SpreadCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_SpreadCurve) != 1)) __PYX_ERR(3, 51, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_NelsonSiegelCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "NelsonSiegelCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_NelsonSiegelCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_NelsonSiegelCurve),
@@ -45458,8 +45486,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_NelsonSiegelCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_NelsonSiegelCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_NelsonSiegelCurve) __PYX_ERR(3, 53, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_NelsonSiegelCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_NelsonSiegelCurve) != 1)) __PYX_ERR(3, 53, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_NelsonSiegelCurve) __PYX_ERR(3, 55, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_NelsonSiegelCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_NelsonSiegelCurve) != 1)) __PYX_ERR(3, 55, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SvenssonCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "SvenssonCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_SvenssonCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_SvenssonCurve),
@@ -45468,8 +45496,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_SvenssonCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_SvenssonCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SvenssonCurve) __PYX_ERR(3, 61, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SvenssonCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_SvenssonCurve) != 1)) __PYX_ERR(3, 61, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SvenssonCurve) __PYX_ERR(3, 63, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_SvenssonCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_SvenssonCurve) != 1)) __PYX_ERR(3, 63, __pyx_L1_error)
   __pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve = __Pyx_ImportType_3_3_0(__pyx_t_1, "bz_pricing.core.curves", "BloombergConvenienceYieldCurve",
   #if defined(PYPY_VERSION_NUM) && PYPY_VERSION_NUM < 0x050B0000
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve),
@@ -45478,8 +45506,8 @@ static int __Pyx_modinit_Type_import_code(__pyx_mstatetype *__pyx_mstate) {
   #else
   sizeof(struct __pyx_obj_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve), __PYX_GET_STRUCT_ALIGNMENT_3_3_0(struct __pyx_obj_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve),
   #endif
-  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve) __PYX_ERR(3, 71, __pyx_L1_error)
-  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve) != 1)) __PYX_ERR(3, 71, __pyx_L1_error)
+  __Pyx_ImportType_CheckSize_Warn_3_3_0); if (!__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve) __PYX_ERR(3, 73, __pyx_L1_error)
+  if (unlikely(__Pyx_GetVtable(__pyx_mstate->__pyx_ptype_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve, (void**)&__pyx_vtabptr_10bz_pricing_4core_6curves_BloombergConvenienceYieldCurve) != 1)) __PYX_ERR(3, 73, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   __Pyx_RefNannyFinishContext();
   return 0;

@@ -11,6 +11,8 @@ cdef class Curve:
     cdef bint _has_convention
     cpdef double get_rate(self, double t, double t_sec=*) except *
     cpdef double discount_factor(self, double t, double t_sec=*) except *
+    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=*)
+    cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=*)
 
 cdef class FlatCurve(Curve):
     cdef double _rate

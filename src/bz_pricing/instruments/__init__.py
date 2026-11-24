@@ -27,8 +27,15 @@ from .derivatives import (
     NDFContract,
     OISSwap,
     SOFRFuture,
+    USTreasuryFuture,
     CrossCurrencySwap,
     price_di1_portfolio,
+)
+from .portfolio import (
+    CashflowSpec,
+    CompiledFixedIncomePortfolio,
+    CompiledPortfolio,
+    PortfolioPricer,
 )
 from .options import (
     EquityOption,
@@ -77,8 +84,13 @@ __all__ = [
     "NDFContract",
     "OISSwap",
     "SOFRFuture",
+    "USTreasuryFuture",
     "CrossCurrencySwap",
     "price_di1_portfolio",
+    "CashflowSpec",
+    "CompiledFixedIncomePortfolio",
+    "CompiledPortfolio",
+    "PortfolioPricer",
     "EquityOption",
     "FXOption",
     "IDIOption",

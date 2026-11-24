@@ -1994,3 +1994,130 @@ cpdef tuple bloomberg_mixture_prices_and_jac(
     free(sig_t); free(b_vals); free(delta_vals); free(vega_vals)
     return (prices_out, jac_out)
 
+
+cpdef double sabr_shifted_implied_vol(
+    double F,
+    double K,
+    double T,
+    double alpha,
+    double beta,
+    double rho,
+    double nu,
+    double shift=0.0,
+    bint is_normal=True,
+) noexcept nogil:
+    """Avalia volatilidade implícita SABR deslocada (Shifted-SABR) em convenção normal ou lognormal."""
+    if is_normal:
+        return sabr_normal_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+    return sabr_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+
+
+cpdef double sabr_shifted_alpha_from_atm_vol(
+    double F,
+    double T,
+    double sigma_atm,
+    double beta,
+    double rho,
+    double nu,
+    double shift=0.0,
+    bint is_normal=True,
+) noexcept nogil:
+    """Resolve o parâmetro alpha para Shifted-SABR com ancoragem na volatilidade ATM."""
+    return sabr_alpha_from_atm_vol(F + shift, T, sigma_atm, beta, rho, nu, is_normal)
+
+
+cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(
+    double F,
+    double[:] K_arr,
+    double T,
+    double alpha,
+    double beta,
+    double rho,
+    double nu,
+    double shift=0.0,
+    bint is_normal=True,
+):
+    """Avalia vetor de strikes sob Shifted-SABR em Cython (`nogil`)."""
+    cdef Py_ssize_t n = K_arr.shape[0]
+    cdef Py_ssize_t i
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+    cdef double[:] out_v = out
+    with nogil:
+        for i in range(n):
+            if is_normal:
+                out_v[i] = sabr_normal_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+            else:
+                out_v[i] = sabr_implied_vol(F + shift, K_arr[i] + shift, T, alpha, beta, rho, nu)
+    return out
+
+
+cpdef double sofr_caplet_effective_time(
+    double t_start,
+    double t_end,
+    double mean_reversion=0.0,
+) noexcept nogil:
+    """
+    Calcula o tempo efetivo de variância normal T_eff para caplet SOFR composto in-arrears
+    sobre [t_start, t_end] sob Hull-White 1-Fator (reduz para t_start + delta/3 quando a -> 0).
+    """
+    if t_end <= 0.0:
+        return 0.0
+    cdef double t1 = t_start if t_start > 0.0 else 0.0
+    cdef double delta = t_end - t1
+    if delta <= 1e-12:
+        return t1
+    cdef double a = mean_reversion if mean_reversion > 0.0 else 0.0
+    if a <= 1e-5:
+        return t1 + (delta / 3.0) * (1.0 - 0.75 * a * delta + 0.35 * a * a * delta * delta)
+    cdef double b_d = (1.0 - exp(-a * delta)) / a
+    cdef double b2_t1 = (1.0 - exp(-2.0 * a * t1)) / (2.0 * a)
+    cdef double b2_d = (1.0 - exp(-2.0 * a * delta)) / (2.0 * a)
+    cdef double var_pre = b_d * b_d * b2_t1
+    cdef double var_acc = (delta - 2.0 * b_d + b2_d) / (a * a)
+    return (var_pre + var_acc) / (delta * delta)
+
+
+cpdef tuple price_bachelier_batch(
+    int[:] is_call_arr,
+    double[:] F_arr,
+    double[:] K_arr,
+    double[:] df_arr,
+    double[:] T_arr,
+    double[:] sigma_n_arr,
+    double[:] scale_arr,
+):
+    """Precifica em lote opções no modelo Normal de Bachelier (caplets e swaptions SOFR) em Cython (`nogil`)."""
+    cdef Py_ssize_t n = F_arr.shape[0]
+    cdef Py_ssize_t i
+
+    cdef np.ndarray[np.float64_t, ndim=1] out_price = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_delta = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_gamma = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_vega = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_theta = np.empty(n, dtype=np.float64)
+
+    cdef double[:] pv = out_price
+    cdef double[:] dv = out_delta
+    cdef double[:] gv = out_gamma
+    cdef double[:] vv = out_vega
+    cdef double[:] tv = out_theta
+
+    cdef double price, delta, gamma, vega, theta, sc
+    cdef bint call_flag
+
+    with nogil:
+        for i in range(n):
+            call_flag = (is_call_arr[i] != 0)
+            sc = scale_arr[i]
+            _bachelier_core(
+                F_arr[i], K_arr[i], df_arr[i], T_arr[i], sigma_n_arr[i],
+                call_flag, &price, &delta, &gamma, &vega, &theta,
+            )
+            pv[i] = price * sc
+            dv[i] = delta * sc
+            gv[i] = gamma * sc
+            vv[i] = vega * sc
+            tv[i] = theta * sc
+
+    return (out_price, out_delta, out_gamma, out_vega, out_theta)
+

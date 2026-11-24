@@ -4,6 +4,7 @@
 
 from bz_pricing.core.interpolators cimport Interpolator
 import numpy as np
+cimport numpy as np
 from libc.math cimport round, pow, trunc, exp, log, fabs, floor, fmax
 from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, COMPOUND_ANNUAL, CONTINUOUS
 from bz_pricing.core.discount cimport (
@@ -43,6 +44,30 @@ cdef class Curve:
         cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
         cdef double t_eff = t_sec if (t_sec > 0.0 and self._compounding == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6) else t
         return discount_factor_c(rate, t_eff / basis, self._compounding, self._freq, -1)
+
+    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
+        """Avalia taxas zero em lote sobre um buffer contíguo sem boxing Python por vértice."""
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef Py_ssize_t i
+        cdef bint has_sec = t_sec_arr is not None
+        cdef double ts = 0.0
+        for i in range(n):
+            ts = t_sec_arr[i] if has_sec else 0.0
+            out[i] = self.get_rate(t_arr[i], ts)
+        return out
+
+    cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=None):
+        """Calcula fatores de desconto P/F em lote sobre um array de prazos."""
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef Py_ssize_t i
+        cdef bint has_sec = t_sec_arr is not None
+        cdef double ts = 0.0
+        for i in range(n):
+            ts = t_sec_arr[i] if has_sec else 0.0
+            out[i] = self.discount_factor(t_arr[i], ts)
+        return out
 
     @property
     def has_convention(self):
@@ -104,6 +129,11 @@ cdef class FlatCurve(Curve):
             else:
                 rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
         return rate
+
+    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef double rate = self.get_rate(1.0, 0.0)
+        return np.full(n, rate, dtype=np.float64)
 
 cdef class AdditiveCurve(Curve):
     """
@@ -210,6 +240,33 @@ cdef class SimpleCurve(Curve):
                 rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
             
         return rate
+
+    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0 or self._n_nodes == 0:
+            return out
+        cdef double * t_ptr = &self._t_nodes[0]
+        cdef double * y_ptr = &self._y_nodes[0]
+        cdef double * t_sec_ptr = &self._t_sec_nodes[0] if self._t_sec_nodes is not None else NULL
+        cdef Interpolator interp = self._interpolator
+        cdef int n_nodes = self._n_nodes
+        cdef bint has_sec = t_sec_arr is not None
+        cdef int rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef double pow10 = pow(10.0, rd) if rd >= 0 else 1.0
+        cdef Py_ssize_t i
+        cdef double ts, rate
+        for i in range(n):
+            ts = t_sec_arr[i] if has_sec else 0.0
+            rate = interp.interpolate(t_arr[i], t_ptr, y_ptr, n_nodes, ts, t_sec_ptr)
+            if rd >= 0:
+                if is_tr:
+                    rate = trunc(rate * pow10) / pow10
+                else:
+                    rate = round(rate * pow10) / pow10
+            out[i] = rate
+        return out
 
     @property
     def t_nodes(self):

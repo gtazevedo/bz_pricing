@@ -8,6 +8,7 @@ __version__ = "0.0.1"
 # Exportando as principais ferramentas do pacote
 from bz_pricing.data.scrapers import B3Scraper
 from bz_pricing.data.loaders import B3DataLoader
+from bz_pricing.data.cme import CMEClient
 from bz_pricing.curves.builder import B3CurveBuilder
 from bz_pricing.curves.exceptions import DataUnavailableError
 from bz_pricing.curves.manager import CurveManager
@@ -28,7 +29,19 @@ from bz_pricing.instruments.offshore_bonds import (
 from bz_pricing.instruments.derivatives import (
     OISSwap,
     SOFRFuture,
+    USTreasuryFuture,
     CrossCurrencySwap,
+)
+from bz_pricing.instruments.portfolio import (
+    CashflowSpec,
+    CompiledFixedIncomePortfolio,
+    CompiledPortfolio,
+    PortfolioPricer,
+)
+from bz_pricing.volatility.sofr_surface import (
+    SOFRCapletVolSurface,
+    SOFRSwaptionVolCube,
+    ShiftedSABRSlice,
 )
 from bz_pricing.core.vna_engine import (
     VNAEngine,
@@ -41,6 +54,7 @@ from bz_pricing.core.vna_engine import (
 __all__ = [
     "B3Scraper",
     "B3DataLoader",
+    "CMEClient",
     "B3CurveBuilder",
     "CurveManager",
     "DataUnavailableError",
@@ -65,7 +79,15 @@ __all__ = [
     "OffshoreBond",
     "OISSwap",
     "SOFRFuture",
+    "USTreasuryFuture",
     "CrossCurrencySwap",
+    "CashflowSpec",
+    "CompiledFixedIncomePortfolio",
+    "CompiledPortfolio",
+    "PortfolioPricer",
+    "ShiftedSABRSlice",
+    "SOFRCapletVolSurface",
+    "SOFRSwaptionVolCube",
     "VNAEngine",
     "calculate_vna_from_vne",
     "calculate_ntnb_vna",

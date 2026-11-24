@@ -1,0 +1,181 @@
+# cython: language_level=3
+# cython: boundscheck=False
+# cython: wraparound=False
+# cython: cdivision=True
+
+import numpy as np
+cimport numpy as np
+
+from bz_pricing.core.discount cimport (
+    apply_precision_c,
+    compounding_factor_c,
+    convexity_weight_c,
+    modified_duration_weight_c,
+)
+
+
+cpdef tuple price_cashflow_portfolio_csr(
+    int[:] offsets,
+    double[:] times,
+    double[:] cashflows,
+    double[:] rates,
+    double[:] day_count_bases,
+    int[:] compoundings,
+    int[:] freqs,
+    int[:] df_truncs,
+    int[:] flow_truncs,
+    int[:] flow_is_truncs,
+    int[:] pv_truncs,
+    double[:] quantities,
+    double rate_shift=0.0,
+    double[:] post_scales=None,
+    int[:] final_truncs=None,
+):
+    """
+    Avalia em passagem única uma carteira heterogênea de títulos de renda fixa
+    em formato CSR (Compressed Sparse Row) em Cython (`nogil`), retornando
+    (pu, pv_total, duration, macaulay_duration, modified_duration, dv01_total, convexity).
+    """
+    cdef Py_ssize_t n_bonds = offsets.shape[0] - 1
+    cdef np.ndarray[np.float64_t, ndim=1] out_pu = np.zeros(n_bonds, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_pv_pos = np.zeros(n_bonds, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_dur = np.zeros(n_bonds, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_mac = np.zeros(n_bonds, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_mod = np.zeros(n_bonds, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_dv01 = np.zeros(n_bonds, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_conv = np.zeros(n_bonds, dtype=np.float64)
+
+    cdef Py_ssize_t k
+    cdef int idx, start_i, end_i, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
+    cdef bint fl_is_tr
+    cdef bint has_post = post_scales is not None
+    cdef bint has_fin = final_truncs is not None
+    cdef double basis, qty, t, cf, r, tau, comp_f, pv_i, p_scale
+    cdef double total_pv, sum_t_pv, sum_mod_pv, sum_conv_pv, pu, dur, mac_d, mod_d
+
+    with nogil:
+        for k in range(n_bonds):
+            start_i = offsets[k]
+            end_i = offsets[k + 1]
+            basis = day_count_bases[k]
+            if basis <= 0.0:
+                basis = 252.0
+            comp = compoundings[k]
+            freq = freqs[k] if freqs[k] > 0 else 1
+            df_tr = df_truncs[k]
+            fl_tr = flow_truncs[k]
+            fl_is_tr = (flow_is_truncs[k] != 0)
+            pv_tr = pv_truncs[k]
+            fin_tr = final_truncs[k] if has_fin else -1
+            p_scale = post_scales[k] if has_post else 1.0
+            qty = quantities[k]
+
+            total_pv = 0.0
+            sum_t_pv = 0.0
+            sum_mod_pv = 0.0
+            sum_conv_pv = 0.0
+
+            for idx in range(start_i, end_i):
+                t = times[idx]
+                if t <= 0.0:
+                    continue
+                cf = cashflows[idx]
+                r = rates[idx] + rate_shift
+                tau = t / basis
+                comp_f = compounding_factor_c(r, tau, comp, freq, df_tr)
+                pv_i = apply_precision_c(cf / comp_f, fl_tr, fl_is_tr)
+                total_pv += pv_i
+                sum_t_pv += t * pv_i
+                sum_mod_pv += modified_duration_weight_c(tau, r, comp, freq) * pv_i
+                sum_conv_pv += convexity_weight_c(tau, r, comp, freq) * pv_i
+
+            pu = apply_precision_c(total_pv, pv_tr, True)
+            if p_scale != 1.0 or fin_tr >= 0:
+                pu = apply_precision_c(pu * p_scale, fin_tr, True)
+            out_pu[k] = pu
+            out_pv_pos[k] = pu * qty
+            if total_pv > 0.0:
+                dur = sum_t_pv / total_pv
+                mac_d = dur / basis
+                mod_d = sum_mod_pv / total_pv
+                out_dur[k] = dur
+                out_mac[k] = mac_d
+                out_mod[k] = mod_d
+                out_dv01[k] = (pu * qty) * mod_d * 1e-4
+                out_conv[k] = sum_conv_pv / total_pv
+
+    return (out_pu, out_pv_pos, out_dur, out_mac, out_mod, out_dv01, out_conv)
+
+
+cpdef tuple price_cashflow_scenarios_csr(
+    int[:] offsets,
+    double[:] times,
+    double[:] cashflows,
+    double[:] rates,
+    double[:] day_count_bases,
+    int[:] compoundings,
+    int[:] freqs,
+    int[:] df_truncs,
+    int[:] flow_truncs,
+    int[:] flow_is_truncs,
+    int[:] pv_truncs,
+    double[:] quantities,
+    double[:] rate_shifts,
+    double[:] post_scales=None,
+    int[:] final_truncs=None,
+):
+    """
+    Reavalia uma carteira CSR completa sob múltiplos choques paralelos de taxa em Cython (`nogil`),
+    retornando a matriz de valores presentes por cenário (n_scenarios, n_bonds) e os totais por cenário.
+    """
+    cdef Py_ssize_t n_bonds = offsets.shape[0] - 1
+    cdef Py_ssize_t n_scen = rate_shifts.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.zeros((n_scen, n_bonds), dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_tot = np.zeros(n_scen, dtype=np.float64)
+
+    cdef Py_ssize_t s, k
+    cdef int idx, start_i, end_i, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
+    cdef bint fl_is_tr
+    cdef bint has_post = post_scales is not None
+    cdef bint has_fin = final_truncs is not None
+    cdef double shift, basis, qty, t, tau, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale
+
+    with nogil:
+        for s in range(n_scen):
+            shift = rate_shifts[s]
+            scen_sum = 0.0
+            for k in range(n_bonds):
+                start_i = offsets[k]
+                end_i = offsets[k + 1]
+                basis = day_count_bases[k]
+                if basis <= 0.0:
+                    basis = 252.0
+                comp = compoundings[k]
+                freq = freqs[k] if freqs[k] > 0 else 1
+                df_tr = df_truncs[k]
+                fl_tr = flow_truncs[k]
+                fl_is_tr = (flow_is_truncs[k] != 0)
+                pv_tr = pv_truncs[k]
+                fin_tr = final_truncs[k] if has_fin else -1
+                p_scale = post_scales[k] if has_post else 1.0
+                qty = quantities[k]
+
+                total_pv = 0.0
+                for idx in range(start_i, end_i):
+                    t = times[idx]
+                    if t <= 0.0:
+                        continue
+                    tau = t / basis
+                    comp_f = compounding_factor_c(rates[idx] + shift, tau, comp, freq, df_tr)
+                    pv_i = apply_precision_c(cashflows[idx] / comp_f, fl_tr, fl_is_tr)
+                    total_pv += pv_i
+
+                pu = apply_precision_c(total_pv, pv_tr, True)
+                if p_scale != 1.0 or fin_tr >= 0:
+                    pu = apply_precision_c(pu * p_scale, fin_tr, True)
+                pv_pos = pu * qty
+                out_mat[s, k] = pv_pos
+                scen_sum += pv_pos
+            out_tot[s] = scen_sum
+
+    return (out_mat, out_tot)
