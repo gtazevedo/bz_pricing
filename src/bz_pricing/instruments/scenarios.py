@@ -3,10 +3,172 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 
 from bz_pricing.core.curves import Curve
+from bz_pricing.core.parallel import (
+    lin_parts,
+    process_jobs,
+    resolve_num_threads,
+    spawn_seed_sequences,
+)
 
 CurveShockSpec = Union[float, Curve, Tuple[Sequence[float], Sequence[float]]]
+
+
+def cov_to_corr(cov: np.ndarray) -> np.ndarray:
+    """Converte matriz de covariância em matriz de correlação com proteção para variância nula."""
+    cov_arr = np.asarray(cov, dtype=np.float64)
+    std = np.sqrt(np.maximum(0.0, np.diag(cov_arr)))
+    denom = np.outer(std, std)
+    corr = np.zeros_like(cov_arr, dtype=np.float64)
+    valid = denom > 0.0
+    corr[valid] = cov_arr[valid] / denom[valid]
+    np.fill_diagonal(corr, 1.0)
+    return np.clip(corr, -1.0, 1.0)
+
+
+def corr_to_cov(corr: np.ndarray, std: Sequence[float]) -> np.ndarray:
+    """Reconstrói matriz de covariância a partir da matriz de correlação e dos desvios-padrão."""
+    std_arr = np.asarray(std, dtype=np.float64)
+    return np.asarray(corr, dtype=np.float64) * np.outer(std_arr, std_arr)
+
+
+def _mp_pdf(var: float, q: float, pts: int = 1000) -> Tuple[np.ndarray, np.ndarray]:
+    q_f = float(q)
+    inv_sq = (1.0 / q_f) ** 0.5
+    e_min = float(var) * (1.0 - inv_sq) ** 2
+    e_max = float(var) * (1.0 + inv_sq) ** 2
+    e_val = np.linspace(e_min, e_max, int(pts), dtype=np.float64)
+    rad = np.maximum(0.0, (e_max - e_val) * (e_val - e_min))
+    pdf = np.zeros_like(e_val)
+    pos = e_val > 1e-15
+    pdf[pos] = q_f / (2.0 * np.pi * float(var) * e_val[pos]) * np.sqrt(rad[pos])
+    return e_val, pdf
+
+
+def _fit_kde_gaussian(obs: np.ndarray, x_eval: np.ndarray, b_width: float) -> np.ndarray:
+    bw = max(1e-8, float(b_width))
+    diff = (x_eval[:, None] - obs[None, :]) / bw
+    return np.mean(np.exp(-0.5 * diff * diff), axis=1) / (bw * np.sqrt(2.0 * np.pi))
+
+
+def find_max_eval(
+    e_val: np.ndarray,
+    q: float,
+    b_width: float = 0.01,
+) -> Tuple[float, float]:
+    """
+    Ajusta a variância de ruído `var` da distribuição de Marchenko-Pastur contra os autovalores
+    empíricos via KDE gaussiano e retorna `(e_max, var)` (López de Prado, MLAM Cap. 2).
+    """
+    q_f = float(q)
+    if q_f <= 1.0:
+        raise ValueError("q = T / N deve ser estritamente maior que 1.0 para filtragem Marchenko-Pastur.")
+    e_arr = np.asarray(e_val, dtype=np.float64).ravel()
+
+    def _err_pdfs(var_arr: np.ndarray) -> float:
+        x_grid, pdf0 = _mp_pdf(float(var_arr[0]), q_f, pts=1000)
+        pdf1 = _fit_kde_gaussian(e_arr, x_grid, b_width)
+        diff = pdf1 - pdf0
+        return float(np.dot(diff, diff))
+
+    res = minimize(_err_pdfs, np.array([0.5], dtype=np.float64), method="L-BFGS-B", bounds=[(1e-5, 1.0 - 1e-5)])
+    var_opt = float(res.x[0]) if res.success else 0.5
+    e_max = var_opt * (1.0 + (1.0 / q_f) ** 0.5) ** 2
+    return float(e_max), var_opt
+
+
+def denoise_corr(
+    e_val: np.ndarray,
+    e_vec: np.ndarray,
+    n_facts: int,
+    method: str = "constant_residual",
+    alpha: float = 0.0,
+) -> np.ndarray:
+    """
+    Filtra os autovalores associados ao ruído aleatório pelos métodos `constant_residual`
+    ou `targeted_shrinkage` (López de Prado, MLAM Cap. 2).
+    """
+    evals = np.asarray(e_val, dtype=np.float64).copy()
+    evecs = np.asarray(e_vec, dtype=np.float64)
+    n_tot = len(evals)
+    n_f = max(0, min(int(n_facts), n_tot))
+    meth = str(method).strip().lower()
+    if meth == "constant_residual":
+        if n_f < n_tot:
+            evals[n_f:] = float(np.mean(evals[n_f:]))
+        corr1 = (evecs * evals[None, :]) @ evecs.T
+        return cov_to_corr(corr1)
+    if meth == "targeted_shrinkage":
+        corr0 = (evecs[:, :n_f] * evals[:n_f][None, :]) @ evecs[:, :n_f].T if n_f > 0 else np.zeros((n_tot, n_tot), dtype=np.float64)
+        corr1 = (evecs[:, n_f:] * evals[n_f:][None, :]) @ evecs[:, n_f:].T if n_f < n_tot else np.zeros((n_tot, n_tot), dtype=np.float64)
+        a = float(np.clip(alpha, 0.0, 1.0))
+        corr2 = corr0 + a * corr1 + (1.0 - a) * np.diag(np.diag(corr1))
+        return cov_to_corr(corr2)
+    raise ValueError(f"Método de denoising inválido: '{method}'. Use 'constant_residual' ou 'targeted_shrinkage'.")
+
+
+def denoise_covariance(
+    cov: np.ndarray,
+    q: float,
+    b_width: float = 0.01,
+    method: str = "constant_residual",
+    alpha: float = 0.0,
+    detone: bool = False,
+    n_market_components: int = 1,
+) -> np.ndarray:
+    """
+    Aplica filtragem de Marchenko-Pastur (e *detoning* opcional dos componentes de mercado)
+    sobre uma matriz de covariância empírica de fatores de risco (MLAM Cap. 2).
+    """
+    cov_arr = np.asarray(cov, dtype=np.float64)
+    if cov_arr.ndim != 2 or cov_arr.shape[0] != cov_arr.shape[1]:
+        raise ValueError("cov deve ser uma matriz quadrada.")
+    cov_sym = 0.5 * (cov_arr + cov_arr.T)
+    std = np.sqrt(np.maximum(0.0, np.diag(cov_sym)))
+    corr0 = cov_to_corr(cov_sym)
+
+    eig_vals, eig_vecs = np.linalg.eigh(corr0)
+    order = np.argsort(eig_vals)[::-1]
+    e_val = np.maximum(0.0, eig_vals[order])
+    e_vec = eig_vecs[:, order]
+
+    e_max, _ = find_max_eval(e_val, q=float(q), b_width=b_width)
+    n_facts = int(np.sum(e_val > e_max))
+    corr1 = denoise_corr(e_val, e_vec, n_facts, method=method, alpha=alpha)
+
+    if detone and corr1.shape[0] > 1:
+        k_mkt = max(1, min(int(n_market_components), corr1.shape[0] - 1))
+        ev_d, evec_d = np.linalg.eigh(corr1)
+        ord_d = np.argsort(ev_d)[::-1]
+        ev_d = np.maximum(0.0, ev_d[ord_d])[k_mkt:]
+        evec_d = evec_d[:, ord_d][:, k_mkt:]
+        corr1 = cov_to_corr((evec_d * ev_d[None, :]) @ evec_d.T)
+
+    cov_out = corr_to_cov(corr1, std)
+    return 0.5 * (cov_out + cov_out.T)
+
+
+def _mc_draw_blocks_worker(
+    block_specs: Sequence[Tuple[int, np.random.SeedSequence]],
+    factor_mat: np.ndarray,
+    t_df: Optional[float],
+) -> np.ndarray:
+    """Gera blocos independentes Monte Carlo usando `SeedSequence` e fatoração espectral PSD."""
+    k = factor_mat.shape[0]
+    use_t = t_df is not None and float(t_df) > 2.0
+    df_t = float(t_df) if use_t else 0.0
+    parts: List[np.ndarray] = []
+    for n_rows, child_seq in block_specs:
+        rng = np.random.default_rng(child_seq)
+        z = rng.standard_normal((int(n_rows), k))
+        draws = z @ factor_mat.T
+        if use_t:
+            chi = rng.chisquare(df_t, size=int(n_rows))
+            draws = draws * np.sqrt((df_t - 2.0) / chi)[:, None]
+        parts.append(draws)
+    return np.concatenate(parts, axis=0) if len(parts) > 1 else parts[0]
 
 
 @dataclass
@@ -327,25 +489,83 @@ class ScenarioSet:
         cov_matrix: np.ndarray,
         n_scenarios: int = 1000,
         mean: Optional[Sequence[float]] = None,
-        seed: int = 42,
+        seed: Union[int, np.random.SeedSequence] = 42,
         t_df: Optional[float] = None,
+        denoise: bool = False,
+        q: Optional[float] = None,
+        denoise_method: str = "constant_residual",
+        denoise_alpha: float = 0.0,
+        denoise_b_width: float = 0.01,
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        block_size: int = 1024,
     ) -> "ScenarioSet":
-        """Gera cenários Monte Carlo correlacionados (Normal multivariada ou t de Student)."""
-        rng = np.random.default_rng(int(seed))
+        """
+        Gera cenários Monte Carlo correlacionados (Normal multivariada ou t de Student)
+        com suporte opcional a filtragem espectral Marchenko-Pastur (`denoise=True`, `q=T/N`)
+        e reprodutibilidade estocástica invariante ao paralelismo via `SeedSequence`.
+        """
+        n_scen = int(n_scenarios)
         k = len(factor_names)
         cov = np.asarray(cov_matrix, dtype=np.float64)
         if cov.shape != (k, k):
             raise ValueError("cov_matrix deve possuir dimensão (n_factors, n_factors).")
         mu = np.zeros(k, dtype=np.float64) if mean is None else np.asarray(mean, dtype=np.float64)
-        draws = rng.multivariate_normal(np.zeros(k, dtype=np.float64), cov, size=int(n_scenarios))
-        if t_df is not None and float(t_df) > 2.0:
-            df_t = float(t_df)
-            chi = rng.chisquare(df_t, size=int(n_scenarios))
-            scale = np.sqrt((df_t - 2.0) / chi)[:, None]
-            draws = draws * scale
+
+        if n_scen <= 0:
+            df_empty = pd.DataFrame(np.empty((0, k), dtype=np.float64), columns=list(factor_names))
+            df_empty["scenario"] = []
+            return cls.from_dataframe(df_empty)
+
+        if denoise:
+            if q is None:
+                raise ValueError("Informe `q = T / N` (> 1.0) ao ativar `denoise=True`.")
+            cov = denoise_covariance(
+                cov,
+                q=float(q),
+                b_width=denoise_b_width,
+                method=denoise_method,
+                alpha=denoise_alpha,
+            )
+
+        cov_sym = 0.5 * (cov + cov.T)
+        eig_vals, eig_vecs = np.linalg.eigh(cov_sym)
+        factor_mat = np.ascontiguousarray(
+            eig_vecs * np.sqrt(np.maximum(0.0, eig_vals))[None, :],
+            dtype=np.float64,
+        )
+
+        b_sz = max(1, int(block_size))
+        block_sizes: List[int] = []
+        rem = n_scen
+        while rem > 0:
+            take = min(b_sz, rem)
+            block_sizes.append(take)
+            rem -= take
+        child_seeds = spawn_seed_sequences(seed, len(block_sizes))
+        block_specs = list(zip(block_sizes, child_seeds))
+
+        workers = resolve_num_threads(n_jobs)
+        if workers > 1 and len(block_specs) >= 2:
+            parts = lin_parts(len(block_specs), workers * max(1, int(mp_batches)))
+            jobs = [
+                {
+                    "func": _mc_draw_blocks_worker,
+                    "block_specs": block_specs[int(parts[i - 1]) : int(parts[i])],
+                    "factor_mat": factor_mat,
+                    "t_df": t_df,
+                }
+                for i in range(1, len(parts))
+                if parts[i] > parts[i - 1]
+            ]
+            chunks = process_jobs(jobs, task="mc_scenarios", num_threads=workers, backend="thread")
+            draws = np.concatenate(chunks, axis=0)
+        else:
+            draws = _mc_draw_blocks_worker(block_specs, factor_mat, t_df)
+
         draws = draws + mu[None, :]
         df_mc = pd.DataFrame(draws, columns=list(factor_names))
-        df_mc["scenario"] = [f"MC_{i}" for i in range(int(n_scenarios))]
+        df_mc["scenario"] = [f"MC_{i}" for i in range(n_scen)]
         return cls.from_dataframe(df_mc)
 
 

@@ -90,6 +90,8 @@ _EXPORTS: Dict[str, Tuple[str, str]] = {
     "MarketShock": ("bz_pricing.instruments.scenarios", "MarketShock"),
     "ScenarioSet": ("bz_pricing.instruments.scenarios", "ScenarioSet"),
     "compute_var_metrics": ("bz_pricing.instruments.scenarios", "compute_var_metrics"),
+    "denoise_covariance": ("bz_pricing.instruments.scenarios", "denoise_covariance"),
+    "find_max_eval": ("bz_pricing.instruments.scenarios", "find_max_eval"),
     # Motor VNA
     "VNAEngine": ("bz_pricing.core.vna_engine", "VNAEngine"),
     "calculate_vna_from_vne": ("bz_pricing.core.vna_engine", "calculate_vna_from_vne"),
@@ -102,6 +104,7 @@ _EXPORTS: Dict[str, Tuple[str, str]] = {
     "mp_pandas_obj": ("bz_pricing.core.parallel", "mp_pandas_obj"),
     "process_jobs": ("bz_pricing.core.parallel", "process_jobs"),
     "process_jobs_redux": ("bz_pricing.core.parallel", "process_jobs_redux"),
+    "spawn_seed_sequences": ("bz_pricing.core.parallel", "spawn_seed_sequences"),
 }
 
 if TYPE_CHECKING:
@@ -117,6 +120,7 @@ if TYPE_CHECKING:
         nested_parts,
         process_jobs,
         process_jobs_redux,
+        spawn_seed_sequences,
     )
     from bz_pricing.core.vna_engine import (
         VNAEngine,
@@ -166,7 +170,13 @@ if TYPE_CHECKING:
         CompiledPortfolio,
         PortfolioPricer,
     )
-    from bz_pricing.instruments.scenarios import MarketShock, ScenarioSet, compute_var_metrics
+    from bz_pricing.instruments.scenarios import (
+        MarketShock,
+        ScenarioSet,
+        compute_var_metrics,
+        denoise_covariance,
+        find_max_eval,
+    )
     from bz_pricing.volatility.bloomberg_surface import (
         BloombergMixtureSurface,
         DividendCurveBBG,

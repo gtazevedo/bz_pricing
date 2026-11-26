@@ -19,9 +19,27 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
+_WORKER_THREAD_ENV_VARS = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "BLIS_NUM_THREADS",
+)
 
-def resolve_num_threads(n_jobs: int = 1) -> int:
+
+def _init_worker_process() -> None:
+    """Fixa threads internas de BLAS/OpenMP em 1 por processo para evitar oversubscription."""
+    for var in _WORKER_THREAD_ENV_VARS:
+        os.environ[var] = "1"
+    os.environ["BZ_PRICING_IN_WORKER"] = "1"
+
+
+def resolve_num_threads(n_jobs: int = 1, allow_nested: bool = False) -> int:
     """Converte `n_jobs` (`-1` usa todos os núcleos disponíveis) em número positivo de trabalhadores."""
+    if not allow_nested and os.environ.get("BZ_PRICING_IN_WORKER") == "1":
+        return 1
     n = int(n_jobs)
     cpus = max(1, int(os.cpu_count() or 1))
     if n == -1:
@@ -31,6 +49,18 @@ def resolve_num_threads(n_jobs: int = 1) -> int:
     if n <= 0:
         return 1
     return n
+
+
+def spawn_seed_sequences(
+    seed: Optional[Union[int, np.random.SeedSequence]],
+    n_children: int,
+) -> List[np.random.SeedSequence]:
+    """Deriva `n_children` sementes independentes e determinísticas via `SeedSequence.spawn`."""
+    n = max(0, int(n_children))
+    if n == 0:
+        return []
+    base_seq = seed if isinstance(seed, np.random.SeedSequence) else np.random.SeedSequence(seed)
+    return base_seq.spawn(n)
 
 
 def lin_parts(num_atoms: int, num_threads: int) -> np.ndarray:
@@ -129,12 +159,14 @@ def process_jobs(
         return process_jobs_(job_list)
 
     pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
-    max_workers = min(n_workers, len(job_list))
+    pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, len(job_list))}
+    if bk == "process":
+        pool_kwargs["initializer"] = _init_worker_process
     task_label = task or getattr(job_list[0].get("func"), "__name__", "process_jobs")
     t0 = time.perf_counter()
     results: List[Any] = [None] * len(job_list)
 
-    with pool_cls(max_workers=max_workers) as pool:
+    with pool_cls(**pool_kwargs) as pool:
         future_map = {
             pool.submit(expand_call, job): idx for idx, job in enumerate(job_list)
         }
@@ -180,11 +212,13 @@ def process_jobs_redux(
         return acc
 
     pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
-    max_workers = min(n_workers, len(job_list))
+    pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, len(job_list))}
+    if bk == "process":
+        pool_kwargs["initializer"] = _init_worker_process
     task_label = task or getattr(job_list[0].get("func"), "__name__", "process_jobs_redux")
     t0 = time.perf_counter()
 
-    with pool_cls(max_workers=max_workers) as pool:
+    with pool_cls(**pool_kwargs) as pool:
         futures = [pool.submit(expand_call, job) for job in job_list]
         total = len(futures)
         for completed, fut in enumerate(as_completed(futures), start=1):

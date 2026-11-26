@@ -1,5 +1,6 @@
 import datetime
 import math
+import os
 import pickle
 import subprocess
 import sys
@@ -18,7 +19,21 @@ from bz_pricing.core.parallel import (
     nested_parts,
     process_jobs,
     process_jobs_redux,
+    resolve_num_threads,
+    spawn_seed_sequences,
 )
+from bz_pricing.instruments.scenarios import denoise_covariance, find_max_eval
+
+
+def _worker_inspect_worker_env(tag: int) -> dict:
+    return {
+        "tag": tag,
+        "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
+        "OPENBLAS_NUM_THREADS": os.environ.get("OPENBLAS_NUM_THREADS"),
+        "MKL_NUM_THREADS": os.environ.get("MKL_NUM_THREADS"),
+        "BZ_PRICING_IN_WORKER": os.environ.get("BZ_PRICING_IN_WORKER"),
+        "nested_threads": resolve_num_threads(4),
+    }
 
 
 def _worker_series_eval(molecule: pd.Index, curve: cc.Curve) -> pd.Series:
@@ -328,3 +343,93 @@ def test_portfolio_and_sofr_surface_afml_parallel_parity():
     assert cube_par.get_vol(1.0, 5.0, strike_spread=0.0025) == pytest.approx(
         cube_seq.get_vol(1.0, 5.0, strike_spread=0.0025), rel=1e-12
     )
+
+
+def test_worker_oversubscription_and_nested_parallel_guard():
+    jobs = [{"func": _worker_inspect_worker_env, "tag": i} for i in range(4)]
+    out = process_jobs(jobs, num_threads=2, backend="process")
+    assert len(out) == 4
+    for info in out:
+        assert info["OMP_NUM_THREADS"] == "1"
+        assert info["OPENBLAS_NUM_THREADS"] == "1"
+        assert info["MKL_NUM_THREADS"] == "1"
+        assert info["BZ_PRICING_IN_WORKER"] == "1"
+        assert info["nested_threads"] == 1
+
+
+def test_seed_sequence_and_marchenko_pastur_denoising_and_mc_parity():
+    s_a = spawn_seed_sequences(123, 3)
+    s_b = spawn_seed_sequences(123, 3)
+    assert [np.random.default_rng(x).random() for x in s_a] == [
+        np.random.default_rng(x).random() for x in s_b
+    ]
+
+    # Matriz empírica ruidosa com fatores colineares (curva DI + spread)
+    rng = np.random.default_rng(99)
+    n_obs, n_factors = 120, 20
+    q = n_obs / n_factors  # 6.0
+    common = rng.normal(0.0, 0.01, size=(n_obs, 2))
+    loadings = np.vstack([
+        np.linspace(0.6, 1.2, n_factors),
+        np.linspace(-0.5, 0.5, n_factors),
+    ])
+    raw_factors = common @ loadings + rng.normal(0.0, 0.004, size=(n_obs, n_factors))
+    cov_emp = np.cov(raw_factors, rowvar=False)
+
+    with pytest.raises(ValueError):
+        denoise_covariance(cov_emp, q=0.9)
+
+    cov_cr = denoise_covariance(cov_emp, q=q, method="constant_residual")
+    cov_ts = denoise_covariance(cov_emp, q=q, method="targeted_shrinkage", alpha=0.2)
+    cov_dt = denoise_covariance(cov_emp, q=q, method="constant_residual", detone=True)
+
+    for c_mat in (cov_cr, cov_ts, cov_dt):
+        assert np.allclose(c_mat, c_mat.T, atol=1e-12)
+        assert np.allclose(np.diag(c_mat), np.diag(cov_emp), rtol=1e-10)
+        assert np.all(np.linalg.eigvalsh(c_mat) >= -1e-12)
+
+    assert np.linalg.cond(cov_cr) <= np.linalg.cond(cov_emp)
+    e_max, var_noise = find_max_eval(np.linalg.eigvalsh(cov_emp), q=q)
+    assert e_max > 0.0 and 0.0 < var_noise < 1.0
+
+    factor_cols = ["rate_shift:PRE", "rate_shift:USD", "spread_shift", "equity_shock", "vol_shift"]
+    cov_5 = cov_emp[:5, :5]
+
+    mc_seq = bz.ScenarioSet.from_parametric_mc(
+        factor_cols,
+        cov_5,
+        n_scenarios=2500,
+        seed=2026,
+        denoise=True,
+        q=q,
+        n_jobs=1,
+        block_size=512,
+    )
+    mc_par = bz.ScenarioSet.from_parametric_mc(
+        factor_cols,
+        cov_5,
+        n_scenarios=2500,
+        seed=2026,
+        denoise=True,
+        q=q,
+        n_jobs=2,
+        mp_batches=2,
+        block_size=512,
+    )
+    assert mc_seq.n_scenarios == 2500
+    assert np.array_equal(mc_seq.rate_shift, mc_par.rate_shift)
+    assert np.array_equal(mc_seq.curve_shifts["PRE"], mc_par.curve_shifts["PRE"])
+    assert np.array_equal(mc_seq.spread_shift, mc_par.spread_shift)
+    assert np.array_equal(mc_seq.equity_shock, mc_par.equity_shock)
+    assert np.array_equal(mc_seq.vol_shift, mc_par.vol_shift)
+
+    mc_t_seq = bz.ScenarioSet.from_parametric_mc(
+        factor_cols, cov_5, n_scenarios=1500, seed=77, t_df=5.0, n_jobs=1, block_size=500
+    )
+    mc_t_par = bz.ScenarioSet.from_parametric_mc(
+        factor_cols, cov_5, n_scenarios=1500, seed=77, t_df=5.0, n_jobs=3, mp_batches=2, block_size=500
+    )
+    assert np.array_equal(mc_t_seq.curve_shifts["USD"], mc_t_par.curve_shifts["USD"])
+
+    mc_empty = bz.ScenarioSet.from_parametric_mc(factor_cols, cov_5, n_scenarios=0)
+    assert mc_empty.n_scenarios == 0

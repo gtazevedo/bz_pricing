@@ -17,6 +17,7 @@ from bz_pricing.core.parallel import (
     process_jobs_,
     process_jobs_redux,
     resolve_num_threads,
+    spawn_seed_sequences,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "process_jobs_redux",
     "expand_call",
     "resolve_num_threads",
+    "spawn_seed_sequences",
 ]

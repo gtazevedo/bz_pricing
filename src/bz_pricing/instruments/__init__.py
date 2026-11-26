@@ -47,6 +47,11 @@ from .scenarios import (
     MarketShock,
     ScenarioSet,
     compute_var_metrics,
+    corr_to_cov,
+    cov_to_corr,
+    denoise_corr,
+    denoise_covariance,
+    find_max_eval,
 )
 from .options import (
     EquityOption,
@@ -109,6 +114,11 @@ __all__ = [
     "MarketShock",
     "ScenarioSet",
     "compute_var_metrics",
+    "cov_to_corr",
+    "corr_to_cov",
+    "find_max_eval",
+    "denoise_corr",
+    "denoise_covariance",
     "EquityOption",
     "FXOption",
     "IDIOption",
