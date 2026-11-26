@@ -598,6 +598,18 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         cdef tuple res = self._eval_ln_df_and_fwd(t, &t_nodes[0], &y_nodes[0], t_nodes.shape[0])
         return <double>res[1]
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                int(self._extrap_left),
+                int(self._extrap_right),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                int(self._freq),
+            ),
+        )
+
 
 cdef class MonotoneConvexInterpolator(Interpolator):
     """Interpolação Monotone Convex de Hagan e West (2006) para taxas a termo e curvas soberanas/OIS."""
@@ -870,3 +882,16 @@ cdef class MonotoneConvexInterpolator(Interpolator):
     cpdef double forward_rate(self, double t, double[:] t_nodes, double[:] y_nodes) except *:
         cdef tuple res = self._eval_ln_df_and_fwd(t, &t_nodes[0], &y_nodes[0], t_nodes.shape[0])
         return <double>res[1]
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                int(self._extrap_left),
+                int(self._extrap_right),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                int(self._freq),
+                bool(self._enforce_positivity),
+            ),
+        )

@@ -14,6 +14,7 @@ from bz_pricing.core.options_core import (
     price_black76_batch,
     price_options_batch,
 )
+from bz_pricing.core.parallel import lin_parts, process_jobs, resolve_num_threads
 from bz_pricing.core.portfolio_core import (
     price_cashflow_matrix_scenarios_csr,
     price_cashflow_portfolio_csr,
@@ -49,6 +50,99 @@ from bz_pricing.instruments.options import (
     Swaption,
 )
 from bz_pricing.instruments.scenarios import MarketShock, ScenarioSet, compute_var_metrics
+
+
+def _run_krdv01_molecule(
+    portfolio: "CompiledFixedIncomePortfolio",
+    t_nodes: np.ndarray,
+    y_nodes: np.ndarray,
+    interp: Any,
+    t_sec: Any,
+    rd: int,
+    rm: str,
+    curve_key: Optional[str],
+    base_pv: float,
+    bump: float,
+    scale_bp: float,
+    node_indices: Sequence[int],
+) -> List[Dict[str, float]]:
+    """Avalia Key-Rate DV01 para uma molécula de vértices sobre o buffer CSR já compilado."""
+    rows: List[Dict[str, float]] = []
+    for idx_node in node_indices:
+        y_bumped = y_nodes.copy()
+        y_bumped[idx_node] += float(bump)
+        crv_bumped = SimpleCurve(t_nodes, y_bumped, interp, t_sec, rd, rm)
+        bump_arg = crv_bumped if curve_key is None else {curve_key: crv_bumped}
+        pv_up = float(np.sum(portfolio.reprice_with_curve(bump_arg, return_df=False)[1]))
+        rows.append({"vertex": float(t_nodes[idx_node]), "krdv01": (base_pv - pv_up) * scale_bp})
+    return rows
+
+
+def _run_fi_scenarios_molecule(
+    portfolio: "CompiledFixedIncomePortfolio",
+    bond_shifts_chunk: np.ndarray,
+    pv_mat: np.ndarray,
+    totals: np.ndarray,
+    s0: int,
+    s1: int,
+) -> None:
+    """Executa reprecificação CSR `nogil` para uma molécula `[s0:s1]` de cenários."""
+    sub_mat, sub_tot = price_cashflow_matrix_scenarios_csr(
+        portfolio.offsets,
+        portfolio.times,
+        portfolio.cashflows,
+        portfolio.rates,
+        portfolio.day_count_bases,
+        portfolio.compoundings,
+        portfolio.freqs,
+        portfolio.df_truncs,
+        portfolio.flow_truncs,
+        portfolio.flow_is_truncs,
+        portfolio.pv_truncs,
+        portfolio.quantities,
+        bond_shifts_chunk,
+        portfolio.post_scales,
+        portfolio.final_truncs,
+    )
+    pv_mat[s0:s1, :] = sub_mat
+    totals[s0:s1] = sub_tot
+
+
+def _run_compiled_chunk_molecule(
+    portfolio: "CompiledPortfolio",
+    scen: ScenarioSet,
+    pv_mat: np.ndarray,
+    s0: int,
+    s1: int,
+) -> None:
+    """Avalia uma molécula `[s0:s1]` de cenários não-RF em núcleos Cython `nogil`."""
+    portfolio._run_scenarios_chunk(scen, pv_mat, s0, s1)
+
+
+def _run_fallback_molecule(
+    portfolio: "CompiledPortfolio",
+    scen: ScenarioSet,
+    pv_mat: np.ndarray,
+    s0: int,
+    s1: int,
+) -> None:
+    """Avalia instrumentos em fallback (opções/exóticos/custom) para uma molécula `[s0:s1]`."""
+    for s_idx in range(s0, s1):
+        sh_s = MarketShock(
+            name=scen.names[s_idx],
+            rate_shift=float(scen.rate_shift[s_idx]),
+            curve_shifts={k: float(v[s_idx]) for k, v in scen.curve_shifts.items()} or None,
+            spread_shift=float(scen.spread_shift[s_idx]),
+            spread_shifts={k: float(v[s_idx]) for k, v in scen.spread_shifts.items()} or None,
+            equity_shock=float(scen.equity_shock[s_idx]),
+            fx_shock=float(scen.fx_shock[s_idx]),
+            spot_shocks={k: float(v[s_idx]) for k, v in scen.spot_shocks.items()} or None,
+            vol_shift=float(scen.vol_shift[s_idx]),
+            vol_rel_shift=float(scen.vol_rel_shift[s_idx]),
+            vol_shifts={k: float(v[s_idx]) for k, v in scen.vol_shifts.items()} or None,
+            recovery_shift=float(scen.recovery_shift[s_idx]),
+        )
+        portfolio._fill_options_exotic_and_other(sh_s, pv_mat[s_idx])
 
 
 class CompiledFixedIncomePortfolio:
@@ -206,10 +300,12 @@ class CompiledFixedIncomePortfolio:
         vertices: Optional[Sequence[float]] = None,
         bump: float = 1e-4,
         curve_key: Optional[str] = None,
+        n_jobs: int = 1,
+        mp_batches: int = 1,
     ) -> pd.DataFrame:
         """
         Calcula o Key-Rate DV01 por vértice de uma `SimpleCurve` reaproveitando o buffer CSR
-        compilado via `reprice_with_curve`.
+        compilado via `reprice_with_curve`, com particionamento paralelo opcional via `n_jobs`.
         """
         if not isinstance(curve, SimpleCurve):
             raise TypeError("key_rate_dv01 requer uma instância de SimpleCurve com nós explícitos.")
@@ -228,14 +324,36 @@ class CompiledFixedIncomePortfolio:
             node_indices = list(dict.fromkeys(int(np.argmin(np.abs(t_nodes - float(v)))) for v in vertices))
 
         scale_bp = 1e-4 / float(bump)
-        rows = []
-        for idx_node in node_indices:
-            y_bumped = y_nodes.copy()
-            y_bumped[idx_node] += float(bump)
-            crv_bumped = SimpleCurve(t_nodes, y_bumped, interp, t_sec, rd, rm)
-            bump_arg = crv_bumped if curve_key is None else {curve_key: crv_bumped}
-            pv_up = float(np.sum(self.reprice_with_curve(bump_arg, return_df=False)[1]))
-            rows.append({"vertex": float(t_nodes[idx_node]), "krdv01": (base_pv - pv_up) * scale_bp})
+        workers = resolve_num_threads(n_jobs)
+        if workers <= 1 or len(node_indices) < 2:
+            rows = _run_krdv01_molecule(
+                self, t_nodes, y_nodes, interp, t_sec, rd, rm,
+                curve_key, base_pv, float(bump), scale_bp, node_indices,
+            )
+            return pd.DataFrame(rows)
+
+        parts = lin_parts(len(node_indices), workers * max(1, int(mp_batches)))
+        jobs = [
+            {
+                "func": _run_krdv01_molecule,
+                "portfolio": self,
+                "t_nodes": t_nodes,
+                "y_nodes": y_nodes,
+                "interp": interp,
+                "t_sec": t_sec,
+                "rd": rd,
+                "rm": rm,
+                "curve_key": curve_key,
+                "base_pv": base_pv,
+                "bump": float(bump),
+                "scale_bp": scale_bp,
+                "node_indices": node_indices[int(parts[i - 1]) : int(parts[i])],
+            }
+            for i in range(1, len(parts))
+            if parts[i] > parts[i - 1]
+        ]
+        chunk_rows = process_jobs(jobs, task="key_rate_dv01", num_threads=workers, backend="thread")
+        rows = [row for chunk in chunk_rows for row in chunk]
         return pd.DataFrame(rows)
 
     def _resolve_shock_arrays(self, shock: MarketShock) -> Tuple[np.ndarray, Optional[np.ndarray]]:
@@ -334,8 +452,13 @@ class CompiledFixedIncomePortfolio:
     def stress_scenarios(
         self,
         scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
+        n_jobs: int = 1,
+        mp_batches: int = 1,
     ) -> Dict[str, Any]:
-        """Avalia cenários multi-fator heterogêneos sobre a carteira CSR em Cython (`nogil`)."""
+        """
+        Avalia cenários multi-fator heterogêneos sobre a carteira CSR em Cython (`nogil`),
+        com particionamento em moléculas (`lin_parts`) e paralelismo multithread opcional (`n_jobs`).
+        """
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
         m = scen_set.n_scenarios
         n_b = self.n_instruments
@@ -371,23 +494,44 @@ class CompiledFixedIncomePortfolio:
                         bond_shifts_mat[:, k] += scen_set.spread_shifts[ck_cred]
                     elif self.tickers[k] in scen_set.spread_shifts:
                         bond_shifts_mat[:, k] += scen_set.spread_shifts[self.tickers[k]]
-            pv_mat, totals = price_cashflow_matrix_scenarios_csr(
-                self.offsets,
-                self.times,
-                self.cashflows,
-                self.rates,
-                self.day_count_bases,
-                self.compoundings,
-                self.freqs,
-                self.df_truncs,
-                self.flow_truncs,
-                self.flow_is_truncs,
-                self.pv_truncs,
-                self.quantities,
-                np.ascontiguousarray(bond_shifts_mat, dtype=np.float64),
-                self.post_scales,
-                self.final_truncs,
-            )
+            bond_shifts_c = np.ascontiguousarray(bond_shifts_mat, dtype=np.float64)
+            workers = resolve_num_threads(n_jobs)
+            if workers > 1 and m >= 128:
+                pv_mat = np.empty((m, n_b), dtype=np.float64)
+                totals = np.empty(m, dtype=np.float64)
+                parts = lin_parts(m, workers * max(1, int(mp_batches)))
+                jobs = [
+                    {
+                        "func": _run_fi_scenarios_molecule,
+                        "portfolio": self,
+                        "bond_shifts_chunk": np.ascontiguousarray(bond_shifts_c[int(parts[i - 1]) : int(parts[i])]),
+                        "pv_mat": pv_mat,
+                        "totals": totals,
+                        "s0": int(parts[i - 1]),
+                        "s1": int(parts[i]),
+                    }
+                    for i in range(1, len(parts))
+                    if parts[i] > parts[i - 1]
+                ]
+                process_jobs(jobs, task="fi_stress_scenarios", num_threads=workers, backend="thread")
+            else:
+                pv_mat, totals = price_cashflow_matrix_scenarios_csr(
+                    self.offsets,
+                    self.times,
+                    self.cashflows,
+                    self.rates,
+                    self.day_count_bases,
+                    self.compoundings,
+                    self.freqs,
+                    self.df_truncs,
+                    self.flow_truncs,
+                    self.flow_is_truncs,
+                    self.pv_truncs,
+                    self.quantities,
+                    bond_shifts_c,
+                    self.post_scales,
+                    self.final_truncs,
+                )
 
         return {
             "scenario_names": list(scen_set.names),
@@ -403,10 +547,12 @@ class CompiledFixedIncomePortfolio:
         scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
         confidence_levels: Sequence[float] = (0.95, 0.99),
         weights: Optional[Sequence[float]] = None,
+        n_jobs: int = 1,
+        mp_batches: int = 1,
     ) -> Dict[str, Any]:
         """Calcula VaR e CVaR (Expected Shortfall) por reprecificação integral dos fluxos CSR."""
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
-        res_stress = self.stress_scenarios(scen_set)
+        res_stress = self.stress_scenarios(scen_set, n_jobs=n_jobs, mp_batches=mp_batches)
         w_use = np.asarray(weights, dtype=np.float64) / np.sum(weights) if weights is not None else scen_set.weights
         return compute_var_metrics(
             res_stress["pnl_matrix"],
@@ -1061,47 +1207,54 @@ class CompiledPortfolio:
         pv_mat: np.ndarray,
         chunk_size: int = 1024,
         n_jobs: int = 1,
+        mp_batches: int = 1,
     ) -> None:
-        import os as _os
-        from concurrent.futures import ThreadPoolExecutor
-
         m = scen.n_scenarios
-        workers = (_os.cpu_count() or 1) if int(n_jobs) == -1 else max(1, int(n_jobs))
-
-        def _exec_non_fi():
-            if workers > 1 and m >= 128:
-                eff_chunk = max(64, min(chunk_size, (m + workers - 1) // workers))
-                ranges = [(s0, min(m, s0 + eff_chunk)) for s0 in range(0, m, eff_chunk)]
-                with ThreadPoolExecutor(max_workers=min(workers, len(ranges))) as pool:
-                    list(pool.map(lambda r: self._run_scenarios_chunk(scen, pv_mat, r[0], r[1]), ranges))
-            else:
-                for s0 in range(0, m, chunk_size):
-                    self._run_scenarios_chunk(scen, pv_mat, s0, min(m, s0 + chunk_size))
+        workers = resolve_num_threads(n_jobs)
+        n_batches = max(1, int(mp_batches))
 
         if self.fixed_income is not None and self.fi_indices is not None:
-            fi_res = self.fixed_income.stress_scenarios(scen)
+            fi_res = self.fixed_income.stress_scenarios(scen, n_jobs=n_jobs, mp_batches=n_batches)
             pv_mat[:, self.fi_indices] = fi_res["pv_matrix"]
 
-        _exec_non_fi()
+        if workers > 1 and m >= 128:
+            parts = lin_parts(m, workers * n_batches)
+            jobs = [
+                {
+                    "func": _run_compiled_chunk_molecule,
+                    "portfolio": self,
+                    "scen": scen,
+                    "pv_mat": pv_mat,
+                    "s0": int(parts[i - 1]),
+                    "s1": int(parts[i]),
+                }
+                for i in range(1, len(parts))
+                if parts[i] > parts[i - 1]
+            ]
+            process_jobs(jobs, task="portfolio_scenarios_chunk", num_threads=workers, backend="thread")
+        else:
+            for s0 in range(0, m, chunk_size):
+                self._run_scenarios_chunk(scen, pv_mat, s0, min(m, s0 + chunk_size))
 
         has_fallback = bool(self.options_items or self.ust_futures_items or self.custom_batches or self.duck_items)
         if has_fallback:
-            for s_idx in range(m):
-                sh_s = MarketShock(
-                    name=scen.names[s_idx],
-                    rate_shift=float(scen.rate_shift[s_idx]),
-                    curve_shifts={k: float(v[s_idx]) for k, v in scen.curve_shifts.items()} or None,
-                    spread_shift=float(scen.spread_shift[s_idx]),
-                    spread_shifts={k: float(v[s_idx]) for k, v in scen.spread_shifts.items()} or None,
-                    equity_shock=float(scen.equity_shock[s_idx]),
-                    fx_shock=float(scen.fx_shock[s_idx]),
-                    spot_shocks={k: float(v[s_idx]) for k, v in scen.spot_shocks.items()} or None,
-                    vol_shift=float(scen.vol_shift[s_idx]),
-                    vol_rel_shift=float(scen.vol_rel_shift[s_idx]),
-                    vol_shifts={k: float(v[s_idx]) for k, v in scen.vol_shifts.items()} or None,
-                    recovery_shift=float(scen.recovery_shift[s_idx]),
-                )
-                self._fill_options_exotic_and_other(sh_s, pv_mat[s_idx])
+            if workers > 1 and m >= 8:
+                parts_fb = lin_parts(m, workers * n_batches)
+                jobs_fb = [
+                    {
+                        "func": _run_fallback_molecule,
+                        "portfolio": self,
+                        "scen": scen,
+                        "pv_mat": pv_mat,
+                        "s0": int(parts_fb[i - 1]),
+                        "s1": int(parts_fb[i]),
+                    }
+                    for i in range(1, len(parts_fb))
+                    if parts_fb[i] > parts_fb[i - 1]
+                ]
+                process_jobs(jobs_fb, task="portfolio_fallback_scenarios", num_threads=workers, backend="thread")
+            else:
+                _run_fallback_molecule(self, scen, pv_mat, 0, m)
 
     def _fill_options_exotic_and_other(self, shock: MarketShock, pv_row: np.ndarray) -> None:
         dummy_pu = np.empty(self.n_positions, dtype=np.float64)
@@ -1129,6 +1282,7 @@ class CompiledPortfolio:
         scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
         chunk_size: int = 1024,
         n_jobs: int = 1,
+        mp_batches: int = 1,
     ) -> Dict[str, Any]:
         """Executa estresse multi-fator com reprecificação integral em lotes Cython (`nogil`) sem DataFrames por cenário."""
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
@@ -1143,7 +1297,13 @@ class CompiledPortfolio:
                     _, pv_vec, _ = self._eval_arrays(shock=sh)
                     pv_mat[i, :] = pv_vec
             else:
-                self._run_scenarios_vectorized(scen_set, pv_mat, chunk_size=chunk_size, n_jobs=n_jobs)
+                self._run_scenarios_vectorized(
+                    scen_set,
+                    pv_mat,
+                    chunk_size=chunk_size,
+                    n_jobs=n_jobs,
+                    mp_batches=mp_batches,
+                )
 
         totals = np.sum(pv_mat, axis=1)
         pnl_mat = pv_mat - base_pv_vec[None, :]
@@ -1156,14 +1316,19 @@ class CompiledPortfolio:
             "base_pv": base_pv,
         }
 
-    def stress_parallel(self, shifts: Sequence[float]) -> Dict[str, Any]:
+    def stress_parallel(
+        self,
+        shifts: Sequence[float],
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+    ) -> Dict[str, Any]:
         """Avalia choques paralelos sem alocar DataFrames por cenário."""
         shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
         scen_set = ScenarioSet(
             names=[f"SHIFT_{sh}" for sh in shifts_arr],
             rate_shift=shifts_arr,
         )
-        res = self.stress_scenarios(scen_set)
+        res = self.stress_scenarios(scen_set, n_jobs=n_jobs, mp_batches=mp_batches)
         res["shifts"] = shifts_arr
         return res
 
@@ -1173,10 +1338,11 @@ class CompiledPortfolio:
         confidence_levels: Sequence[float] = (0.95, 0.99),
         weights: Optional[Sequence[float]] = None,
         n_jobs: int = 1,
+        mp_batches: int = 1,
     ) -> Dict[str, Any]:
         """Calcula VaR, CVaR (Expected Shortfall) e contribuições marginais por reprecificação integral."""
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
-        res_stress = self.stress_scenarios(scen_set, n_jobs=n_jobs)
+        res_stress = self.stress_scenarios(scen_set, n_jobs=n_jobs, mp_batches=mp_batches)
         w_use = np.asarray(weights, dtype=np.float64) / np.sum(weights) if weights is not None else scen_set.weights
         return compute_var_metrics(
             res_stress["pnl_matrix"],

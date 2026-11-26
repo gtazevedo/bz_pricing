@@ -96,6 +96,12 @@ _EXPORTS: Dict[str, Tuple[str, str]] = {
     "calculate_ntnb_vna": ("bz_pricing.core.vna_engine", "calculate_ntnb_vna"),
     "calculate_lft_vna": ("bz_pricing.core.vna_engine", "calculate_lft_vna"),
     "calculate_ntnc_vna": ("bz_pricing.core.vna_engine", "calculate_ntnc_vna"),
+    # Execução paralela e particionamento (AFML Cap. 20)
+    "lin_parts": ("bz_pricing.core.parallel", "lin_parts"),
+    "nested_parts": ("bz_pricing.core.parallel", "nested_parts"),
+    "mp_pandas_obj": ("bz_pricing.core.parallel", "mp_pandas_obj"),
+    "process_jobs": ("bz_pricing.core.parallel", "process_jobs"),
+    "process_jobs_redux": ("bz_pricing.core.parallel", "process_jobs_redux"),
 }
 
 if TYPE_CHECKING:
@@ -104,6 +110,13 @@ if TYPE_CHECKING:
         LogCubicDiscountInterpolator,
         LogLinearDiscountInterpolator,
         MonotoneConvexInterpolator,
+    )
+    from bz_pricing.core.parallel import (
+        lin_parts,
+        mp_pandas_obj,
+        nested_parts,
+        process_jobs,
+        process_jobs_redux,
     )
     from bz_pricing.core.vna_engine import (
         VNAEngine,

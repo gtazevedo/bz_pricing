@@ -13,6 +13,7 @@ from bz_pricing.core.options_core import (
     sabr_shifted_implied_vol as _cy_sabr_shifted_vol,
     sofr_caplet_effective_time as _cy_sofr_eff_time,
 )
+from bz_pricing.core.parallel import mp_pandas_obj, resolve_num_threads
 from bz_pricing.volatility.surface import _normalize_vol_type, monotone_cubic_interp
 
 
@@ -354,6 +355,56 @@ def _strip_bucket_vols(
     return stripped_by_bucket, fwd_by_bucket, teff_by_bucket
 
 
+def _fit_sabr_caplet_molecule(
+    items: Sequence[Tuple[float, np.ndarray, float, float, Optional[float]]],
+    spreads: np.ndarray,
+    beta: float,
+    shift: float,
+    anchor_atm: bool,
+) -> List[Tuple[float, ShiftedSABRSlice]]:
+    """Calibra uma molécula de vencimentos de caplets SOFR com Shifted-SABR."""
+    out: List[Tuple[float, ShiftedSABRSlice]] = []
+    for rep_t, b_vols, f_rep, t_eff_rep, atm_v in items:
+        sl = ShiftedSABRSlice.fit(
+            F=f_rep,
+            K_arr=f_rep + spreads,
+            vols=b_vols,
+            T=t_eff_rep,
+            beta=beta,
+            shift=shift,
+            vol_type="normal",
+            anchor_atm=anchor_atm,
+            atm_vol=atm_v,
+        )
+        out.append((rep_t, sl))
+    return out
+
+
+def _fit_sabr_swaption_molecule(
+    items: Sequence[Tuple[float, float, float, np.ndarray, Optional[float]]],
+    spreads: np.ndarray,
+    beta: float,
+    shift: float,
+    anchor_atm: bool,
+) -> List[Tuple[Tuple[float, float], ShiftedSABRSlice]]:
+    """Calibra uma molécula `(expiry, tenor)` do cubo de swaptions SOFR com Shifted-SABR."""
+    out: List[Tuple[Tuple[float, float], ShiftedSABRSlice]] = []
+    for e, tn, f_swp, vols_ij, atm_v in items:
+        sl = ShiftedSABRSlice.fit(
+            F=f_swp,
+            K_arr=f_swp + spreads,
+            vols=vols_ij,
+            T=e,
+            beta=beta,
+            shift=shift,
+            vol_type="normal",
+            anchor_atm=anchor_atm,
+            atm_vol=atm_v,
+        )
+        out.append(((e, tn), sl))
+    return out
+
+
 class SOFRCapletVolSurface:
     """
     Superfície 2D de volatilidade normal implícita para caplets/floorlets SOFR
@@ -412,10 +463,14 @@ class SOFRCapletVolSurface:
         mean_reversion: float = 0.0,
         include_first_period: Optional[bool] = None,
         anchor_atm: bool = True,
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        backend: str = "process",
     ) -> "SOFRCapletVolSurface":
         """
         Constrói a superfície de caplets por stripping exato de cotações flat de Caps SOFR
-        (matriz `maturidades x spreads`) seguido de ajuste Shifted-SABR por vencimento.
+        (matriz `maturidades x spreads`) seguido de ajuste Shifted-SABR por vencimento
+        (com paralelismo opcional entre fatias via `n_jobs`).
         """
         mats = sorted([float(m) for m in cap_maturities_years])
         spreads = np.asarray(strike_spreads, dtype=np.float64)
@@ -433,24 +488,35 @@ class SOFRCapletVolSurface:
         sched = _build_caplet_schedule(mats[-1], discount_curve, delta, basis, in_arrears, mean_reversion, t_first)
         stripped_by_bucket, fwd_by_bucket, teff_by_bucket = _strip_bucket_vols(mats, spreads, vols_mat, sched)
 
-        slices_out: Dict[float, ShiftedSABRSlice] = {}
         atm_idx = int(np.argmin(np.abs(spreads)))
-        for rep_t, b_vols in stripped_by_bucket.items():
-            f_rep = fwd_by_bucket[rep_t]
-            t_eff_rep = teff_by_bucket[rep_t]
-            k_abs = f_rep + spreads
-            atm_v = float(b_vols[atm_idx]) if abs(spreads[atm_idx]) < 1e-12 else None
-            slices_out[rep_t] = ShiftedSABRSlice.fit(
-                F=f_rep,
-                K_arr=k_abs,
-                vols=b_vols,
-                T=t_eff_rep,
+        has_atm = abs(spreads[atm_idx]) < 1e-12
+        items = [
+            (
+                rep_t,
+                b_vols,
+                fwd_by_bucket[rep_t],
+                teff_by_bucket[rep_t],
+                float(b_vols[atm_idx]) if has_atm else None,
+            )
+            for rep_t, b_vols in stripped_by_bucket.items()
+        ]
+        n_workers = resolve_num_threads(n_jobs)
+        if n_workers > 1 and len(items) >= 2:
+            pairs = mp_pandas_obj(
+                _fit_sabr_caplet_molecule,
+                pd_obj=("items", items),
+                num_threads=n_workers,
+                mp_batches=mp_batches,
+                lin_mols=True,
+                backend=backend,
+                spreads=spreads,
                 beta=beta,
                 shift=shift,
-                vol_type="normal",
                 anchor_atm=anchor_atm,
-                atm_vol=atm_v,
             )
+            slices_out = dict(pairs)
+        else:
+            slices_out = dict(_fit_sabr_caplet_molecule(items, spreads, beta, shift, anchor_atm))
 
         return cls(
             slices_by_expiry=slices_out,
@@ -565,10 +631,14 @@ class SOFRSwaptionVolCube:
         shift: float = 0.0,
         anchor_atm: bool = True,
         day_count_basis: float = 365.0,
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        backend: str = "process",
     ) -> "SOFRSwaptionVolCube":
         """
         Calibra o cubo 3D a partir de tensor `(n_expiries, n_tenors, n_spreads)`
-        de volatilidades normais e matriz `(n_expiries, n_tenors)` de taxas forward swap.
+        de volatilidades normais e matriz `(n_expiries, n_tenors)` de taxas forward swap,
+        com suporte opcional a calibração paralela das fatias via `n_jobs`.
         """
         exps = [float(e) for e in expiries]
         tens = [float(t) for t in tenors]
@@ -583,24 +653,35 @@ class SOFRSwaptionVolCube:
 
         atm_idx = int(np.argmin(np.abs(spreads)))
         has_atm = abs(spreads[atm_idx]) < 1e-12
-        grid: Dict[Tuple[float, float], ShiftedSABRSlice] = {}
+        items = [
+            (
+                e,
+                tn,
+                float(fwd_mat[i, j]),
+                cube_arr[i, j, :],
+                float(cube_arr[i, j, atm_idx]) if has_atm else None,
+            )
+            for i, e in enumerate(exps)
+            for j, tn in enumerate(tens)
+        ]
 
-        for i, e in enumerate(exps):
-            for j, tn in enumerate(tens):
-                f_swp = float(fwd_mat[i, j])
-                vols_ij = cube_arr[i, j, :]
-                atm_v = float(vols_ij[atm_idx]) if has_atm else None
-                grid[(e, tn)] = ShiftedSABRSlice.fit(
-                    F=f_swp,
-                    K_arr=f_swp + spreads,
-                    vols=vols_ij,
-                    T=e,
-                    beta=beta,
-                    shift=shift,
-                    vol_type="normal",
-                    anchor_atm=anchor_atm,
-                    atm_vol=atm_v,
-                )
+        n_workers = resolve_num_threads(n_jobs)
+        if n_workers > 1 and len(items) >= 2:
+            pairs = mp_pandas_obj(
+                _fit_sabr_swaption_molecule,
+                pd_obj=("items", items),
+                num_threads=n_workers,
+                mp_batches=mp_batches,
+                lin_mols=True,
+                backend=backend,
+                spreads=spreads,
+                beta=beta,
+                shift=shift,
+                anchor_atm=anchor_atm,
+            )
+            grid = dict(pairs)
+        else:
+            grid = dict(_fit_sabr_swaption_molecule(items, spreads, beta, shift, anchor_atm))
         return cls(grid=grid, day_count_basis=day_count_basis)
 
     def _vol_for_tenor(self, expiry_years: float, tenor_years: float, strike_spread: float) -> float:

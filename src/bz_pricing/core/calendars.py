@@ -17,16 +17,56 @@ from bz_pricing.core._anbima_holidays import (
     build_uk_holidays,
     build_us_holidays,
 )
-from bz_pricing.data._paths import resolve_data_dir, resolve_ssl_verify
+from bz_pricing.core._paths import resolve_data_dir, resolve_ssl_verify
 
 _URL_ANBIMA_FERIADOS = "https://www.anbima.com.br/feriados/arqs/feriados_nacionais.xls"
 
 # Cache segregado por identificador de calendário protegido por RLock.
 _CACHE_LOCK = threading.RLock()
-_CALENDARS_CACHE: Dict[str, bizdays.Calendar] = {}
+_CALENDARS_CACHE: Dict[str, "_BzCalendar"] = {}
 _CALENDAR_BIZ_ORDS_CACHE: "weakref.WeakKeyDictionary[bizdays.Calendar, Tuple[Tuple[str, int, int, int], np.ndarray]]" = (
     weakref.WeakKeyDictionary()
 )
+
+
+def _restore_bz_calendar(
+    calendar_name: str,
+    data_dir: Optional[str],
+    custom_holidays_iso: Optional[Tuple[str, ...]],
+    allow_download: bool,
+) -> "_BzCalendar":
+    """Reconstrói calendário serializado reutilizando cache em memória no processo trabalhador."""
+    holidays = (
+        [datetime.date.fromisoformat(s) for s in custom_holidays_iso]
+        if custom_holidays_iso is not None
+        else None
+    )
+    return get_calendar(
+        calendar_name=calendar_name,
+        data_dir=data_dir,
+        holidays=holidays,
+        allow_download=allow_download,
+    )
+
+
+class _BzCalendar(bizdays.Calendar):
+    """Subclasse de `bizdays.Calendar` com redução leve para execução paralela em múltiplos processos."""
+
+    def __init__(self, *args, _bz_reduce_args: Optional[Tuple[str, Optional[str], Optional[Tuple[str, ...]], bool]] = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._bz_reduce_args = _bz_reduce_args
+
+    def __reduce__(self):
+        if self._bz_reduce_args is not None:
+            return (_restore_bz_calendar, self._bz_reduce_args)
+        hol_iso = tuple(
+            h.isoformat() if isinstance(h, datetime.date) else str(h)
+            for h in self.holidays
+        )
+        return (
+            _restore_bz_calendar,
+            (str(self.name or "CUSTOM"), None, hol_iso, False),
+        )
 _WEEKDAY_IDX = {
     "monday": 0,
     "tuesday": 1,
@@ -104,13 +144,15 @@ def get_calendar(
     cal_key = str(calendar_name).strip().upper()
     if holidays is not None:
         hol_dates = [pd.to_datetime(d).date() for d in holidays]
+        hol_iso = tuple(h.isoformat() for h in hol_dates)
         if cal_key in ("CUSTOM", "USER", "NONE"):
-            return bizdays.Calendar(
+            return _BzCalendar(
                 holidays=hol_dates,
                 weekdays=["Saturday", "Sunday"],
                 startdate=datetime.date(1970, 1, 1),
                 enddate=datetime.date(2100, 12, 31),
                 name=str(calendar_name),
+                _bz_reduce_args=(str(calendar_name), data_dir, hol_iso, False),
             )
         base_cal = get_calendar(
             calendar_name=calendar_name,
@@ -120,12 +162,13 @@ def get_calendar(
             verify_ssl=verify_ssl,
         )
         merged = sorted(set(base_cal.holidays) | set(hol_dates))
-        return bizdays.Calendar(
+        return _BzCalendar(
             holidays=merged,
             weekdays=list(base_cal.weekdays),
             startdate=datetime.date(1970, 1, 1),
             enddate=datetime.date(2100, 12, 31),
             name=f"{calendar_name}_CUSTOM",
+            _bz_reduce_args=(str(calendar_name), data_dir, hol_iso, False),
         )
     if cal_key in ("B3", "ANBIMA", "BR", "BRAZIL"):
         resolved_dir = resolve_data_dir("b3", data_dir)
@@ -158,7 +201,12 @@ def get_calendar(
         if holidays_dates is None:
             holidays_dates = _load_embedded_anbima_holidays()
 
-        cal = bizdays.Calendar(holidays=holidays_dates, weekdays=["Saturday", "Sunday"], name="B3")
+        cal = _BzCalendar(
+            holidays=holidays_dates,
+            weekdays=["Saturday", "Sunday"],
+            name="B3",
+            _bz_reduce_args=(str(calendar_name), data_dir, None, False),
+        )
         with _CACHE_LOCK:
             _CALENDARS_CACHE.setdefault(cache_key, cal)
             return _CALENDARS_CACHE[cache_key]
@@ -168,15 +216,39 @@ def get_calendar(
             return _CALENDARS_CACHE[cal_key]
 
     if cal_key in ("US", "USA", "SIFMA", "NYSE", "FED"):
-        cal = bizdays.Calendar(holidays=build_us_holidays(), weekdays=["Saturday", "Sunday"], name="US")
+        cal = _BzCalendar(
+            holidays=build_us_holidays(),
+            weekdays=["Saturday", "Sunday"],
+            name="US",
+            _bz_reduce_args=(str(calendar_name), None, None, False),
+        )
     elif cal_key in ("TARGET", "EUR", "EU", "ECB"):
-        cal = bizdays.Calendar(holidays=build_target_holidays(), weekdays=["Saturday", "Sunday"], name="TARGET")
+        cal = _BzCalendar(
+            holidays=build_target_holidays(),
+            weekdays=["Saturday", "Sunday"],
+            name="TARGET",
+            _bz_reduce_args=(str(calendar_name), None, None, False),
+        )
     elif cal_key in ("UK", "GBP", "SONIA", "LCH"):
-        cal = bizdays.Calendar(holidays=build_uk_holidays(), weekdays=["Saturday", "Sunday"], name="UK")
+        cal = _BzCalendar(
+            holidays=build_uk_holidays(),
+            weekdays=["Saturday", "Sunday"],
+            name="UK",
+            _bz_reduce_args=(str(calendar_name), None, None, False),
+        )
     elif cal_key in ("WEEKENDS", "WEEKENDSONLY", "ISDA", "NOHOLIDAYS"):
-        cal = bizdays.Calendar(holidays=[], weekdays=["Saturday", "Sunday"], name="WeekendsOnly")
+        cal = _BzCalendar(
+            holidays=[],
+            weekdays=["Saturday", "Sunday"],
+            name="WeekendsOnly",
+            _bz_reduce_args=(str(calendar_name), None, None, False),
+        )
     else:
-        cal = bizdays.Calendar(weekdays=[], name="Actual")
+        cal = _BzCalendar(
+            weekdays=[],
+            name="Actual",
+            _bz_reduce_args=(str(calendar_name), None, None, False),
+        )
 
     with _CACHE_LOCK:
         _CALENDARS_CACHE.setdefault(cal_key, cal)

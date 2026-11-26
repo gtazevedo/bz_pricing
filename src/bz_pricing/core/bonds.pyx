@@ -102,6 +102,23 @@ cdef class GenericCashflowBond(Bond):
     def use_curve_conventions(self):
         return bool(self._use_curve_conventions)
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                np.array(self._times, dtype=np.float64),
+                np.array(self._cashflows, dtype=np.float64),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                int(self._freq),
+                None,
+                int(self._df_trunc_decimals),
+                int(self._flow_trunc_decimals),
+                int(self._pv_trunc_decimals),
+                bool(self._use_curve_conventions),
+            ),
+        )
+
     cdef tuple _evaluate(self, Curve curve, bint collect_details=False):
         cdef double basis = self._day_count_basis
         cdef int comp = self._compounding
@@ -224,6 +241,9 @@ cdef class LTN(Bond):
         cdef double pu = apply_precision_c(self._face_value / df, 6, True)
         return [(self._du, self._face_value, rate, df, pu)]
 
+    def __reduce__(self):
+        return (type(self), (int(self._du), float(self._face_value)))
+
 
 cdef class NTNF(Bond):
     """
@@ -284,6 +304,16 @@ cdef class NTNF(Bond):
     cpdef list cashflow_details(self, Curve curve):
         return <list>self._evaluate(curve, True)[4]
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                np.array(self._coupon_dus, dtype=np.int32),
+                float(self._coupon_rate),
+                float(self._face_value),
+            ),
+        )
+
 
 cdef class LFT(Bond):
     """
@@ -328,6 +358,9 @@ cdef class LFT(Bond):
         cdef double cot = apply_precision_c(100.0 / discount_factor, 4, True)
         cdef double pu = apply_precision_c(vna * (cot / 100.0), 6, True) if vna > 0.0 else 0.0
         return [(self._du, 100.0, rate, discount_factor, cot, vna, pu)]
+
+    def __reduce__(self):
+        return (type(self), (int(self._du),))
 
 
 cdef class _IndexedCouponBond(Bond):
@@ -405,6 +438,15 @@ cdef class _IndexedCouponBond(Bond):
     cpdef list cashflow_details(self, Curve real_curve, double vna=0.0):
         return <list>self._evaluate(real_curve, vna, True)[3]
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                np.array(self._coupon_dus, dtype=np.int32),
+                float(self._coupon_rate),
+            ),
+        )
+
 
 cdef class NTNB(_IndexedCouponBond):
     """
@@ -461,6 +503,9 @@ cdef class NTNBP(Bond):
         cdef double cot = apply_precision_c(100.0 / discount_factor, 4, True)
         cdef double pu = apply_precision_c(vna * (cot / 100.0), 6, True) if vna > 0.0 else 0.0
         return [(self._du, 100.0, rate, discount_factor, cot, vna, pu)]
+
+    def __reduce__(self):
+        return (type(self), (int(self._du),))
 
 
 cdef class NTNC(_IndexedCouponBond):

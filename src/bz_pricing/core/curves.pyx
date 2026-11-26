@@ -136,6 +136,19 @@ cdef class FlatCurve(Curve):
         cdef double rate = self.get_rate(1.0, 0.0)
         return np.full(n, rate, dtype=np.float64)
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._rate),
+                int(self._round_decimals),
+                self.round_mode,
+                self.day_count_basis,
+                self.compounding,
+                int(self._freq),
+            ),
+        )
+
 cdef class AdditiveCurve(Curve):
     """
     Estrutura Tipo 2: Aditiva
@@ -160,6 +173,12 @@ cdef class AdditiveCurve(Curve):
             
         return total
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (list(self._curves), int(self._round_decimals), self.round_mode),
+        )
+
 cdef class MultiplicativeCurve(Curve):
     """
     Estrutura Tipo 3: Multiplicativa
@@ -181,6 +200,12 @@ cdef class MultiplicativeCurve(Curve):
                 rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
             
         return rate
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (self._curve, float(self._scalar), int(self._round_decimals), self.round_mode),
+        )
 
 cdef class SimpleCurve(Curve):
     """
@@ -290,6 +315,20 @@ cdef class SimpleCurve(Curve):
     def interpolator(self):
         return self._interpolator
 
+    def __reduce__(self):
+        t_sec = None if self._t_sec_nodes is None else np.array(self._t_sec_nodes, dtype=np.float64)
+        return (
+            type(self),
+            (
+                np.array(self._t_nodes, dtype=np.float64),
+                np.array(self._y_nodes, dtype=np.float64),
+                self._interpolator,
+                t_sec,
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
+
 
 cdef class ComplexCurve(Curve):
     """
@@ -362,6 +401,20 @@ cdef class ComplexCurve(Curve):
             return None
         return np.asarray(self._t_sec_nodes)
 
+    def __reduce__(self):
+        t_sec = None if self._t_sec_nodes is None else np.array(self._t_sec_nodes, dtype=np.float64)
+        return (
+            type(self),
+            (
+                np.array(self._t_nodes, dtype=np.float64),
+                np.array(self._y_nodes, dtype=np.float64),
+                list(self._interpolators),
+                t_sec,
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
+
 cdef class InflationCurve(Curve):
     """
     Estrutura Tipo 8: Derivativa de Inflação Implícita (Ex: DIC, DIM)
@@ -387,6 +440,12 @@ cdef class InflationCurve(Curve):
                 rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
             
         return rate
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (self._nominal_curve, self._real_curve, int(self._round_decimals), self.round_mode),
+        )
 
 cdef class ConvenienceYieldCurve(Curve):
     """
@@ -481,6 +540,18 @@ cdef class ConvenienceYieldCurve(Curve):
             return self._interp_curve.y_nodes
         return np.array([], dtype=np.float64)
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._spot_price),
+                self._futures_curve,
+                self._pre_curve,
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
+
 cdef class SpreadCurve(Curve):
     """
     Estrutura de Curvas de Spread de Taxas:
@@ -504,6 +575,13 @@ cdef class SpreadCurve(Curve):
                 rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
 
         return rate
+
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (self._curve_a, self._curve_b, int(self._round_decimals), self.round_mode),
+        )
 
 
 cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double tolerance=0.001):
@@ -760,6 +838,22 @@ cdef class NelsonSiegelCurve(Curve):
             "lambda1": self._lambda1,
         }
 
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._beta0),
+                float(self._beta1),
+                float(self._beta2),
+                float(self._lambda1),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                int(self._freq),
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
+
 
 cdef class SvenssonCurve(Curve):
     """Curva paramétrica de Svensson (1994), padrão oficial de bancos centrais (Fed, BCE) e ANBIMA."""
@@ -865,6 +959,24 @@ cdef class SvenssonCurve(Curve):
             "lambda1": self._lambda1,
             "lambda2": self._lambda2,
         }
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._beta0),
+                float(self._beta1),
+                float(self._beta2),
+                float(self._beta3),
+                float(self._lambda1),
+                float(self._lambda2),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                int(self._freq),
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
 
 
 cdef double _cum_season_exact_c(
@@ -1739,3 +1851,70 @@ cdef class BloombergConvenienceYieldCurve(Curve):
     @property
     def diagnostics(self):
         return self._diagnostics
+
+    def __reduce__(self):
+        return (
+            _rebuild_bbg_cy_curve,
+            (
+                float(self._spot_price),
+                self._pre_curve,
+                np.array(self._t_nodes, dtype=np.float64),
+                np.array(self._fwd_nodes, dtype=np.float64),
+                bool(self._is_index),
+                np.array(self._season_weights, dtype=np.float64),
+                float(self._start_bin_frac),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                compounding_name(self._pre_compounding),
+                np.array(self._ex_div_times, dtype=np.float64) if self._n_ex > 0 else None,
+                np.array(self._ex_div_weights, dtype=np.float64) if self._n_ex > 0 else None,
+                np.array(self._decl_div_times, dtype=np.float64) if self._n_decl > 0 else None,
+                np.array(self._decl_div_amounts, dtype=np.float64) if self._n_decl > 0 else None,
+                float(self._long_fwd_yield),
+                int(self._round_decimals),
+                self.round_mode,
+                dict(self._diagnostics) if self._diagnostics is not None else None,
+            ),
+        )
+
+
+def _rebuild_bbg_cy_curve(
+    double spot_price,
+    Curve pre_curve,
+    object t_nodes,
+    object fwd_nodes,
+    bint is_index,
+    object seasonality_weights,
+    double start_bin_frac,
+    double day_count_basis,
+    object compounding,
+    object pre_compounding,
+    object ex_div_times,
+    object ex_div_weights,
+    object declared_div_times,
+    object declared_div_amounts,
+    double long_fwd_yield,
+    int round_decimals,
+    str round_mode,
+    object diagnostics,
+):
+    return BloombergConvenienceYieldCurve(
+        spot_price=spot_price,
+        pre_curve=pre_curve,
+        t_nodes=t_nodes,
+        fwd_nodes=fwd_nodes,
+        is_index=is_index,
+        seasonality_weights=seasonality_weights,
+        start_bin_frac=start_bin_frac,
+        day_count_basis=day_count_basis,
+        compounding=compounding,
+        pre_compounding=pre_compounding,
+        ex_div_times=ex_div_times,
+        ex_div_weights=ex_div_weights,
+        declared_div_times=declared_div_times,
+        declared_div_amounts=declared_div_amounts,
+        long_fwd_yield=long_fwd_yield,
+        round_decimals=round_decimals,
+        round_mode=round_mode,
+        diagnostics=diagnostics,
+    )
