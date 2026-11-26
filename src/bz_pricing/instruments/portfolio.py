@@ -5,6 +5,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 
+from bz_pricing.core.credit_core import price_cds_batch, price_cds_scenarios_batch
 from bz_pricing.core.curves import Curve, SimpleCurve
 from bz_pricing.core.derivatives_core import price_di1_batch, price_sofr_futures_batch
 from bz_pricing.core.discount import Compounding, coerce_compounding, resolve_day_count_basis
@@ -14,6 +15,7 @@ from bz_pricing.core.options_core import (
     price_options_batch,
 )
 from bz_pricing.core.portfolio_core import (
+    price_cashflow_matrix_scenarios_csr,
     price_cashflow_portfolio_csr,
     price_cashflow_scenarios_csr,
 )
@@ -27,14 +29,17 @@ from bz_pricing.instruments._portfolio_adapters import (
 )
 from bz_pricing.instruments._portfolio_compilers import (
     compile_capfloors_soa,
+    compile_cds_soa,
     compile_di1_soa,
     compile_sofr_soa,
     compile_swaptions_soa,
     compile_vanilla_options_soa,
     compute_tabular_times,
 )
+from bz_pricing.instruments.cds import CDS
+from bz_pricing.instruments.credit import Debenture
 from bz_pricing.instruments.derivatives import DI1Future, SOFRFuture, USTreasuryFuture
-from bz_pricing.instruments.offshore_bonds import _to_date
+from bz_pricing.instruments.offshore_bonds import OffshoreBond, _to_date
 from bz_pricing.instruments.options import (
     CapFloor,
     DI1Option,
@@ -43,6 +48,7 @@ from bz_pricing.instruments.options import (
     IDIOption,
     Swaption,
 )
+from bz_pricing.instruments.scenarios import MarketShock, ScenarioSet, compute_var_metrics
 
 
 class CompiledFixedIncomePortfolio:
@@ -70,6 +76,8 @@ class CompiledFixedIncomePortfolio:
         post_scales: Optional[np.ndarray] = None,
         final_truncs: Optional[np.ndarray] = None,
         curve_keys: Optional[Sequence[str]] = None,
+        credit_keys: Optional[Sequence[Optional[str]]] = None,
+        is_credit: Optional[np.ndarray] = None,
     ):
         self.offsets = np.ascontiguousarray(offsets, dtype=np.int32)
         self.times = np.ascontiguousarray(times, dtype=np.float64)
@@ -97,6 +105,12 @@ class CompiledFixedIncomePortfolio:
             else np.full(self.n_instruments, -1, dtype=np.int32)
         )
         self.curve_keys = list(curve_keys) if curve_keys is not None else ["default"] * self.n_instruments
+        self.credit_keys = list(credit_keys) if credit_keys is not None else [None] * self.n_instruments
+        self.is_credit = (
+            np.ascontiguousarray(is_credit, dtype=np.int32)
+            if is_credit is not None
+            else np.zeros(self.n_instruments, dtype=np.int32)
+        )
         self._flow_curve_idx_cache: Optional[Dict[str, np.ndarray]] = None
 
     def _get_flow_indices_by_curve_key(self) -> Dict[str, np.ndarray]:
@@ -224,6 +238,70 @@ class CompiledFixedIncomePortfolio:
             rows.append({"vertex": float(t_nodes[idx_node]), "krdv01": (base_pv - pv_up) * scale_bp})
         return pd.DataFrame(rows)
 
+    def _resolve_shock_arrays(self, shock: MarketShock) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+        """Converte um `MarketShock` em vetores de deslocamento por título e opcionalmente por fluxo."""
+        n_b = self.n_instruments
+        bond_shifts = np.full(n_b, float(shock.rate_shift), dtype=np.float64)
+        flow_shifts: Optional[np.ndarray] = None
+
+        if shock.curve_shifts:
+            for k in range(n_b):
+                ck = self.curve_keys[k]
+                if ck not in shock.curve_shifts:
+                    continue
+                spec = shock.curve_shifts[ck]
+                if isinstance(spec, (int, float)):
+                    bond_shifts[k] = float(spec)
+                else:
+                    if flow_shifts is None:
+                        flow_shifts = np.zeros(len(self.times), dtype=np.float64)
+                    s_i, e_i = int(self.offsets[k]), int(self.offsets[k + 1])
+                    if e_i > s_i:
+                        if isinstance(spec, Curve):
+                            flow_shifts[s_i:e_i] = extract_curve_rates(self.times[s_i:e_i], spec) - self.rates[s_i:e_i]
+                        else:
+                            ten_arr, sh_arr = spec
+                            ten_np = np.asarray(ten_arr, dtype=np.float64)
+                            sh_np = np.asarray(sh_arr, dtype=np.float64)
+                            ord_t = np.argsort(ten_np)
+                            flow_shifts[s_i:e_i] = np.interp(self.times[s_i:e_i], ten_np[ord_t], sh_np[ord_t])
+                    bond_shifts[k] = 0.0
+
+        sp_global = float(shock.spread_shift)
+        sp_map = shock.spread_shifts or {}
+        if sp_global != 0.0 or sp_map:
+            for k in range(n_b):
+                ck_cred = self.credit_keys[k]
+                has_specific = bool((ck_cred and ck_cred in sp_map) or (self.tickers[k] in sp_map))
+                if bool(self.is_credit[k]) or has_specific:
+                    sp_add = sp_global
+                    if ck_cred and ck_cred in sp_map:
+                        sp_add += float(sp_map[ck_cred])
+                    elif self.tickers[k] in sp_map:
+                        sp_add += float(sp_map[self.tickers[k]])
+                    bond_shifts[k] += sp_add
+
+        return bond_shifts, flow_shifts
+
+    def price_with_shock(
+        self,
+        shock: Union[MarketShock, Dict[str, Any]],
+        return_df: bool = True,
+    ) -> Union[pd.DataFrame, Tuple[np.ndarray, ...]]:
+        """Reprecifica a carteira CSR aplicando choques específicos por curva e spread de crédito."""
+        sh = shock if isinstance(shock, MarketShock) else MarketShock.from_dict(shock)
+        bond_shifts, flow_shifts = self._resolve_shock_arrays(sh)
+        if len(self.times) == 0:
+            arrays = self._run_csr(self.rates, 0.0)
+        elif np.all(bond_shifts == bond_shifts[0]) and flow_shifts is None:
+            arrays = self._run_csr(self.rates, float(bond_shifts[0]) if len(bond_shifts) > 0 else 0.0)
+        else:
+            rates_eff = self.rates + np.repeat(bond_shifts, np.diff(self.offsets))
+            if flow_shifts is not None:
+                rates_eff = rates_eff + flow_shifts
+            arrays = self._run_csr(np.ascontiguousarray(rates_eff, dtype=np.float64), 0.0)
+        return self._build_df(arrays) if return_df else arrays
+
     def stress_parallel(self, shifts: Sequence[float]) -> Dict[str, Any]:
         """Avalia múltiplos choques paralelos de taxa sobre a carteira compilada em Cython."""
         shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
@@ -253,6 +331,93 @@ class CompiledFixedIncomePortfolio:
             "base_pv": base_pv,
         }
 
+    def stress_scenarios(
+        self,
+        scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
+    ) -> Dict[str, Any]:
+        """Avalia cenários multi-fator heterogêneos sobre a carteira CSR em Cython (`nogil`)."""
+        scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
+        m = scen_set.n_scenarios
+        n_b = self.n_instruments
+        base_pv_vec = self.price_arrays(0.0)[1]
+        base_pv = float(np.sum(base_pv_vec))
+        if m == 0 or n_b == 0:
+            mat_empty = np.zeros((m, n_b), dtype=np.float64)
+            return {
+                "scenario_names": list(scen_set.names),
+                "pv_matrix": mat_empty,
+                "pnl_matrix": mat_empty.copy(),
+                "total_pv_by_scenario": np.zeros(m, dtype=np.float64),
+                "pnl_by_scenario": np.zeros(m, dtype=np.float64),
+                "base_pv": base_pv,
+            }
+
+        if scen_set.raw_shocks is not None:
+            pv_mat = np.empty((m, n_b), dtype=np.float64)
+            for s, sh in enumerate(scen_set.raw_shocks):
+                pv_mat[s, :] = self.price_with_shock(sh, return_df=False)[1]
+            totals = np.sum(pv_mat, axis=1)
+        else:
+            bond_shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_b)).copy()
+            for k in range(n_b):
+                ck = self.curve_keys[k]
+                if ck in scen_set.curve_shifts:
+                    bond_shifts_mat[:, k] = scen_set.curve_shifts[ck]
+                ck_cred = self.credit_keys[k]
+                has_sp = bool((ck_cred and ck_cred in scen_set.spread_shifts) or (self.tickers[k] in scen_set.spread_shifts))
+                if bool(self.is_credit[k]) or has_sp:
+                    bond_shifts_mat[:, k] += scen_set.spread_shift
+                    if ck_cred and ck_cred in scen_set.spread_shifts:
+                        bond_shifts_mat[:, k] += scen_set.spread_shifts[ck_cred]
+                    elif self.tickers[k] in scen_set.spread_shifts:
+                        bond_shifts_mat[:, k] += scen_set.spread_shifts[self.tickers[k]]
+            pv_mat, totals = price_cashflow_matrix_scenarios_csr(
+                self.offsets,
+                self.times,
+                self.cashflows,
+                self.rates,
+                self.day_count_bases,
+                self.compoundings,
+                self.freqs,
+                self.df_truncs,
+                self.flow_truncs,
+                self.flow_is_truncs,
+                self.pv_truncs,
+                self.quantities,
+                np.ascontiguousarray(bond_shifts_mat, dtype=np.float64),
+                self.post_scales,
+                self.final_truncs,
+            )
+
+        return {
+            "scenario_names": list(scen_set.names),
+            "pv_matrix": pv_mat,
+            "pnl_matrix": pv_mat - base_pv_vec[None, :],
+            "total_pv_by_scenario": totals,
+            "pnl_by_scenario": totals - base_pv,
+            "base_pv": base_pv,
+        }
+
+    def var_full_repricing(
+        self,
+        scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
+        confidence_levels: Sequence[float] = (0.95, 0.99),
+        weights: Optional[Sequence[float]] = None,
+    ) -> Dict[str, Any]:
+        """Calcula VaR e CVaR (Expected Shortfall) por reprecificação integral dos fluxos CSR."""
+        scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
+        res_stress = self.stress_scenarios(scen_set)
+        w_use = np.asarray(weights, dtype=np.float64) / np.sum(weights) if weights is not None else scen_set.weights
+        return compute_var_metrics(
+            res_stress["pnl_matrix"],
+            res_stress["base_pv"],
+            confidence_levels=confidence_levels,
+            weights=w_use,
+            scenario_names=scen_set.names,
+            tickers=self.tickers,
+            classes=self.classes,
+        )
+
 
 class CompiledPortfolio:
     """
@@ -275,6 +440,7 @@ class CompiledPortfolio:
         capfloor_soa: Optional[Dict[str, Any]] = None,
         bsm_soa: Optional[Dict[str, Any]] = None,
         b76_soa: Optional[Dict[str, Any]] = None,
+        cds_soa: Optional[Dict[str, Any]] = None,
         options_items: Optional[List[Tuple[int, Dict[str, Any]]]] = None,
         ust_futures_items: Optional[List[Tuple[int, Dict[str, Any]]]] = None,
         custom_batches: Optional[List[Tuple[Callable[..., pd.DataFrame], List[Tuple[int, Dict[str, Any]]]]]] = None,
@@ -293,31 +459,201 @@ class CompiledPortfolio:
         self.capfloor_soa = capfloor_soa
         self.bsm_soa = bsm_soa
         self.b76_soa = b76_soa
+        self.cds_soa = cds_soa
         self.options_items = list(options_items or [])
         self.ust_futures_items = list(ust_futures_items or [])
         self.custom_batches = list(custom_batches or [])
         self.duck_items = list(duck_items or [])
 
-    def _fill_fixed_income(self, shift: float, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
+    @staticmethod
+    def _coerce_shock(rate_shift: float, shock: Optional[Union[MarketShock, Dict[str, Any]]]) -> MarketShock:
+        if shock is None:
+            return MarketShock(rate_shift=float(rate_shift))
+        return shock if isinstance(shock, MarketShock) else MarketShock.from_dict(shock)
+
+    @staticmethod
+    def _vec_rate_shift(
+        curve_keys: Sequence[str],
+        shock: MarketShock,
+        tenors: Optional[np.ndarray] = None,
+        base_rates: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        n = len(curve_keys)
+        out = np.full(n, float(shock.rate_shift), dtype=np.float64)
+        if not shock.curve_shifts:
+            return out
+        for i, ck in enumerate(curve_keys):
+            if ck not in shock.curve_shifts:
+                continue
+            spec = shock.curve_shifts[ck]
+            if isinstance(spec, (int, float)):
+                out[i] = float(spec)
+            elif isinstance(spec, Curve):
+                t_q = max(1.0, float(tenors[i])) if tenors is not None else 252.0
+                r_new = float(spec.get_rate(t_q))
+                out[i] = (r_new - float(base_rates[i])) if base_rates is not None else r_new
+            else:
+                ten_arr, sh_arr = spec
+                ten_np = np.asarray(ten_arr, dtype=np.float64)
+                sh_np = np.asarray(sh_arr, dtype=np.float64)
+                ord_t = np.argsort(ten_np)
+                if tenors is not None:
+                    out[i] = float(np.interp(float(tenors[i]), ten_np[ord_t], sh_np[ord_t]))
+                else:
+                    out[i] = float(np.mean(sh_np))
+        return out
+
+    @staticmethod
+    def _vec_spot_mult(spot_keys: Sequence[str], is_fx: Optional[np.ndarray], shock: MarketShock) -> np.ndarray:
+        n = len(spot_keys)
+        base_ret = (
+            np.where(is_fx != 0, float(shock.fx_shock), float(shock.equity_shock))
+            if is_fx is not None
+            else np.full(n, float(shock.equity_shock), dtype=np.float64)
+        )
+        if shock.spot_shocks:
+            for i, sk in enumerate(spot_keys):
+                if sk in shock.spot_shocks:
+                    base_ret[i] = float(shock.spot_shocks[sk])
+        return np.maximum(1e-8, 1.0 + base_ret)
+
+    @staticmethod
+    def _vec_vol(base_vol: np.ndarray, vol_keys: Sequence[str], shock: MarketShock) -> np.ndarray:
+        out = base_vol * (1.0 + float(shock.vol_rel_shift)) + float(shock.vol_shift)
+        if shock.vol_shifts:
+            for i, vk in enumerate(vol_keys):
+                if vk in shock.vol_shifts:
+                    out[i] += float(shock.vol_shifts[vk])
+        return np.maximum(1e-6, out)
+
+    @staticmethod
+    def _vec_spread_shift(credit_keys: Sequence[str], shock: MarketShock) -> np.ndarray:
+        out = np.full(len(credit_keys), float(shock.spread_shift), dtype=np.float64)
+        if shock.spread_shifts:
+            for i, ck in enumerate(credit_keys):
+                if ck in shock.spread_shifts:
+                    out[i] += float(shock.spread_shifts[ck])
+        return out
+
+    @staticmethod
+    def _mat_rate_shift(curve_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+        c = s1 - s0
+        n = len(curve_keys)
+        mat = np.broadcast_to(scen.rate_shift[s0:s1, None], (c, n)).copy()
+        if scen.curve_shifts:
+            for i, ck in enumerate(curve_keys):
+                if ck in scen.curve_shifts:
+                    mat[:, i] = scen.curve_shifts[ck][s0:s1]
+        return np.ascontiguousarray(mat, dtype=np.float64)
+
+    @staticmethod
+    def _mat_spot_mult(spot_keys: Sequence[str], is_fx: Optional[np.ndarray], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+        c = s1 - s0
+        n = len(spot_keys)
+        if is_fx is not None:
+            mat = np.where(is_fx[None, :] != 0, scen.fx_shock[s0:s1, None], scen.equity_shock[s0:s1, None]).copy()
+        else:
+            mat = np.broadcast_to(scen.equity_shock[s0:s1, None], (c, n)).copy()
+        if scen.spot_shocks:
+            for i, sk in enumerate(spot_keys):
+                if sk in scen.spot_shocks:
+                    mat[:, i] = scen.spot_shocks[sk][s0:s1]
+        return np.ascontiguousarray(np.maximum(1e-8, 1.0 + mat), dtype=np.float64)
+
+    @staticmethod
+    def _mat_vol(base_vol: np.ndarray, vol_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+        mat = base_vol[None, :] * (1.0 + scen.vol_rel_shift[s0:s1, None]) + scen.vol_shift[s0:s1, None]
+        if scen.vol_shifts:
+            for i, vk in enumerate(vol_keys):
+                if vk in scen.vol_shifts:
+                    mat[:, i] += scen.vol_shifts[vk][s0:s1]
+        return np.ascontiguousarray(np.maximum(1e-6, mat), dtype=np.float64)
+
+    @staticmethod
+    def _mat_spread_shift(credit_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+        c = s1 - s0
+        n = len(credit_keys)
+        mat = np.broadcast_to(scen.spread_shift[s0:s1, None], (c, n)).copy()
+        if scen.spread_shifts:
+            for i, ck in enumerate(credit_keys):
+                if ck in scen.spread_shifts:
+                    mat[:, i] += scen.spread_shifts[ck][s0:s1]
+        return np.ascontiguousarray(mat, dtype=np.float64)
+
+    def _fill_fixed_income(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
         if self.fixed_income is None or self.fi_indices is None:
             return
-        pu_fi, pv_fi, _, _, _, dv01_fi, _ = self.fixed_income.price_arrays(rate_shift=shift)
+        if shock.is_zero():
+            pu_fi, pv_fi, _, _, _, dv01_fi, _ = self.fixed_income.price_arrays(rate_shift=0.0)
+        else:
+            pu_fi, pv_fi, _, _, _, dv01_fi, _ = self.fixed_income.price_with_shock(shock, return_df=False)
         idx = self.fi_indices
         pu_all[idx], pv_all[idx], dv01_all[idx] = pu_fi, pv_fi, dv01_fi
 
-    def _fill_futures(self, shift: float, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
+    def _fill_cds(
+        self,
+        shock: MarketShock,
+        pu_all: np.ndarray,
+        pv_all: np.ndarray,
+        dv01_all: np.ndarray,
+        cs01_all: Optional[np.ndarray] = None,
+    ) -> None:
+        if self.cds_soa is None:
+            return
+        c = self.cds_soa
+        n_c = len(c["indices"])
+        r_sh = self._vec_rate_shift(c["curve_keys"], shock, tenors=c["t_prot_end"] * 365.0)
+        sp_sh = self._vec_spread_shift(c["credit_keys"], shock)
+        rec_sh = np.full(n_c, float(shock.recovery_shift), dtype=np.float64)
+        cl_npv, _, cs01_c, irdv_c, _, _ = price_cds_batch(
+            c["notional_eff"],
+            c["running_coupon"],
+            c["recovery_rate"],
+            c["side_sign"],
+            c["t_prot_start"],
+            c["t_prot_end"],
+            c["t_settle"],
+            c["acc_alpha"],
+            c["base_par_spread"],
+            c["accrued_on_default"],
+            c["half_day_bias"],
+            c["sched_offsets"],
+            c["sched_t_start"],
+            c["sched_t_end"],
+            c["sched_alpha"],
+            c["df_offsets"],
+            c["df_t_grid"],
+            c["df_vals"],
+            c["hz_offsets"],
+            c["hz_t_nodes"],
+            c["hz_lambdas"],
+            r_sh,
+            sp_sh,
+            rec_sh,
+            True,
+        )
+        idx, qty = c["indices"], c["qty"]
+        pu_all[idx] = cl_npv
+        pv_all[idx] = cl_npv * qty
+        dv01_all[idx] = irdv_c * qty
+        if cs01_all is not None:
+            cs01_all[idx] = cs01_c * qty
+
+    def _fill_futures(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
         if self.di1_soa is not None:
             d = self.di1_soa
-            pus, dv01s = price_di1_batch(d["rates"] + shift, d["dus"], d["qty"])
+            r_sh = self._vec_rate_shift(d["curve_keys"], shock, tenors=d["dus"].astype(np.float64), base_rates=d["rates"])
+            pus, dv01s = price_di1_batch(d["rates"] + r_sh, d["dus"], d["qty"])
             idx = d["indices"]
             pu_all[idx], pv_all[idx], dv01_all[idx] = pus, pus * d["qty"], dv01s
 
         if self.sofr_soa is not None:
             s = self.sofr_soa
+            r_sh = self._vec_rate_shift(s["curve_keys"], shock, tenors=s["t2"] * 365.0)
             df_end = s["df_end"]
-            if shift != 0.0:
+            if np.any(r_sh != 0.0):
                 df_end = s["df_start"] / np.maximum(
-                    1e-12, (s["df_start"] / np.maximum(1e-15, s["df_end"])) + shift * s["tau"]
+                    1e-12, (s["df_start"] / np.maximum(1e-15, s["df_end"])) + r_sh * s["tau"]
                 )
             _, prices_s, _, dv01_s = price_sofr_futures_batch(
                 s["t1"], s["t2"], s["df_start"], df_end, s["accrued"],
@@ -329,8 +665,12 @@ class CompiledPortfolio:
         for idx, pos in self.ust_futures_items:
             fut: USTreasuryFuture = pos["instrument"]
             qty = float(pos.get("contracts", pos.get("quantity", 1.0)))
-            repo_r = pos.get("repo_rate", 0.045)
-            basket, mkt_p, deliv_dt = pos.get("basket"), pos.get("market_prices"), pos.get("delivery_date")
+            deliv_ref = pos.get("delivery_date")
+            deliv_dt = pd.to_datetime(deliv_ref).date() if deliv_ref is not None else fut.delivery_date
+            t_q = np.array([max(1.0, float((deliv_dt - self.base_date).days))], dtype=np.float64)
+            r_sh_u = float(self._vec_rate_shift([str(pos.get("curve_key", "default"))], shock, tenors=t_q)[0])
+            repo_r = float(pos.get("repo_rate", 0.045)) + r_sh_u
+            basket, mkt_p = pos.get("basket"), pos.get("market_prices")
             px_fut = pos.get("futures_price")
             if px_fut is None:
                 px_fut = fut.fair_price(self.base_date, repo_rate=repo_r, basket=basket, market_prices=mkt_p, delivery_date=deliv_dt)
@@ -340,71 +680,136 @@ class CompiledPortfolio:
             pv_unit = float(px_fut) * (fut.contract_size / 100.0)
             pu_all[idx], pv_all[idx], dv01_all[idx] = pv_unit, pv_unit * qty, float(ctd["future_dv01"]) * qty
 
-    def _fill_options(self, shift: float, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
+    def _fill_options(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
         if self.bsm_soa is not None:
             o = self.bsm_soa
-            r_eff = o["r"] + shift if shift != 0.0 else o["r"]
+            r_eff = o["r"] + self._vec_rate_shift(o["curve_keys"], shock, tenors=o["T"] * 252.0, base_rates=o["r"])
+            s_eff = o["S"] * self._vec_spot_mult(o["spot_keys"], o["is_fx"], shock)
+            sig_eff = self._vec_vol(o["sigma"], o["vol_keys"], shock)
             pb, _, _, _, _, rb = price_options_batch(
-                o["is_call"], o["is_american"], o["S"], o["K"], r_eff, o["q"], o["T"], o["sigma"], o["crr_steps"]
+                o["is_call"], o["is_american"], s_eff, o["K"], r_eff, o["q"], o["T"], sig_eff, o["crr_steps"]
             )
             idx, qty = o["indices"], o["qty"]
             pu_all[idx], pv_all[idx], dv01_all[idx] = pb, pb * qty, rb * qty * 1e-4
 
         if self.b76_soa is not None:
             b7 = self.b76_soa
-            r_eff = b7["r"] + shift if shift != 0.0 else b7["r"]
-            f_eff = np.where(b7["is_idi"] != 0, b7["spot_idi"] * np.exp(r_eff * b7["T"]), b7["F"]) if (shift != 0.0 and np.any(b7["is_idi"])) else b7["F"]
-            pb, _, _, _, _, rb = price_black76_batch(b7["is_call"], f_eff, b7["K"], r_eff, b7["T"], b7["sigma"], b7["scale"])
+            r_sh = self._vec_rate_shift(b7["curve_keys"], shock, tenors=b7["T"] * 252.0, base_rates=b7["r"])
+            r_eff = b7["r"] + r_sh
+            sp_mult = self._vec_spot_mult(b7["spot_keys"], None, shock)
+            sig_eff = self._vec_vol(b7["sigma"], b7["vol_keys"], shock)
+            f_eff = np.where(b7["is_idi"] != 0, b7["spot_idi"] * sp_mult * np.exp(r_eff * b7["T"]), b7["F"])
+            pb, _, _, _, _, rb = price_black76_batch(b7["is_call"], f_eff, b7["K"], r_eff, b7["T"], sig_eff, b7["scale"])
             idx, qty = b7["indices"], b7["qty"]
             pu_all[idx], pv_all[idx], dv01_all[idx] = pb, pb * qty, rb * qty * 1e-4
 
         if self.options_items:
             from bz_pricing.instruments.options import price_options_portfolio
             opt_idx = np.asarray([ix for ix, _ in self.options_items], dtype=np.int32)
-            df_opt = price_options_portfolio([p for _, p in self.options_items], self.base_date)
+            opt_pos = [self._shock_option_pos(p, shock, self.base_date) for _, p in self.options_items] if not shock.is_zero() else [p for _, p in self.options_items]
+            df_opt = price_options_portfolio(opt_pos, self.base_date)
             pu_all[opt_idx] = df_opt["price"].to_numpy(dtype=np.float64)
             pv_all[opt_idx] = df_opt["mtm"].to_numpy(dtype=np.float64)
             dv01_all[opt_idx] = df_opt["rho"].to_numpy(dtype=np.float64) * df_opt["quantity"].to_numpy(dtype=np.float64) * 1e-4
 
-    def _fill_swaptions(self, shift: float, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
+    @classmethod
+    def _shock_option_pos(cls, pos: Dict[str, Any], shock: MarketShock, base_date: Optional[datetime.date] = None) -> Dict[str, Any]:
+        out = dict(pos)
+        inst = pos["instrument"]
+        tk = str(pos.get("ticker", getattr(inst, "ticker", "")))
+        sk = str(pos.get("spot_key", pos.get("underlying", tk)))
+        vk = str(pos.get("vol_key", pos.get("underlying", tk)))
+        ck = str(pos.get("curve_key", "default"))
+
+        t_q = None
+        if base_date is not None and hasattr(inst, "du"):
+            t_q = np.array([max(1.0, float(inst.du(base_date)))], dtype=np.float64)
+        elif base_date is not None and hasattr(inst, "maturity_date"):
+            t_q = np.array([max(1.0, float((inst.maturity_date - base_date).days))], dtype=np.float64)
+        pre_src = out.get("pre_rate_or_curve")
+        if shock.curve_shifts and ck in shock.curve_shifts and isinstance(shock.curve_shifts[ck], Curve):
+            if isinstance(pre_src, Curve):
+                out["pre_rate_or_curve"] = shock.curve_shifts[ck]
+            else:
+                r_sh = float(shock.curve_shifts[ck].get_rate(float(t_q[0]) if t_q is not None else 252.0)) - (float(pre_src) if isinstance(pre_src, (int, float)) else 0.0)
+                if isinstance(pre_src, (int, float)):
+                    out["pre_rate_or_curve"] = float(pre_src) + r_sh
+        else:
+            r_sh = float(cls._vec_rate_shift([ck], shock, tenors=t_q)[0])
+            if isinstance(pre_src, (int, float)) and r_sh != 0.0:
+                out["pre_rate_or_curve"] = float(pre_src) + r_sh
+            elif isinstance(pre_src, Curve) and r_sh != 0.0:
+                from bz_pricing.core.curves import AdditiveCurve, FlatCurve
+                out["pre_rate_or_curve"] = AdditiveCurve([pre_src, FlatCurve(r_sh)])
+        if "spot" in out:
+            ret_s = float(shock.spot_shocks[sk]) if (shock.spot_shocks and sk in shock.spot_shocks) else float(shock.equity_shock)
+            out["spot"] = max(1e-8, float(out["spot"]) * (1.0 + ret_s))
+        if "spot_ptax" in out:
+            ret_fx = float(shock.spot_shocks[sk]) if (shock.spot_shocks and sk in shock.spot_shocks) else float(shock.fx_shock)
+            out["spot_ptax"] = max(1e-8, float(out["spot_ptax"]) * (1.0 + ret_fx))
+        if isinstance(out.get("vol"), (int, float)):
+            v_add = float(shock.vol_shift) + float(shock.vol_shifts.get(vk, 0.0) if shock.vol_shifts else 0.0)
+            out["vol"] = max(1e-6, float(out["vol"]) * (1.0 + float(shock.vol_rel_shift)) + v_add)
+        return out
+
+    def _fill_swaptions(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
         if self.swaption_soa is None:
             return
         for model_key, blk in (("bachelier", self.swaption_soa.get("bachelier")), ("black76", self.swaption_soa.get("black76"))):
             if blk is None:
                 continue
-            f_shifted = blk["F"] + shift
+            f_shifted = blk["F"] + self._vec_rate_shift(blk["curve_keys"], shock, tenors=blk.get("tenor_days"))
+            vol_eff = self._vec_vol(blk["vol"], blk["vol_keys"], shock)
             if model_key == "bachelier":
-                bp, bd, _, _, _ = price_bachelier_batch(blk["is_call"], f_shifted, blk["K"], blk["df"], blk["T"], blk["vol"], blk["scale"])
+                bp, bd, _, _, _ = price_bachelier_batch(blk["is_call"], f_shifted, blk["K"], blk["df"], blk["T"], vol_eff, blk["scale"])
             else:
-                bp, bd, _, _, _, _ = price_black76_batch(blk["is_call"], np.maximum(1e-8, f_shifted), blk["K"], blk["zeros"], blk["T"], blk["vol"], blk["scale"])
+                bp, bd, _, _, _, _ = price_black76_batch(blk["is_call"], np.maximum(1e-8, f_shifted), blk["K"], blk["zeros"], blk["T"], vol_eff, blk["scale"])
             idx, qty = blk["indices"], blk["qty"]
             pu_all[idx], pv_all[idx], dv01_all[idx] = bp, bp * qty, bd * qty * 1e-4
 
-    def _fill_capfloors(self, shift: float, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
+    def _fill_capfloors(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
         if self.capfloor_soa is None:
             return
         for model_key, blk in (("bachelier", self.capfloor_soa.get("bachelier")), ("black76", self.capfloor_soa.get("black76"))):
             if blk is None:
                 continue
-            f_shifted = blk["F"] + shift
-            if model_key == "bachelier":
-                cp_p, cp_d, _, _, _ = price_bachelier_batch(blk["is_call"], f_shifted, blk["K"], blk["df_pay"], blk["t_fix"], blk["vol"], blk["scale"])
+            offsets = blk["offsets"]
+            counts = np.diff(offsets)
+            if len(counts) > 0:
+                caplet_cks = [ck for ck, cnt in zip(blk["curve_keys"], counts) for _ in range(int(cnt))]
+                r_sh_cap = self._vec_rate_shift(caplet_cks, shock, tenors=blk.get("tenor_days"))
             else:
-                cp_p, cp_d, _, _, _, _ = price_black76_batch(blk["is_call"], np.maximum(1e-8, f_shifted), blk["K"], blk["zeros"], blk["t_fix"], blk["vol"], blk["scale"])
+                r_sh_cap = np.empty(0, dtype=np.float64)
+            v_add_cap = np.repeat(
+                np.array([float(shock.vol_shift) + float(shock.vol_shifts.get(vk, 0.0) if shock.vol_shifts else 0.0) for vk in blk["vol_keys"]], dtype=np.float64),
+                counts,
+            ) if len(counts) > 0 else np.empty(0, dtype=np.float64)
+            f_shifted = blk["F"] + r_sh_cap
+            vol_eff = np.maximum(1e-6, blk["vol"] * (1.0 + float(shock.vol_rel_shift)) + v_add_cap)
+            if model_key == "bachelier":
+                cp_p, cp_d, _, _, _ = price_bachelier_batch(blk["is_call"], f_shifted, blk["K"], blk["df_pay"], blk["t_fix"], vol_eff, blk["scale"])
+            else:
+                cp_p, cp_d, _, _, _, _ = price_black76_batch(blk["is_call"], np.maximum(1e-8, f_shifted), blk["K"], blk["zeros"], blk["t_fix"], vol_eff, blk["scale"])
                 cp_p = cp_p * blk["df_pay"]
                 cp_d = cp_d * blk["df_pay"]
 
-            offsets = blk["offsets"]
             cap_pu = np.add.reduceat(cp_p, offsets[:-1]) if len(offsets) > 1 else np.empty(0, dtype=np.float64)
             cap_dl = np.add.reduceat(cp_d, offsets[:-1]) if len(offsets) > 1 else np.empty(0, dtype=np.float64)
             idx, qty = blk["indices"], blk["qty"]
             pu_all[idx], pv_all[idx], dv01_all[idx] = cap_pu, cap_pu * qty, cap_dl * qty * 1e-4
 
-    def _fill_custom(self, shift: float, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
+    def _fill_custom(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
+        shift = float(shock.rate_shift)
         for batch_fn, batch_items in self.custom_batches:
             b_idx = np.asarray([ix for ix, _ in batch_items], dtype=np.int32)
             b_pos = [p for _, p in batch_items]
-            df_b = batch_fn(b_pos, self.base_date, rate_shift=shift) if "rate_shift" in inspect.signature(batch_fn).parameters else batch_fn(b_pos, self.base_date)
+            sig_p = inspect.signature(batch_fn).parameters
+            if "shock" in sig_p:
+                df_b = batch_fn(b_pos, self.base_date, shock=shock)
+            elif "rate_shift" in sig_p:
+                df_b = batch_fn(b_pos, self.base_date, rate_shift=shift)
+            else:
+                df_b = batch_fn(b_pos, self.base_date)
             pu_all[b_idx] = df_b["pu"].to_numpy(dtype=np.float64)
             pv_all[b_idx] = df_b["pv_total"].to_numpy(dtype=np.float64)
             if "dv01_total" in df_b.columns:
@@ -414,7 +819,12 @@ class CompiledPortfolio:
             row = eval_duck_typed(pos, self.base_date, rate_shift=shift)
             pu_all[idx], pv_all[idx], dv01_all[idx] = float(row["pu"]), float(row["pv_total"]), float(row["dv01_total"])
 
-    def _eval_arrays(self, rate_shift: float = 0.0) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _eval_arrays(
+        self,
+        rate_shift: float = 0.0,
+        shock: Optional[Union[MarketShock, Dict[str, Any]]] = None,
+        cs01_out: Optional[np.ndarray] = None,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Avalia todos os blocos compilados diretamente em arrays NumPy sem alocar DataFrames."""
         n = self.n_positions
         pu_all = np.zeros(n, dtype=np.float64)
@@ -423,24 +833,33 @@ class CompiledPortfolio:
         if n == 0:
             return pu_all, pv_all, dv01_all
 
-        shift = float(rate_shift)
-        self._fill_fixed_income(shift, pu_all, pv_all, dv01_all)
-        self._fill_futures(shift, pu_all, pv_all, dv01_all)
-        self._fill_options(shift, pu_all, pv_all, dv01_all)
-        self._fill_swaptions(shift, pu_all, pv_all, dv01_all)
-        self._fill_capfloors(shift, pu_all, pv_all, dv01_all)
-        self._fill_custom(shift, pu_all, pv_all, dv01_all)
+        sh = self._coerce_shock(rate_shift, shock)
+        self._fill_fixed_income(sh, pu_all, pv_all, dv01_all)
+        self._fill_cds(sh, pu_all, pv_all, dv01_all, cs01_all=cs01_out)
+        self._fill_futures(sh, pu_all, pv_all, dv01_all)
+        self._fill_options(sh, pu_all, pv_all, dv01_all)
+        self._fill_swaptions(sh, pu_all, pv_all, dv01_all)
+        self._fill_capfloors(sh, pu_all, pv_all, dv01_all)
+        self._fill_custom(sh, pu_all, pv_all, dv01_all)
         return pu_all, pv_all, dv01_all
 
-    def price_arrays(self, rate_shift: float = 0.0) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def price_arrays(
+        self,
+        rate_shift: float = 0.0,
+        shock: Optional[Union[MarketShock, Dict[str, Any]]] = None,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Retorna `(pu, pv_total, dv01_total)` em arrays NumPy contíguos sem DataFrame."""
-        return self._eval_arrays(rate_shift=rate_shift)
+        return self._eval_arrays(rate_shift=rate_shift, shock=shock)
 
-    def price(self, rate_shift: float = 0.0) -> pd.DataFrame:
+    def price(
+        self,
+        rate_shift: float = 0.0,
+        shock: Optional[Union[MarketShock, Dict[str, Any]]] = None,
+    ) -> pd.DataFrame:
         """Avalia todos os blocos compilados em Cython mantendo a ordem de entrada da carteira."""
         if self.n_positions == 0:
             return pd.DataFrame(columns=["ticker", "classe", "quantity", "pu", "pv_total", "dv01_total"])
-        pu_all, pv_all, dv01_all = self._eval_arrays(rate_shift=rate_shift)
+        pu_all, pv_all, dv01_all = self._eval_arrays(rate_shift=rate_shift, shock=shock)
         return pd.DataFrame({
             "ticker": self.tickers,
             "classe": self.classes,
@@ -450,25 +869,324 @@ class CompiledPortfolio:
             "dv01_total": dv01_all,
         })
 
-    def stress_parallel(self, shifts: Sequence[float]) -> Dict[str, Any]:
-        """Avalia choques paralelos sem alocar DataFrames por cenário."""
-        shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
-        n_scen = len(shifts_arr)
-        pv_mat = np.empty((n_scen, self.n_positions), dtype=np.float64)
-        totals = np.empty(n_scen, dtype=np.float64)
+    def price_with_shock(self, shock: Union[MarketShock, Dict[str, Any]]) -> pd.DataFrame:
+        """Retorna comparação entre o valuation base e o cenário de choque com PnL, DV01 e CS01."""
+        sh = self._coerce_shock(0.0, shock)
+        if self.n_positions == 0:
+            return pd.DataFrame(
+                columns=["ticker", "classe", "quantity", "base_pu", "shocked_pu", "base_pv", "shocked_pv", "pnl", "dv01_total", "cs01_total"]
+            )
+        base_pu, base_pv, _ = self._eval_arrays(0.0)
+        cs01_sh = np.zeros(self.n_positions, dtype=np.float64)
+        sh_pu, sh_pv, sh_dv01 = self._eval_arrays(shock=sh, cs01_out=cs01_sh)
+        return pd.DataFrame({
+            "ticker": self.tickers,
+            "classe": self.classes,
+            "quantity": self.quantities,
+            "base_pu": base_pu,
+            "shocked_pu": sh_pu,
+            "base_pv": base_pv,
+            "shocked_pv": sh_pv,
+            "pnl": sh_pv - base_pv,
+            "dv01_total": sh_dv01,
+            "cs01_total": cs01_sh,
+        })
+
+    def _run_scenarios_chunk(self, scen: ScenarioSet, pv_mat: np.ndarray, s0: int, s1: int) -> None:
+        c = s1 - s0
+
+        if self.cds_soa is not None:
+            cs = self.cds_soa
+            r_mat = self._mat_rate_shift(cs["curve_keys"], scen, s0, s1)
+            sp_mat = self._mat_spread_shift(cs["credit_keys"], scen, s0, s1)
+            rec_mat = np.broadcast_to(scen.recovery_shift[s0:s1, None], (c, len(cs["indices"]))).copy()
+            cd_mat, _ = price_cds_scenarios_batch(
+                cs["notional_eff"], cs["qty"], cs["running_coupon"], cs["recovery_rate"], cs["side_sign"],
+                cs["t_prot_start"], cs["t_prot_end"], cs["t_settle"], cs["acc_alpha"], cs["base_par_spread"],
+                cs["accrued_on_default"], cs["half_day_bias"],
+                cs["sched_offsets"], cs["sched_t_start"], cs["sched_t_end"], cs["sched_alpha"],
+                cs["df_offsets"], cs["df_t_grid"], cs["df_vals"],
+                cs["hz_offsets"], cs["hz_t_nodes"], cs["hz_lambdas"],
+                r_mat, sp_mat, np.ascontiguousarray(rec_mat, dtype=np.float64),
+            )
+            pv_mat[s0:s1, cs["indices"]] = cd_mat
+
+        if self.di1_soa is not None:
+            d = self.di1_soa
+            n_d = len(d["indices"])
+            r_mat = self._mat_rate_shift(d["curve_keys"], scen, s0, s1)
+            rates_flat = np.ascontiguousarray((d["rates"][None, :] + r_mat).ravel(), dtype=np.float64)
+            dus_flat = np.tile(d["dus"], c)
+            qty_flat = np.tile(d["qty"], c)
+            pus_flat, _ = price_di1_batch(rates_flat, dus_flat, qty_flat)
+            pv_mat[s0:s1, d["indices"]] = pus_flat.reshape(c, n_d) * d["qty"][None, :]
+
+        if self.sofr_soa is not None:
+            sf = self.sofr_soa
+            n_sf = len(sf["indices"])
+            r_mat = self._mat_rate_shift(sf["curve_keys"], scen, s0, s1)
+            df_end_mat = sf["df_start"][None, :] / np.maximum(
+                1e-12, (sf["df_start"][None, :] / np.maximum(1e-15, sf["df_end"][None, :])) + r_mat * sf["tau"][None, :]
+            )
+            _, px_sf, _, _ = price_sofr_futures_batch(
+                np.tile(sf["t1"], c),
+                np.tile(sf["t2"], c),
+                np.tile(sf["df_start"], c),
+                np.ascontiguousarray(df_end_mat.ravel(), dtype=np.float64),
+                np.tile(sf["accrued"], c),
+                np.tile(sf["sigma_n"], c),
+                np.tile(sf["is_sr1"], c),
+                np.tile(sf["mult"], c),
+                np.tile(sf["qty"], c),
+                0.0,
+                np.tile(sf["tau"], c),
+            )
+            pv_mat[s0:s1, sf["indices"]] = px_sf.reshape(c, n_sf) * (sf["mult"] * sf["qty"])[None, :]
+
+        if self.bsm_soa is not None:
+            o = self.bsm_soa
+            n_o = len(o["indices"])
+            r_mat = o["r"][None, :] + self._mat_rate_shift(o["curve_keys"], scen, s0, s1)
+            s_mat = o["S"][None, :] * self._mat_spot_mult(o["spot_keys"], o["is_fx"], scen, s0, s1)
+            sig_mat = self._mat_vol(o["sigma"], o["vol_keys"], scen, s0, s1)
+            pb, _, _, _, _, _ = price_options_batch(
+                np.tile(o["is_call"], c),
+                np.tile(o["is_american"], c),
+                np.ascontiguousarray(s_mat.ravel(), dtype=np.float64),
+                np.tile(o["K"], c),
+                np.ascontiguousarray(r_mat.ravel(), dtype=np.float64),
+                np.tile(o["q"], c),
+                np.tile(o["T"], c),
+                np.ascontiguousarray(sig_mat.ravel(), dtype=np.float64),
+                o["crr_steps"],
+            )
+            pv_mat[s0:s1, o["indices"]] = pb.reshape(c, n_o) * o["qty"][None, :]
+
+        if self.b76_soa is not None:
+            b7 = self.b76_soa
+            n_b7 = len(b7["indices"])
+            r_mat = b7["r"][None, :] + self._mat_rate_shift(b7["curve_keys"], scen, s0, s1)
+            sp_mat = self._mat_spot_mult(b7["spot_keys"], None, scen, s0, s1)
+            sig_mat = self._mat_vol(b7["sigma"], b7["vol_keys"], scen, s0, s1)
+            f_mat = np.where(
+                b7["is_idi"][None, :] != 0,
+                b7["spot_idi"][None, :] * sp_mat * np.exp(r_mat * b7["T"][None, :]),
+                b7["F"][None, :],
+            )
+            pb, _, _, _, _, _ = price_black76_batch(
+                np.tile(b7["is_call"], c),
+                np.ascontiguousarray(f_mat.ravel(), dtype=np.float64),
+                np.tile(b7["K"], c),
+                np.ascontiguousarray(r_mat.ravel(), dtype=np.float64),
+                np.tile(b7["T"], c),
+                np.ascontiguousarray(sig_mat.ravel(), dtype=np.float64),
+                np.tile(b7["scale"], c),
+            )
+            pv_mat[s0:s1, b7["indices"]] = pb.reshape(c, n_b7) * b7["qty"][None, :]
+
+        if self.swaption_soa is not None:
+            for model_key, blk in (("bachelier", self.swaption_soa.get("bachelier")), ("black76", self.swaption_soa.get("black76"))):
+                if blk is None:
+                    continue
+                n_sw = len(blk["indices"])
+                f_mat = blk["F"][None, :] + self._mat_rate_shift(blk["curve_keys"], scen, s0, s1)
+                v_mat = self._mat_vol(blk["vol"], blk["vol_keys"], scen, s0, s1)
+                if model_key == "bachelier":
+                    bp, _, _, _, _ = price_bachelier_batch(
+                        np.tile(blk["is_call"], c),
+                        np.ascontiguousarray(f_mat.ravel(), dtype=np.float64),
+                        np.tile(blk["K"], c),
+                        np.tile(blk["df"], c),
+                        np.tile(blk["T"], c),
+                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
+                        np.tile(blk["scale"], c),
+                    )
+                else:
+                    bp, _, _, _, _, _ = price_black76_batch(
+                        np.tile(blk["is_call"], c),
+                        np.ascontiguousarray(np.maximum(1e-8, f_mat).ravel(), dtype=np.float64),
+                        np.tile(blk["K"], c),
+                        np.tile(blk["zeros"], c),
+                        np.tile(blk["T"], c),
+                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
+                        np.tile(blk["scale"], c),
+                    )
+                pv_mat[s0:s1, blk["indices"]] = bp.reshape(c, n_sw) * blk["qty"][None, :]
+
+        if self.capfloor_soa is not None:
+            for model_key, blk in (("bachelier", self.capfloor_soa.get("bachelier")), ("black76", self.capfloor_soa.get("black76"))):
+                if blk is None or len(blk["indices"]) == 0:
+                    continue
+                offsets = blk["offsets"]
+                counts = np.diff(offsets)
+                n_cf_pos = len(blk["indices"])
+                n_caplets = len(blk["F"])
+                r_mat = np.repeat(self._mat_rate_shift(blk["curve_keys"], scen, s0, s1), counts, axis=1)
+                v_add = scen.vol_shift[s0:s1, None] + np.zeros((c, n_cf_pos), dtype=np.float64)
+                if scen.vol_shifts:
+                    for i_v, vk in enumerate(blk["vol_keys"]):
+                        if vk in scen.vol_shifts:
+                            v_add[:, i_v] += scen.vol_shifts[vk][s0:s1]
+                v_rel = scen.vol_rel_shift[s0:s1, None]
+                v_add_cap = np.repeat(v_add, counts, axis=1)
+                f_mat = blk["F"][None, :] + r_mat
+                v_mat = np.maximum(1e-6, blk["vol"][None, :] * (1.0 + v_rel) + v_add_cap)
+                if model_key == "bachelier":
+                    cp_p, _, _, _, _ = price_bachelier_batch(
+                        np.tile(blk["is_call"], c),
+                        np.ascontiguousarray(f_mat.ravel(), dtype=np.float64),
+                        np.tile(blk["K"], c),
+                        np.tile(blk["df_pay"], c),
+                        np.tile(blk["t_fix"], c),
+                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
+                        np.tile(blk["scale"], c),
+                    )
+                else:
+                    cp_p, _, _, _, _, _ = price_black76_batch(
+                        np.tile(blk["is_call"], c),
+                        np.ascontiguousarray(np.maximum(1e-8, f_mat).ravel(), dtype=np.float64),
+                        np.tile(blk["K"], c),
+                        np.tile(blk["zeros"], c),
+                        np.tile(blk["t_fix"], c),
+                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
+                        np.tile(blk["scale"], c),
+                    )
+                    cp_p = cp_p * np.tile(blk["df_pay"], c)
+                cap_mat = np.add.reduceat(cp_p.reshape(c, n_caplets), offsets[:-1], axis=1)
+                pv_mat[s0:s1, blk["indices"]] = cap_mat * blk["qty"][None, :]
+
+    def _run_scenarios_vectorized(
+        self,
+        scen: ScenarioSet,
+        pv_mat: np.ndarray,
+        chunk_size: int = 1024,
+        n_jobs: int = 1,
+    ) -> None:
+        import os as _os
+        from concurrent.futures import ThreadPoolExecutor
+
+        m = scen.n_scenarios
+        workers = (_os.cpu_count() or 1) if int(n_jobs) == -1 else max(1, int(n_jobs))
+
+        def _exec_non_fi():
+            if workers > 1 and m >= 128:
+                eff_chunk = max(64, min(chunk_size, (m + workers - 1) // workers))
+                ranges = [(s0, min(m, s0 + eff_chunk)) for s0 in range(0, m, eff_chunk)]
+                with ThreadPoolExecutor(max_workers=min(workers, len(ranges))) as pool:
+                    list(pool.map(lambda r: self._run_scenarios_chunk(scen, pv_mat, r[0], r[1]), ranges))
+            else:
+                for s0 in range(0, m, chunk_size):
+                    self._run_scenarios_chunk(scen, pv_mat, s0, min(m, s0 + chunk_size))
+
+        if self.fixed_income is not None and self.fi_indices is not None:
+            fi_res = self.fixed_income.stress_scenarios(scen)
+            pv_mat[:, self.fi_indices] = fi_res["pv_matrix"]
+
+        _exec_non_fi()
+
+        has_fallback = bool(self.options_items or self.ust_futures_items or self.custom_batches or self.duck_items)
+        if has_fallback:
+            for s_idx in range(m):
+                sh_s = MarketShock(
+                    name=scen.names[s_idx],
+                    rate_shift=float(scen.rate_shift[s_idx]),
+                    curve_shifts={k: float(v[s_idx]) for k, v in scen.curve_shifts.items()} or None,
+                    spread_shift=float(scen.spread_shift[s_idx]),
+                    spread_shifts={k: float(v[s_idx]) for k, v in scen.spread_shifts.items()} or None,
+                    equity_shock=float(scen.equity_shock[s_idx]),
+                    fx_shock=float(scen.fx_shock[s_idx]),
+                    spot_shocks={k: float(v[s_idx]) for k, v in scen.spot_shocks.items()} or None,
+                    vol_shift=float(scen.vol_shift[s_idx]),
+                    vol_rel_shift=float(scen.vol_rel_shift[s_idx]),
+                    vol_shifts={k: float(v[s_idx]) for k, v in scen.vol_shifts.items()} or None,
+                    recovery_shift=float(scen.recovery_shift[s_idx]),
+                )
+                self._fill_options_exotic_and_other(sh_s, pv_mat[s_idx])
+
+    def _fill_options_exotic_and_other(self, shock: MarketShock, pv_row: np.ndarray) -> None:
+        dummy_pu = np.empty(self.n_positions, dtype=np.float64)
+        dummy_dv = np.empty(self.n_positions, dtype=np.float64)
+        if self.options_items:
+            from bz_pricing.instruments.options import price_options_portfolio
+            opt_idx = np.asarray([ix for ix, _ in self.options_items], dtype=np.int32)
+            opt_pos = [self._shock_option_pos(p, shock, self.base_date) for _, p in self.options_items]
+            df_opt = price_options_portfolio(opt_pos, self.base_date)
+            pv_row[opt_idx] = df_opt["mtm"].to_numpy(dtype=np.float64)
+        if self.ust_futures_items:
+            for idx, pos in self.ust_futures_items:
+                fut: USTreasuryFuture = pos["instrument"]
+                qty = float(pos.get("contracts", pos.get("quantity", 1.0)))
+                repo_r = float(pos.get("repo_rate", 0.045)) + float(shock.rate_shift)
+                px_fut = pos.get("futures_price")
+                if px_fut is None:
+                    px_fut = fut.fair_price(self.base_date, repo_rate=repo_r, basket=pos.get("basket"), market_prices=pos.get("market_prices"), delivery_date=pos.get("delivery_date"))
+                pv_row[idx] = float(px_fut) * (fut.contract_size / 100.0) * qty
+        if self.custom_batches or self.duck_items:
+            self._fill_custom(shock, dummy_pu, pv_row, dummy_dv)
+
+    def stress_scenarios(
+        self,
+        scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
+        chunk_size: int = 1024,
+        n_jobs: int = 1,
+    ) -> Dict[str, Any]:
+        """Executa estresse multi-fator com reprecificação integral em lotes Cython (`nogil`) sem DataFrames por cenário."""
+        scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
+        m = scen_set.n_scenarios
         _, base_pv_vec, _ = self._eval_arrays(0.0)
         base_pv = float(np.sum(base_pv_vec))
-        for i, sh in enumerate(shifts_arr):
-            _, pv_vec, _ = self._eval_arrays(float(sh))
-            pv_mat[i, :] = pv_vec
-            totals[i] = float(np.sum(pv_vec))
+        pv_mat = np.zeros((m, self.n_positions), dtype=np.float64)
+
+        if m > 0 and self.n_positions > 0:
+            if scen_set.raw_shocks is not None:
+                for i, sh in enumerate(scen_set.raw_shocks):
+                    _, pv_vec, _ = self._eval_arrays(shock=sh)
+                    pv_mat[i, :] = pv_vec
+            else:
+                self._run_scenarios_vectorized(scen_set, pv_mat, chunk_size=chunk_size, n_jobs=n_jobs)
+
+        totals = np.sum(pv_mat, axis=1)
+        pnl_mat = pv_mat - base_pv_vec[None, :]
         return {
-            "shifts": shifts_arr,
+            "scenario_names": list(scen_set.names),
             "pv_matrix": pv_mat,
+            "pnl_matrix": pnl_mat,
             "total_pv_by_scenario": totals,
             "pnl_by_scenario": totals - base_pv,
             "base_pv": base_pv,
         }
+
+    def stress_parallel(self, shifts: Sequence[float]) -> Dict[str, Any]:
+        """Avalia choques paralelos sem alocar DataFrames por cenário."""
+        shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
+        scen_set = ScenarioSet(
+            names=[f"SHIFT_{sh}" for sh in shifts_arr],
+            rate_shift=shifts_arr,
+        )
+        res = self.stress_scenarios(scen_set)
+        res["shifts"] = shifts_arr
+        return res
+
+    def var_full_repricing(
+        self,
+        scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
+        confidence_levels: Sequence[float] = (0.95, 0.99),
+        weights: Optional[Sequence[float]] = None,
+        n_jobs: int = 1,
+    ) -> Dict[str, Any]:
+        """Calcula VaR, CVaR (Expected Shortfall) e contribuições marginais por reprecificação integral."""
+        scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
+        res_stress = self.stress_scenarios(scen_set, n_jobs=n_jobs)
+        w_use = np.asarray(weights, dtype=np.float64) / np.sum(weights) if weights is not None else scen_set.weights
+        return compute_var_metrics(
+            res_stress["pnl_matrix"],
+            res_stress["base_pv"],
+            confidence_levels=confidence_levels,
+            weights=w_use,
+            scenario_names=scen_set.names,
+            tickers=self.tickers,
+            classes=self.classes,
+        )
 
 
 def _resolve_tabular_rates(
@@ -594,7 +1312,7 @@ class PortfolioPricer:
         offsets: List[int] = [0]
         times_chunks, cf_chunks, rate_chunks = [], [], []
         bases, comps, freqs, df_trs, fl_trs, fl_is_trs, pv_trs = [], [], [], [], [], [], []
-        post_scales, fin_trs, qtys, tickers, classes, curve_keys = [], [], [], [], [], []
+        post_scales, fin_trs, qtys, tickers, classes, curve_keys, credit_keys, is_credit = [], [], [], [], [], [], [], []
 
         for idx, pos in enumerate(positions):
             inst = pos.get("instrument")
@@ -613,9 +1331,17 @@ class PortfolioPricer:
             post_scales.append(spec.post_scale)
             fin_trs.append(spec.final_trunc)
             qtys.append(float(pos.get("quantity", 1.0)))
-            tickers.append(str(pos.get("ticker", getattr(inst, "ticker", f"ASSET_{idx}"))))
+            tk = str(pos.get("ticker", getattr(inst, "ticker", f"ASSET_{idx}")))
+            tickers.append(tk)
             classes.append(str(pos.get("classe", inst.__class__.__name__ if inst is not None else "Cashflow")))
             curve_keys.append(str(pos.get("curve_key", "default")))
+            has_cred = bool(
+                isinstance(inst, (Debenture, OffshoreBond))
+                or pos.get("credit_key") is not None
+                or pos.get("has_credit_spread", False)
+            )
+            is_credit.append(1 if has_cred else 0)
+            credit_keys.append(pos.get("credit_key", pos.get("issuer", tk if has_cred else None)))
 
         return CompiledFixedIncomePortfolio(
             offsets=np.asarray(offsets, dtype=np.int32),
@@ -635,6 +1361,8 @@ class PortfolioPricer:
             post_scales=np.asarray(post_scales, dtype=np.float64),
             final_truncs=np.asarray(fin_trs, dtype=np.int32),
             curve_keys=curve_keys,
+            credit_keys=credit_keys,
+            is_credit=np.asarray(is_credit, dtype=np.int32),
         )
 
     @classmethod
@@ -733,7 +1461,7 @@ class PortfolioPricer:
         """
         base_dt = _to_date(base_date)
         fi_positions, fi_indices = [], []
-        di1_items, sofr_items, swaption_items, capfloor_items = [], [], [], []
+        di1_items, sofr_items, swaption_items, capfloor_items, cds_items = [], [], [], [], []
         bsm_items, b76_items, exotic_items, ust_fut_items, duck_items = [], [], [], [], []
         batch_groups: Dict[Callable[..., pd.DataFrame], List[Tuple[int, Dict[str, Any]]]] = {}
         tickers_all, classes_all, qtys_all = [], [], []
@@ -762,6 +1490,8 @@ class PortfolioPricer:
             if cls._supports_csr(inst, pos):
                 fi_indices.append(ix)
                 fi_positions.append(pos)
+            elif isinstance(inst, CDS):
+                cds_items.append((ix, pos))
             elif isinstance(inst, DI1Future):
                 di1_items.append((ix, pos))
             elif isinstance(inst, SOFRFuture):
@@ -799,6 +1529,7 @@ class PortfolioPricer:
             capfloor_soa=compile_capfloors_soa(capfloor_items, base_dt) if capfloor_items else None,
             bsm_soa=bsm_soa,
             b76_soa=b76_soa,
+            cds_soa=compile_cds_soa(cds_items, base_dt) if cds_items else None,
             options_items=exotic_items,
             ust_futures_items=ust_fut_items,
             custom_batches=list(batch_groups.items()),
@@ -811,9 +1542,10 @@ class PortfolioPricer:
         positions: Sequence[Dict[str, Any]],
         base_date: Union[datetime.date, str],
         rate_shift: float = 0.0,
+        shock: Optional[Union[MarketShock, Dict[str, Any]]] = None,
     ) -> pd.DataFrame:
         """
         Compila e precifica uma carteira multi-asset (renda fixa onshore/offshore, crédito privado,
-        futuros DI1/SOFR/UST, opções, swaptions, caps/floors e ativos customizados) via Cython (`nogil`).
+        CDS/CDX, futuros DI1/SOFR/UST, opções, swaptions, caps/floors e ativos customizados) via Cython (`nogil`).
         """
-        return cls.compile(positions, base_date).price(rate_shift=rate_shift)
+        return cls.compile(positions, base_date).price(rate_shift=rate_shift, shock=shock)

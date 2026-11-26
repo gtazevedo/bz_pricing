@@ -1,13 +1,16 @@
 import os
 import pandas as pd
 import datetime
+from typing import Optional
+
+from bz_pricing.data._paths import resolve_data_dir
 
 class B3DataLoader:
     """
     Carrega e consolida os dados de negociação (SPRD) com o cadastro (IN).
     """
-    def __init__(self, data_dir: str = "dados/b3"):
-        self.data_dir = data_dir
+    def __init__(self, data_dir: Optional[str] = None):
+        self.data_dir = resolve_data_dir("b3", data_dir)
         
     def load_derivatives(self, data: datetime.date, auto_download: bool = True) -> pd.DataFrame:
         """

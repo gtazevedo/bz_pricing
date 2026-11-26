@@ -179,3 +179,82 @@ cpdef tuple price_cashflow_scenarios_csr(
             out_tot[s] = scen_sum
 
     return (out_mat, out_tot)
+
+
+cpdef tuple price_cashflow_matrix_scenarios_csr(
+    int[:] offsets,
+    double[:] times,
+    double[:] cashflows,
+    double[:] rates,
+    double[:] day_count_bases,
+    int[:] compoundings,
+    int[:] freqs,
+    int[:] df_truncs,
+    int[:] flow_truncs,
+    int[:] flow_is_truncs,
+    int[:] pv_truncs,
+    double[:] quantities,
+    double[:, :] bond_rate_shifts,
+    double[:] post_scales=None,
+    int[:] final_truncs=None,
+    double[:, :] flow_rate_shifts=None,
+):
+    """
+    Reavalia uma carteira CSR de renda fixa sob cenários heterogêneos por ativo (taxas e spreads
+    por instrumento em `bond_rate_shifts` ou por fluxo em `flow_rate_shifts`) em Cython (`nogil`).
+    """
+    cdef Py_ssize_t n_bonds = offsets.shape[0] - 1
+    cdef Py_ssize_t n_scen = bond_rate_shifts.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.zeros((n_scen, n_bonds), dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] out_tot = np.zeros(n_scen, dtype=np.float64)
+
+    cdef Py_ssize_t s, k
+    cdef int idx, start_i, end_i, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
+    cdef bint fl_is_tr
+    cdef bint has_post = post_scales is not None
+    cdef bint has_fin = final_truncs is not None
+    cdef bint has_flow_sh = flow_rate_shifts is not None
+    cdef double b_shift, basis, qty, t, tau, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale, r_eff
+
+    with nogil:
+        for s in range(n_scen):
+            scen_sum = 0.0
+            for k in range(n_bonds):
+                start_i = offsets[k]
+                end_i = offsets[k + 1]
+                basis = day_count_bases[k]
+                if basis <= 0.0:
+                    basis = 252.0
+                comp = compoundings[k]
+                freq = freqs[k] if freqs[k] > 0 else 1
+                df_tr = df_truncs[k]
+                fl_tr = flow_truncs[k]
+                fl_is_tr = (flow_is_truncs[k] != 0)
+                pv_tr = pv_truncs[k]
+                fin_tr = final_truncs[k] if has_fin else -1
+                p_scale = post_scales[k] if has_post else 1.0
+                qty = quantities[k]
+                b_shift = bond_rate_shifts[s, k]
+
+                total_pv = 0.0
+                for idx in range(start_i, end_i):
+                    t = times[idx]
+                    if t <= 0.0:
+                        continue
+                    tau = t / basis
+                    r_eff = rates[idx] + b_shift
+                    if has_flow_sh:
+                        r_eff += flow_rate_shifts[s, idx]
+                    comp_f = compounding_factor_c(r_eff, tau, comp, freq, df_tr)
+                    pv_i = apply_precision_c(cashflows[idx] / comp_f, fl_tr, fl_is_tr)
+                    total_pv += pv_i
+
+                pu = apply_precision_c(total_pv, pv_tr, True)
+                if p_scale != 1.0 or fin_tr >= 0:
+                    pu = apply_precision_c(pu * p_scale, fin_tr, True)
+                pv_pos = pu * qty
+                out_mat[s, k] = pv_pos
+                scen_sum += pv_pos
+            out_tot[s] = scen_sum
+
+    return (out_mat, out_tot)

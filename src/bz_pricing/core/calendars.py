@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
+import weakref
 from typing import Dict, Optional, Sequence, Tuple, Union
 
 import bizdays
@@ -15,12 +17,16 @@ from bz_pricing.core._anbima_holidays import (
     build_uk_holidays,
     build_us_holidays,
 )
+from bz_pricing.data._paths import resolve_data_dir, resolve_ssl_verify
 
 _URL_ANBIMA_FERIADOS = "https://www.anbima.com.br/feriados/arqs/feriados_nacionais.xls"
 
-# Cache segregado por identificador de calendário para evitar colisões globais.
+# Cache segregado por identificador de calendário protegido por RLock.
+_CACHE_LOCK = threading.RLock()
 _CALENDARS_CACHE: Dict[str, bizdays.Calendar] = {}
-_CALENDAR_BIZ_ORDS_CACHE: Dict[int, Tuple[Tuple[str, int, int, int], np.ndarray]] = {}
+_CALENDAR_BIZ_ORDS_CACHE: "weakref.WeakKeyDictionary[bizdays.Calendar, Tuple[Tuple[str, int, int, int], np.ndarray]]" = (
+    weakref.WeakKeyDictionary()
+)
 _WEEKDAY_IDX = {
     "monday": 0,
     "tuesday": 1,
@@ -80,9 +86,10 @@ def _load_xls_holidays_cached(xls_path: str) -> Optional[list]:
 
 def get_calendar(
     calendar_name: str = "B3",
-    data_dir: str = "dados/b3",
+    data_dir: Optional[str] = None,
     holidays: Optional[Sequence] = None,
     allow_download: bool = False,
+    verify_ssl: Union[bool, str, None] = None,
 ) -> bizdays.Calendar:
     """
     Retorna o calendário `bizdays` solicitado sem acessar rede por padrão.
@@ -110,6 +117,7 @@ def get_calendar(
             data_dir=data_dir,
             holidays=None,
             allow_download=allow_download,
+            verify_ssl=verify_ssl,
         )
         merged = sorted(set(base_cal.holidays) | set(hol_dates))
         return bizdays.Calendar(
@@ -120,11 +128,13 @@ def get_calendar(
             name=f"{calendar_name}_CUSTOM",
         )
     if cal_key in ("B3", "ANBIMA", "BR", "BRAZIL"):
-        cache_key = f"B3::{os.path.abspath(data_dir)}"
-        if cache_key in _CALENDARS_CACHE:
-            return _CALENDARS_CACHE[cache_key]
+        resolved_dir = resolve_data_dir("b3", data_dir)
+        cache_key = f"B3::{os.path.abspath(resolved_dir)}"
+        with _CACHE_LOCK:
+            if cache_key in _CALENDARS_CACHE:
+                return _CALENDARS_CACHE[cache_key]
 
-        xls_path = os.path.join(data_dir, "feriados_nacionais.xls")
+        xls_path = os.path.join(resolved_dir, "feriados_nacionais.xls")
         holidays_dates = None
         if os.path.exists(xls_path):
             try:
@@ -135,11 +145,9 @@ def get_calendar(
         if holidays_dates is None and allow_download:
             try:
                 import requests
-                import urllib3
 
-                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-                os.makedirs(data_dir, exist_ok=True)
-                response = requests.get(_URL_ANBIMA_FERIADOS, verify=False, timeout=5)
+                os.makedirs(resolved_dir, exist_ok=True)
+                response = requests.get(_URL_ANBIMA_FERIADOS, verify=resolve_ssl_verify(verify_ssl), timeout=10)
                 if response.status_code == 200:
                     with open(xls_path, "wb") as f:
                         f.write(response.content)
@@ -151,11 +159,13 @@ def get_calendar(
             holidays_dates = _load_embedded_anbima_holidays()
 
         cal = bizdays.Calendar(holidays=holidays_dates, weekdays=["Saturday", "Sunday"], name="B3")
-        _CALENDARS_CACHE[cache_key] = cal
-        return cal
+        with _CACHE_LOCK:
+            _CALENDARS_CACHE.setdefault(cache_key, cal)
+            return _CALENDARS_CACHE[cache_key]
 
-    if cal_key in _CALENDARS_CACHE:
-        return _CALENDARS_CACHE[cal_key]
+    with _CACHE_LOCK:
+        if cal_key in _CALENDARS_CACHE:
+            return _CALENDARS_CACHE[cal_key]
 
     if cal_key in ("US", "USA", "SIFMA", "NYSE", "FED"):
         cal = bizdays.Calendar(holidays=build_us_holidays(), weekdays=["Saturday", "Sunday"], name="US")
@@ -163,11 +173,14 @@ def get_calendar(
         cal = bizdays.Calendar(holidays=build_target_holidays(), weekdays=["Saturday", "Sunday"], name="TARGET")
     elif cal_key in ("UK", "GBP", "SONIA", "LCH"):
         cal = bizdays.Calendar(holidays=build_uk_holidays(), weekdays=["Saturday", "Sunday"], name="UK")
+    elif cal_key in ("WEEKENDS", "WEEKENDSONLY", "ISDA", "NOHOLIDAYS"):
+        cal = bizdays.Calendar(holidays=[], weekdays=["Saturday", "Sunday"], name="WeekendsOnly")
     else:
         cal = bizdays.Calendar(weekdays=[], name="Actual")
 
-    _CALENDARS_CACHE[cal_key] = cal
-    return cal
+    with _CACHE_LOCK:
+        _CALENDARS_CACHE.setdefault(cal_key, cal)
+        return _CALENDARS_CACHE[cal_key]
 
 
 def _coerce_date(d: Union[datetime.date, str]) -> datetime.date:
@@ -195,9 +208,10 @@ def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndar
     start_ord = cal.startdate.toordinal()
     end_ord = cal.enddate.toordinal()
     sig = (str(cal.name), start_ord, end_ord, len(cal.holidays))
-    cached = _CALENDAR_BIZ_ORDS_CACHE.get(id(cal))
-    if cached is not None and cached[0] == sig:
-        return start_ord, end_ord, cached[1]
+    with _CACHE_LOCK:
+        cached = _CALENDAR_BIZ_ORDS_CACHE.get(cal)
+        if cached is not None and cached[0] == sig:
+            return start_ord, end_ord, cached[1]
 
     mask = np.ones(end_ord - start_ord + 1, dtype=bool)
     all_ords = np.arange(start_ord, end_ord + 1, dtype=np.int64)
@@ -215,7 +229,8 @@ def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndar
             mask[hol_ords[in_range] - start_ord] = False
 
     biz_ords = all_ords[mask]
-    _CALENDAR_BIZ_ORDS_CACHE[id(cal)] = (sig, biz_ords)
+    with _CACHE_LOCK:
+        _CALENDAR_BIZ_ORDS_CACHE[cal] = (sig, biz_ords)
     return start_ord, end_ord, biz_ords
 
 

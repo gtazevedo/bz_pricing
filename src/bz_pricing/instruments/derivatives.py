@@ -668,6 +668,67 @@ class SOFRFuture:
         self.calendar = get_calendar(calendar_name, holidays=holidays)
         self.rate_compounding = str(rate_compounding).strip().lower()
 
+    def accrued_factor_from_fixings(
+        self,
+        base_date: Union[datetime.date, str],
+        fixings: Any,
+        rate_is_percent: bool = False,
+    ) -> float:
+        """
+        Acumula fixings diários realizados de SOFR entre `start_date` e `base_date`
+        para produzir o `accrued_factor` compatível com contratos em curso (`SR3` ou `SR1`).
+        """
+        base_dt = _to_date(base_date)
+        end_cap = min(base_dt, self.end_date)
+        if end_cap <= self.start_date:
+            return 1.0
+
+        if isinstance(fixings, pd.Series):
+            s = fixings.dropna().copy()
+            s.index = pd.to_datetime(s.index).date
+            pairs = sorted(s.items(), key=lambda x: x[0])
+        elif isinstance(fixings, dict):
+            pairs = sorted(((_to_date(k), float(v)) for k, v in fixings.items()), key=lambda x: x[0])
+        elif isinstance(fixings, pd.DataFrame):
+            d_col = next((c for c in ("effectiveDate", "date", "data", "dt") if c in fixings.columns), fixings.columns[0])
+            r_col = next((c for c in ("percentRate", "rate", "taxa", "valor", "value") if c in fixings.columns), fixings.columns[-1])
+            df_tmp = fixings[[d_col, r_col]].dropna().copy()
+            pairs = sorted(
+                ((_to_date(d), float(r)) for d, r in zip(df_tmp[d_col], df_tmp[r_col])),
+                key=lambda x: x[0],
+            )
+        else:
+            pairs = sorted(((_to_date(d), float(r)) for d, r in fixings), key=lambda x: x[0])
+
+        scale = 0.01 if rate_is_percent else 1.0
+        obs = [(d, float(r) * scale) for d, r in pairs if d < end_cap]
+        if not obs:
+            return 1.0
+
+        # Seleciona fixings dentro da janela [start_date, end_cap) usando o ultimo fixing anterior como carrying se start_date for feriado/fim de semana
+        before_or_start = [x for x in obs if x[0] <= self.start_date]
+        in_win = [x for x in obs if x[0] > self.start_date]
+        seq: List[tuple] = []
+        if before_or_start:
+            seq.append((self.start_date, before_or_start[-1][1]))
+        seq.extend(in_win)
+        if not seq:
+            return 1.0
+
+        acc_comp = 1.0
+        acc_arith = 0.0
+        for idx, (d_i, r_i) in enumerate(seq):
+            d_next = min(seq[idx + 1][0], end_cap) if idx + 1 < len(seq) else end_cap
+            w_days = max(0, (d_next - d_i).days)
+            if w_days <= 0:
+                continue
+            if self.contract_type == "SR1":
+                acc_arith += r_i * (float(w_days) / 360.0)
+            else:
+                acc_comp *= 1.0 + r_i * (float(w_days) / 360.0)
+
+        return float(math.exp(acc_arith)) if self.contract_type == "SR1" else float(acc_comp)
+
     def convexity_adjustment(
         self,
         base_date: Union[datetime.date, str],

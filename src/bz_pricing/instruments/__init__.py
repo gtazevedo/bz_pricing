@@ -5,6 +5,12 @@ from .offshore_bonds import (
     TIPS,
     OffshoreBond,
 )
+from .cds import (
+    CDS,
+    CDX,
+    generate_imm_cds_schedule,
+    resolve_imm_maturity,
+)
 from .credit import (
     HazardRateCurve,
     Debenture,
@@ -37,6 +43,11 @@ from .portfolio import (
     CompiledPortfolio,
     PortfolioPricer,
 )
+from .scenarios import (
+    MarketShock,
+    ScenarioSet,
+    compute_var_metrics,
+)
 from .options import (
     EquityOption,
     FXOption,
@@ -65,6 +76,10 @@ __all__ = [
     "USTreasuryNoteBond",
     "TIPS",
     "OffshoreBond",
+    "CDS",
+    "CDX",
+    "generate_imm_cds_schedule",
+    "resolve_imm_maturity",
     "HazardRateCurve",
     "Debenture",
     "CertificadoRecebiveis",
@@ -91,6 +106,9 @@ __all__ = [
     "CompiledFixedIncomePortfolio",
     "CompiledPortfolio",
     "PortfolioPricer",
+    "MarketShock",
+    "ScenarioSet",
+    "compute_var_metrics",
     "EquityOption",
     "FXOption",
     "IDIOption",

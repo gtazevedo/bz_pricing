@@ -8,6 +8,7 @@ import pandas as pd
 import requests
 
 from bz_pricing.core.calendars import get_calendar
+from bz_pricing.data._paths import resolve_data_dir
 
 
 class DebenturesClient:
@@ -20,15 +21,14 @@ class DebenturesClient:
     BASE_URL_SND = "https://www.debentures.com.br/exploreosnd/consultaadados"
     BASE_URL_ANBIMA_MERC_SEC = "https://www.anbima.com.br/informacoes/merc-sec-debentures/arqs"
 
-    def __init__(self, data_dir: str = "dados/debentures", timeout: int = 15):
-        self.data_dir = data_dir
+    def __init__(self, data_dir: Optional[str] = None, timeout: int = 15):
+        self.data_dir = resolve_data_dir("debentures", data_dir)
         self.timeout = timeout
         self.session = requests.Session()
         self.session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         })
-        os.makedirs(self.data_dir, exist_ok=True)
 
     def _normalize_date(self, d: Union[datetime.date, str]) -> datetime.date:
         if isinstance(d, str):
@@ -96,6 +96,7 @@ class DebenturesClient:
                 df[col] = df[col].astype(str).str.strip()
 
         df = df.sort_values(by=["data_pagamento", "data_evento"]).reset_index(drop=True)
+        os.makedirs(self.data_dir, exist_ok=True)
         df.to_csv(cache_file, index=False)
         return df
 
@@ -130,6 +131,7 @@ class DebenturesClient:
             else:
                 clean_dict[k_clean] = v
 
+        os.makedirs(self.data_dir, exist_ok=True)
         pd.DataFrame([clean_dict]).to_csv(cache_file, index=False, encoding="utf-8")
         return clean_dict
 
@@ -237,6 +239,7 @@ class DebenturesClient:
                 df[c] = df[c].astype(str).str.strip()
 
         df = df.sort_values(by="data").reset_index(drop=True)
+        os.makedirs(self.data_dir, exist_ok=True)
         df.to_csv(cache_file, index=False)
         return df
 
@@ -256,6 +259,7 @@ class DebenturesClient:
                 raise FileNotFoundError(
                     f"Arquivo ANBIMA para {dt.strftime('%d/%m/%Y')} não localizado (HTTP {resp.status_code})."
                 )
+            os.makedirs(self.data_dir, exist_ok=True)
             with open(cache_file, "wb") as f:
                 f.write(resp.content)
 

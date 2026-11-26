@@ -1,3 +1,4 @@
+import calendar
 import datetime
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -81,12 +82,14 @@ def _normalize_dc_and_rates(
     pillars_dc: Sequence[Union[float, int, datetime.date, str]],
     rates: Sequence[float],
     base_date: Optional[Union[datetime.date, str]] = None,
-) -> Tuple[np.ndarray, np.ndarray]:
+    return_dates: bool = False,
+) -> Union[Tuple[np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray, Dict[float, datetime.date]]]:
     if len(pillars_dc) != len(rates) or len(pillars_dc) == 0:
         raise ValueError("pillars_dc e rates devem ter o mesmo comprimento não nulo.")
 
     base_dt = pd.to_datetime(base_date).date() if base_date is not None else None
     dcs: List[float] = []
+    date_map: Dict[float, datetime.date] = {}
     for p in pillars_dc:
         if isinstance(p, (datetime.date, datetime.datetime, pd.Timestamp, str)):
             if base_dt is None:
@@ -96,7 +99,10 @@ def _normalize_dc_and_rates(
                 except (TypeError, ValueError) as exc:
                     raise ValueError("Informe base_date ao fornecer pilares como datas.") from exc
             p_dt = pd.to_datetime(p).date()
-            dcs.append(float((p_dt - base_dt).days))
+            dc_v = float((p_dt - base_dt).days)
+            dcs.append(dc_v)
+            if dc_v > 0.0:
+                date_map[dc_v] = p_dt
         else:
             dcs.append(float(p))
 
@@ -109,7 +115,38 @@ def _normalize_dc_and_rates(
         raise ValueError("São necessários vértices com prazo positivo em dias corridos.")
     order = np.argsort(dc_arr)
     dc_sorted, uniq_idx = np.unique(dc_arr[order], return_index=True)
-    return dc_sorted.astype(np.float64), r_arr[order][uniq_idx].astype(np.float64)
+    r_sorted = r_arr[order][uniq_idx].astype(np.float64)
+    if return_dates:
+        return dc_sorted.astype(np.float64), r_sorted, date_map
+    return dc_sorted.astype(np.float64), r_sorted
+
+
+def _add_months_cal(dt: datetime.date, months: int, end_of_month: bool) -> datetime.date:
+    total = (dt.year * 12 + (dt.month - 1)) + int(months)
+    yr = total // 12
+    mo = (total % 12) + 1
+    last_day = calendar.monthrange(yr, mo)[1]
+    day = last_day if end_of_month else min(dt.day, last_day)
+    return datetime.date(yr, mo, day)
+
+
+def _calendar_coupon_schedule_dc(base_dt: datetime.date, maturity_dt: datetime.date, freq: int) -> List[float]:
+    """Gera agenda regressiva de cupons em dias corridos alinhada às datas contratuais ICMA."""
+    step_m = 12 // max(1, int(freq))
+    last_dom = calendar.monthrange(maturity_dt.year, maturity_dt.month)[1]
+    eom = maturity_dt.day == last_dom
+    dates: List[datetime.date] = []
+    k = 0
+    while True:
+        d = _add_months_cal(maturity_dt, -k * step_m, eom)
+        if d <= base_dt:
+            break
+        dates.append(d)
+        k += 1
+        if k > 1200:
+            raise RuntimeError("Loop excedido ao gerar agenda calendário de cupons.")
+    dates.reverse()
+    return [float((d - base_dt).days) for d in dates]
 
 
 def _coupon_schedule_dc(maturity_dc: float, freq_per_year: float, basis: float) -> List[float]:
@@ -224,7 +261,7 @@ def bootstrap_ois_curve(
     payment_freq_months: int = 12,
     method: str = "monotone_convex",
     compounding: str = "continuous",
-    futures_pillars: Optional[Sequence[Tuple[float, float, float]]] = None,
+    futures_pillars: Optional[Sequence[Tuple[Any, ...]]] = None,
     base_date: Optional[Union[datetime.date, str]] = None,
     round_decimals: int = -1,
     round_mode: str = "round",
@@ -246,7 +283,8 @@ def bootstrap_ois_curve(
     method : 'monotone_convex' (padrão Hagan-West), 'log_linear' (padrão CME/LCH),
              'log_cubic', 'linear_360', 'nelson_siegel' ou 'svensson'.
     compounding : regime de representação da taxa zero retornada ('continuous', 'simple', 'compounded').
-    futures_pillars : sequência opcional de tuplas (dc_inicio, dc_fim, taxa_forward_ou_preco).
+    futures_pillars : sequência opcional de tuplas `(dc_inicio, dc_fim, taxa_forward_ou_preco)` ou
+                      `(dc_inicio, dc_fim, taxa_forward_ou_preco, accrued_factor)` para contratos em curso.
                       Se valor > 20, interpreta como preço futuro (100 - taxa_pct).
     convexity_sigma : volatilidade normal anual (ex.: 0.01 para 100 bps) usada no cálculo automático
                       do ajuste de convexidade Hull-White 1F sobre `futures_pillars`.
@@ -272,11 +310,13 @@ def bootstrap_ois_curve(
     schedules_by_idx: Dict[int, List[Tuple[float, float]]] = {}
 
     # Processamento sequencial dos futuros OIS caso fornecidos para a ponta curta/média
-    fut_map: Dict[float, Tuple[float, float]] = {}
+    fut_map: Dict[float, Tuple[float, float, float]] = {}
     if futures_pillars:
-        for dc_s, dc_e, val in sorted(futures_pillars, key=lambda x: float(x[1])):
-            fwd_rate = (100.0 - float(val)) / 100.0 if float(val) > 20.0 else float(val)
-            fut_map[float(dc_e)] = (float(dc_s), fwd_rate)
+        for entry in sorted(futures_pillars, key=lambda x: float(x[1])):
+            dc_s, dc_e, val = float(entry[0]), float(entry[1]), float(entry[2])
+            acc_fac = float(entry[3]) if len(entry) >= 4 and entry[3] is not None else 1.0
+            fwd_rate = (100.0 - val) / 100.0 if val > 20.0 else val
+            fut_map[dc_e] = (dc_s, fwd_rate, acc_fac)
 
     # Combina vértices de futuros e swaps ordenados por maturidade final
     all_nodes: List[Tuple[float, str, Any]] = []
@@ -284,21 +324,23 @@ def bootstrap_ois_curve(
     for dc_v, rate_v in zip(dc_arr, r_arr):
         if float(dc_v) not in fut_ends:
             all_nodes.append((float(dc_v), "ois", float(rate_v)))
-    for dc_e, (dc_s, fwd_r) in sorted(fut_map.items()):
-        all_nodes.append((dc_e, "fut", (dc_s, fwd_r)))
+    for dc_e, (dc_s, fwd_r, acc_fac) in sorted(fut_map.items()):
+        all_nodes.append((dc_e, "fut", (dc_s, fwd_r, acc_fac)))
     all_nodes.sort(key=lambda x: x[0])
 
     for dc_v, kind, payload in all_nodes:
         if kind == "fut":
-            dc_s, fwd_r = payload
+            dc_s, fwd_r, acc_fac = payload
+            t1_ca = max(0.0, float(dc_s)) / 365.0
+            t2_ca = max(t1_ca, float(dc_v) / 365.0)
             ca = 0.0
             if convexity_adj_fn is not None:
                 ca = float(convexity_adj_fn(dc_s, dc_v, fwd_r))
             elif convexity_sigma > 0.0:
                 ca = float(
                     sofr_convexity_adjustment_hw(
-                        float(dc_s) / 365.0,
-                        float(dc_v) / 365.0,
+                        t1_ca,
+                        t2_ca,
                         float(convexity_sigma),
                         float(convexity_mean_reversion),
                         float(fwd_r),
@@ -307,12 +349,16 @@ def bootstrap_ois_curve(
                     )
                 )
             eff_fwd = fwd_r - ca
-            if dc_s <= 0.0 or not settled_dc:
-                df_start = 1.0 / (1.0 + eff_fwd * (max(0.0, dc_s) / basis))
+            if dc_s <= 0.0:
+                # Contrato spot ou já iniciado (front stub): desconta o fator total contra o accrued realizado
+                df_end = float(acc_fac) / max(1e-12, 1.0 + eff_fwd * ((dc_v - dc_s) / basis))
             else:
-                temp_crv = SimpleCurve(np.asarray(settled_dc, dtype=np.float64), np.asarray(settled_y, dtype=np.float64), interp)
-                df_start = _df_from_zero_rate(temp_crv.get_rate(dc_s), dc_s, basis, compounding)
-            df_end = df_start / (1.0 + eff_fwd * ((dc_v - dc_s) / basis))
+                if not settled_dc:
+                    df_start = 1.0 / (1.0 + eff_fwd * (dc_s / basis))
+                else:
+                    temp_crv = SimpleCurve(np.asarray(settled_dc, dtype=np.float64), np.asarray(settled_y, dtype=np.float64), interp)
+                    df_start = _df_from_zero_rate(temp_crv.get_rate(dc_s), dc_s, basis, compounding)
+                df_end = df_start / (1.0 + eff_fwd * ((dc_v - dc_s) / basis))
             y_sol = _zero_rate_from_df(df_end, dc_v, basis, compounding)
         else:
             par_r = float(payload)
@@ -369,6 +415,7 @@ def bootstrap_treasury_curve(
     base_date: Optional[Union[datetime.date, str]] = None,
     round_decimals: int = -1,
     round_mode: str = "round",
+    coupon_convention: str = "auto",
 ) -> Curve:
     """
     Constrói a curva soberana de Treasuries a partir de taxas par (Bills de curto prazo e
@@ -376,7 +423,14 @@ def bootstrap_treasury_curve(
     Svensson (padrão do Federal Reserve Board / BCE), Nelson-Siegel, Log-Linear ou Log-Cubic.
     """
     basis = resolve_day_count_basis(day_count_basis)
-    dc_arr, y_arr = _normalize_dc_and_rates(pillars_dc, par_yields, base_date=base_date)
+    dc_arr, y_arr, mat_dates_by_dc = _normalize_dc_and_rates(
+        pillars_dc, par_yields, base_date=base_date, return_dates=True
+    )
+    conv_cpn = str(coupon_convention).strip().lower()
+    if conv_cpn not in ("auto", "icma", "proportional"):
+        raise ValueError("coupon_convention deve ser 'auto', 'icma' ou 'proportional'.")
+    base_dt = pd.to_datetime(base_date).date() if base_date is not None else None
+    use_icma = (conv_cpn == "icma") or (conv_cpn == "auto" and base_dt is not None and bool(mat_dates_by_dc))
 
     method_low = str(method).strip().lower()
     raw_method = "monotone_convex" if method_low in ("nelson_siegel", "svensson") else method_low
@@ -397,12 +451,19 @@ def bootstrap_treasury_curve(
             df_v = 1.0 / (1.0 + float(y_par) * (dc_v / basis))
             y_sol = _zero_rate_from_df(df_v, dc_v, basis, compounding)
         else:
-            pay_dates = _coupon_schedule_dc(dc_v, freq_per_year, basis)
+            if use_icma and base_dt is not None and float(dc_v) in mat_dates_by_dc:
+                pay_dates = _calendar_coupon_schedule_dc(base_dt, mat_dates_by_dc[float(dc_v)], int(coupon_freq))
+            else:
+                pay_dates = _coupon_schedule_dc(dc_v, freq_per_year, basis)
             schedule: List[Tuple[float, float]] = []
             prev_d = 0.0
             for j, d_pay in enumerate(pay_dates):
-                alpha = (d_pay - prev_d) / basis
-                amt = float(y_par) * alpha + (1.0 if j == len(pay_dates) - 1 else 0.0)
+                if use_icma:
+                    cpn_amt = float(y_par) / freq_per_year
+                else:
+                    alpha = (d_pay - prev_d) / basis
+                    cpn_amt = float(y_par) * alpha
+                amt = cpn_amt + (1.0 if j == len(pay_dates) - 1 else 0.0)
                 schedule.append((d_pay, amt))
                 prev_d = d_pay
 

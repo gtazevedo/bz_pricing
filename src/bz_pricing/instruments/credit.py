@@ -1,11 +1,12 @@
 import datetime
 import math
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 
 from bz_pricing.core.calendars import bizdays_batch, bizdays_pairs_batch, get_calendar
 from bz_pricing.core.credit_core import (
+    cds_bootstrap_hazard_curve as _cy_cds_bootstrap,
     compute_credit_cashflows as _cy_compute_credit_cashflows,
     compute_custom_credit_flows as _cy_compute_custom_credit_flows,
     evaluate_gross_up_pv as _cy_evaluate_gross_up_pv,
@@ -91,6 +92,110 @@ class HazardRateCurve:
             recovery_rate=self.recovery_rate,
             day_count=self.day_count_basis,
         )
+
+    @classmethod
+    def from_cds_quotes(
+        cls,
+        base_date: Union[datetime.date, str],
+        tenors_or_dates: Sequence[Union[int, float, datetime.date, str]],
+        spreads: Sequence[float],
+        discount_curve: Union[float, Curve],
+        recovery_rate: float = 0.40,
+        running_coupon: float = 0.01,
+        freq: int = 4,
+        calendar_name: str = "WeekendsOnly",
+        imm_schedule: bool = True,
+        accrued_on_default: bool = True,
+        day_count: str = "ACT/365",
+        step_in_days: int = 1,
+        cash_settle_days: int = 3,
+        half_day_bias: bool = True,
+    ) -> "HazardRateCurve":
+        """Executa bootstrap ISDA de curva de hazard rate constante por partes a partir de cotações par de CDS."""
+        from bz_pricing.instruments.cds import (
+            _cds_timing_params,
+            extract_df_grid_act365,
+            generate_imm_cds_schedule,
+            resolve_imm_maturity,
+        )
+        from bz_pricing.instruments.offshore_bonds import _to_date
+
+        if len(tenors_or_dates) != len(spreads) or len(tenors_or_dates) == 0:
+            raise ValueError("tenors_or_dates e spreads devem ser não vazios e ter o mesmo comprimento.")
+
+        base_dt = _to_date(base_date)
+        cal = get_calendar(calendar_name)
+        pillars = []
+        for item, sp_v in zip(tenors_or_dates, spreads):
+            if isinstance(item, (int, float)):
+                mat_dt = resolve_imm_maturity(base_dt, tenor_years=float(item))
+            else:
+                mat_dt = _to_date(item)
+            node_dt = cal.following(mat_dt) if imm_schedule else mat_dt
+            pillars.append((node_dt, mat_dt, float(sp_v)))
+        pillars.sort(key=lambda x: x[0])
+
+        sched_offsets = [0]
+        s_chunks, e_chunks, a_chunks = [], [], []
+        pillar_t, t_ps_arr, t_pe_arr, t_st_arr, acc_a_arr, q_sp = [], [], [], [], [], []
+        pillar_days = []
+
+        for node_dt, mat_dt, sp_v in pillars:
+            periods = generate_imm_cds_schedule(
+                base_dt, mat_dt, freq=freq, calendar_name=calendar_name, imm_schedule=imm_schedule
+            )
+            s_chunks.extend((s - base_dt).days / 365.0 for s, _, _, _ in periods)
+            e_chunks.extend((e - base_dt).days / 365.0 for _, e, _, _ in periods)
+            a_chunks.extend(a for _, _, _, a in periods)
+            sched_offsets.append(len(s_chunks))
+
+            node_days = max(1, (node_dt - base_dt).days)
+            pillar_days.append(node_days)
+            pillar_t.append(node_days / 365.0)
+            t_ps, t_pe, t_st, acc_a = _cds_timing_params(
+                base_dt,
+                mat_dt,
+                periods[0][0] if periods else None,
+                cal,
+                step_in_days,
+                cash_settle_days,
+                half_day_bias,
+            )
+            t_ps_arr.append(t_ps)
+            t_pe_arr.append(t_pe)
+            t_st_arr.append(t_st)
+            acc_a_arr.append(acc_a)
+            q_sp.append(sp_v)
+
+        max_dt = max(m_d for _, m_d, _ in pillars) + datetime.timedelta(days=3)
+        df_t_grid, df_vals = extract_df_grid_act365(base_dt, max_dt, discount_curve, cal)
+        lam_out = _cy_cds_bootstrap(
+            np.asarray(sched_offsets, dtype=np.int32),
+            np.asarray(s_chunks, dtype=np.float64),
+            np.asarray(e_chunks, dtype=np.float64),
+            np.asarray(a_chunks, dtype=np.float64),
+            df_t_grid,
+            df_vals,
+            np.asarray(pillar_t, dtype=np.float64),
+            np.asarray(t_ps_arr, dtype=np.float64),
+            np.asarray(t_pe_arr, dtype=np.float64),
+            np.asarray(t_st_arr, dtype=np.float64),
+            np.asarray(acc_a_arr, dtype=np.float64),
+            np.asarray(q_sp, dtype=np.float64),
+            float(running_coupon),
+            float(recovery_rate),
+            bool(accrued_on_default),
+            bool(half_day_bias),
+        )
+        crv = cls(
+            tenors_du=pillar_days,
+            hazard_rates=lam_out.tolist(),
+            recovery_rate=recovery_rate,
+            day_count=day_count,
+        )
+        crv.pillar_dates = [n_d for n_d, _, _ in pillars]
+        crv.pillar_spreads = list(q_sp)
+        return crv
 
 
 class Debenture:

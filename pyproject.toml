@@ -1,21 +1,32 @@
 [tool.poetry]
 name = "bz_pricing"
-version = "0.0.1"
+version = "0.1.0"
 description = "Biblioteca (Cython/Python) para precificação Onshore e Offshore."
-authors = ["Guilherme Azevedo [tolotti.azevedo@gmail.com]"]
+authors = ["Guilherme Azevedo <tolotti.azevedo@gmail.com>"]
+license = "MIT"
 readme = "README.md"
 packages = [{include = "bz_pricing", from = "src"}]
+exclude = [
+    "src/bz_pricing/core/*.c",
+    "src/bz_pricing/core/*.pyd",
+    "src/bz_pricing/core/*.so",
+    "src/bz_pricing/core/*.bak",
+]
 homepage = "https://github.com/gtazevedo/bz_pricing"
 repository = "https://github.com/gtazevedo/bz_pricing"
 keywords = ["b3", "pricing", "quant", "finance", "fixed-income", "cython", "brazil"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Financial and Insurance Industry",
     "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Cython",
-    "Topic :: Office/Business :: Financial"
+    "Topic :: Office/Business :: Financial",
 ]
 
 [tool.poetry.build]
@@ -23,17 +34,20 @@ script = "build.py"
 generate-setup-file = true
 
 [tool.poetry.dependencies]
-python = "^3.10"
-numpy = "^1.24.0"
-google-genai = "^2.22.0"
-pymupdf = "^1.28.2"
-playwright = "^1.62.0"
-requests = "^2.34.2"
-pandas = "<3"
-bizdays = "^1.0.19"
-python-bcb = "^0.4.0"
-scipy = "^1.11.0"
-xlrd = "^2.0.2"
+python = ">=3.10,<3.14"
+numpy = ">=1.24.0,<3.0.0"
+scipy = ">=1.11.0"
+pandas = ">=2.0.0"
+bizdays = ">=1.0.19"
+requests = ">=2.31.0"
+python-bcb = {version = ">=0.4.0", optional = true}
+xlrd = {version = ">=2.0.2", optional = true}
+playwright = {version = ">=1.40.0", optional = true}
+
+[tool.poetry.extras]
+data = ["python-bcb", "xlrd"]
+scrapers = ["playwright"]
+all = ["python-bcb", "xlrd", "playwright"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
@@ -51,3 +65,7 @@ markers = [
     "online: testes que consultam serviços externos online (BCB SGS, ANBIMA, B3).",
     "market_data: testes empíricos que exigem arquivos locais em dados/ (ignorados quando ausentes ou em CI/offline).",
 ]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"

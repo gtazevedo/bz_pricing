@@ -1115,6 +1115,8 @@ cdef class BloombergConvenienceYieldCurve(Curve):
                 else:
                     y_cum_h = y_end * tau_end + float(augment_yield) * (tau_h - tau_end)
                 self._long_fwd_yield = y_cum_h / tau_h
+            elif tau_end >= 1.0 - 1e-9:
+                self._long_fwd_yield = y_end
             elif self._n_nodes >= 2:
                 tau_start = self._t_nodes[0] / self._day_count_basis
                 self._long_fwd_yield = (y_end * tau_end - self._y_cont_nodes[0] * tau_start) / (tau_end - tau_start)
@@ -1457,7 +1459,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             raise ValueError("df_options deve conter colunas de strike e tipo de opção.")
         has_ba = ("bid" in df.columns) and ("ask" in df.columns)
         if p_col is None and has_ba:
-            df["_mid_calc"] = 0.5 * (pd.to_numeric(df["bid"], errors="coerce") + pd.to_numeric(df["ask"], errors="coerce"))
+            df = df.assign(_mid_calc=0.5 * (pd.to_numeric(df["bid"], errors="coerce") + pd.to_numeric(df["ask"], errors="coerce")))
             p_col = "_mid_calc"
         if p_col is None:
             raise ValueError("df_options deve conter coluna de preço médio ou par bid/ask.")
@@ -1485,7 +1487,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             return float((dt_v - base_dt).days)
 
         t_by_row = np.array([_resolve_t_curve(v) for v in df[exp_key_col]], dtype=np.float64)
-        df["_t_curve"] = t_by_row
+        df = df.assign(_t_curve=t_by_row)
         df = df[df["_t_curve"] > 0.0].copy()
 
         # Prepara sazonalidade caso datas e valores sejam informados
@@ -1531,9 +1533,11 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             if g_work.empty:
                 continue
 
-            g_work["_k"] = pd.to_numeric(g_work[k_col], errors="coerce")
-            g_work["_p"] = pd.to_numeric(g_work[p_col], errors="coerce")
-            g_work["_is_c"] = g_work[tp_col].astype(str).str.lower().str.startswith("c")
+            g_work = g_work.assign(
+                _k=pd.to_numeric(g_work[k_col], errors="coerce"),
+                _p=pd.to_numeric(g_work[p_col], errors="coerce"),
+                _is_c=g_work[tp_col].astype(str).str.lower().str.startswith("c"),
+            )
 
             calls_g = g_work[g_work["_is_c"]].groupby("_k", as_index=True).first()
             puts_g = g_work[~g_work["_is_c"]].groupby("_k", as_index=True).first()

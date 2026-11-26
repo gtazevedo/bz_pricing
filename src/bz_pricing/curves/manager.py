@@ -1458,8 +1458,9 @@ class CurveManager:
                     if not val.empty and float(val.iloc[-1]) > 0:
                         return float(val.iloc[-1])
             else:
+                from bz_pricing.data._paths import resolve_ssl_verify
                 url = f"https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaDia(moeda=@moeda,dataCotacao=@dataCotacao)?@moeda='{currency.upper()}'&@dataCotacao='{date_str}'&$format=json"
-                r = requests.get(url, timeout=5, verify=False)
+                r = requests.get(url, timeout=5, verify=resolve_ssl_verify(getattr(self.scraper, "verify_ssl", None)))
                 if r.status_code == 200:
                     data = r.json()
                     values = data.get('value', [])

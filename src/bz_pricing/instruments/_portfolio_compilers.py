@@ -6,7 +6,16 @@ import numpy as np
 import pandas as pd
 
 from bz_pricing.core.calendars import bizdays_batch, get_calendar
+from bz_pricing.core.credit_core import cds_flat_hazard_from_spread as _cy_cds_flat_hazard
 from bz_pricing.core.curves import Curve
+from bz_pricing.instruments.cds import (
+    CDS,
+    _cds_timing_params,
+    _hazard_nodes_act365,
+    extract_df_grid_act365,
+    generate_imm_cds_schedule,
+)
+from bz_pricing.instruments.credit import HazardRateCurve
 from bz_pricing.instruments.derivatives import DI1Future, SOFRFuture
 from bz_pricing.instruments.offshore_bonds import _resolve_discount_factor, _year_fraction_bond
 from bz_pricing.instruments.options import (
@@ -68,9 +77,9 @@ def compute_tabular_times(
     return out
 
 
-def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, np.ndarray]:
+def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, Any]:
     """Compila contratos futuros `DI1Future` em arrays SoA contíguos."""
-    indices, dus, rates, quantities = [], [], [], []
+    indices, dus, rates, quantities, curve_keys = [], [], [], [], []
     for pos_idx, pos in items:
         fut: DI1Future = pos["instrument"]
         du_val = int(fut._du(base_dt))
@@ -80,19 +89,21 @@ def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.d
         dus.append(du_val)
         rates.append(rate_val)
         quantities.append(float(pos.get("contracts", pos.get("quantity", 1.0))))
+        curve_keys.append(str(pos.get("curve_key", "default")))
     return {
         "indices": np.asarray(indices, dtype=np.int32),
         "dus": np.asarray(dus, dtype=np.int32),
         "rates": np.asarray(rates, dtype=np.float64),
         "qty": np.asarray(quantities, dtype=np.float64),
+        "curve_keys": curve_keys,
     }
 
 
-def compile_sofr_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, np.ndarray]:
+def compile_sofr_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, Any]:
     """Compila futuros SOFR (`SR3` e `SR1`) em buffers SoA contíguos para avaliação `nogil`."""
     indices, t1_list, t2_list = [], [], []
     df_starts, df_ends, taus = [], [], []
-    accrueds, sigmas, is_sr1, multipliers, quantities = [], [], [], [], []
+    accrueds, sigmas, is_sr1, multipliers, quantities, curve_keys = [], [], [], [], [], []
 
     for pos_idx, pos in items:
         fut: SOFRFuture = pos["instrument"]
@@ -121,6 +132,7 @@ def compile_sofr_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.
         is_sr1.append(1 if fut.contract_type == "SR1" else 0)
         multipliers.append(float(fut.MULTIPLIER))
         quantities.append(float(pos.get("contracts", pos.get("quantity", 1.0))))
+        curve_keys.append(str(pos.get("curve_key", "default")))
 
     return {
         "indices": np.asarray(indices, dtype=np.int32),
@@ -134,6 +146,7 @@ def compile_sofr_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.
         "is_sr1": np.asarray(is_sr1, dtype=np.int32),
         "mult": np.asarray(multipliers, dtype=np.float64),
         "qty": np.asarray(quantities, dtype=np.float64),
+        "curve_keys": curve_keys,
     }
 
 
@@ -170,19 +183,32 @@ def compile_swaptions_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: date
             forward_swap_rate=pos.get("forward_swap_rate"),
             annuity=pos.get("annuity"),
         )
+        basis_swp = 252.0 if opt.day_count == "BUS/252" else 365.0
+        if pos.get("tenor_years") is not None:
+            tenor_yr = float(pos["tenor_years"])
+        elif opt.swap_maturity_date is not None:
+            tenor_yr = max(0.05, float((opt.swap_maturity_date - opt.maturity_date).days) / 365.0)
+        elif getattr(opt, "payment_dates", None):
+            tenor_yr = max(0.05, float((opt.payment_dates[-1] - opt.maturity_date).days) / 365.0)
+        else:
+            tenor_yr = 1.0
+        mid_tenor_days = max(1.0, (float(t_exp) + 0.5 * tenor_yr) * basis_swp)
         vol_val = _resolve_swaption_vol(opt, du_exp, t_exp, fwd_rate, pos)
         bucket = buckets.setdefault(
             mdl,
-            {"indices": [], "is_call": [], "F": [], "K": [], "T": [], "vol": [], "scale": [], "qty": []},
+            {"indices": [], "is_call": [], "F": [], "K": [], "T": [], "tenor_days": [], "vol": [], "scale": [], "qty": [], "curve_keys": [], "vol_keys": []},
         )
         bucket["indices"].append(pos_idx)
         bucket["is_call"].append(1 if opt.option_type == "CALL" else 0)
         bucket["F"].append(float(fwd_rate))
         bucket["K"].append(float(opt.strike))
         bucket["T"].append(float(t_exp))
+        bucket["tenor_days"].append(mid_tenor_days)
         bucket["vol"].append(float(vol_val))
         bucket["scale"].append(float(opt.notional) * float(ann_eff))
         bucket["qty"].append(float(pos.get("quantity", 1.0)) * float(opt.multiplier))
+        bucket["curve_keys"].append(str(pos.get("curve_key", "default")))
+        bucket["vol_keys"].append(str(pos.get("vol_key", pos.get("ticker", opt.ticker))))
 
     compiled: Dict[str, Any] = {}
     for mdl, bucket in buckets.items():
@@ -195,9 +221,12 @@ def compile_swaptions_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: date
             "df": np.ones(n, dtype=np.float64),
             "zeros": np.zeros(n, dtype=np.float64),
             "T": np.asarray(bucket["T"], dtype=np.float64),
+            "tenor_days": np.asarray(bucket["tenor_days"], dtype=np.float64),
             "vol": np.asarray(bucket["vol"], dtype=np.float64),
             "scale": np.asarray(bucket["scale"], dtype=np.float64),
             "qty": np.asarray(bucket["qty"], dtype=np.float64),
+            "curve_keys": bucket["curve_keys"],
+            "vol_keys": bucket["vol_keys"],
         }
     return compiled
 
@@ -218,9 +247,11 @@ def _append_caplets(opt: CapFloor, pos: Dict[str, Any], base_dt: datetime.date, 
         if is_bus252:
             t_fix = du_fix / 252.0
             tau = (du_pay - du_fix) / 252.0
+            tenor_d = float(du_pay)
         else:
             t_fix = _year_fraction_bond(base_dt, fix_dt, opt.day_count, freq=1)
             tau = _year_fraction_bond(fix_dt, pay_dt, opt.day_count, freq=1)
+            tenor_d = float(max(1, (pay_dt - base_dt).days))
 
         if use_b3:
             r_fix = opt._get_rate_for_du(pre_src, max(1, du_fix))
@@ -242,6 +273,7 @@ def _append_caplets(opt: CapFloor, pos: Dict[str, Any], base_dt: datetime.date, 
         bucket["K"].append(float(opt.strike))
         bucket["df_pay"].append(float(df_pay))
         bucket["t_fix"].append(float(t_fix))
+        bucket["tenor_days"].append(tenor_d)
         bucket["vol"].append(float(vol_val))
         bucket["scale"].append(float(opt.notional) * float(tau))
         n_caplets += 1
@@ -252,6 +284,7 @@ def _append_caplets(opt: CapFloor, pos: Dict[str, Any], base_dt: datetime.date, 
         bucket["K"].append(float(opt.strike))
         bucket["df_pay"].append(0.0)
         bucket["t_fix"].append(0.0)
+        bucket["tenor_days"].append(0.0)
         bucket["vol"].append(0.0)
         bucket["scale"].append(0.0)
         return 1
@@ -269,12 +302,14 @@ def compile_capfloors_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: date
         bucket = buckets.setdefault(
             mdl,
             {
-                "indices": [], "qty": [], "offsets": [0],
-                "is_call": [], "F": [], "K": [], "df_pay": [], "t_fix": [], "vol": [], "scale": [],
+                "indices": [], "qty": [], "offsets": [0], "curve_keys": [], "vol_keys": [],
+                "is_call": [], "F": [], "K": [], "df_pay": [], "t_fix": [], "tenor_days": [], "vol": [], "scale": [],
             },
         )
         bucket["indices"].append(pos_idx)
         bucket["qty"].append(float(pos.get("quantity", 1.0)) * float(opt.multiplier))
+        bucket["curve_keys"].append(str(pos.get("curve_key", "default")))
+        bucket["vol_keys"].append(str(pos.get("vol_key", pos.get("ticker", opt.ticker))))
         n_caplets = _append_caplets(opt, pos, base_dt, bucket)
         bucket["offsets"].append(bucket["offsets"][-1] + n_caplets)
 
@@ -285,12 +320,15 @@ def compile_capfloors_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: date
             "indices": np.asarray(bucket["indices"], dtype=np.int32),
             "qty": np.asarray(bucket["qty"], dtype=np.float64),
             "offsets": np.asarray(bucket["offsets"], dtype=np.int32),
+            "curve_keys": bucket["curve_keys"],
+            "vol_keys": bucket["vol_keys"],
             "is_call": np.asarray(bucket["is_call"], dtype=np.int32),
             "F": np.asarray(bucket["F"], dtype=np.float64),
             "K": np.asarray(bucket["K"], dtype=np.float64),
             "df_pay": np.asarray(bucket["df_pay"], dtype=np.float64),
             "zeros": np.zeros(n_flows, dtype=np.float64),
             "t_fix": np.asarray(bucket["t_fix"], dtype=np.float64),
+            "tenor_days": np.asarray(bucket["tenor_days"], dtype=np.float64),
             "vol": np.asarray(bucket["vol"], dtype=np.float64),
             "scale": np.asarray(bucket["scale"], dtype=np.float64),
         }
@@ -306,8 +344,9 @@ def compile_vanilla_options_soa(
     """Compila opções BSM/CRR (`EquityOption`, `FXOption`) e Black-76 (`IDIOption`, `DI1Option`)."""
     bsm_soa = None
     if bsm_items:
-        indices, is_call, is_american = [], [], []
+        indices, is_call, is_american, is_fx = [], [], [], []
         spots, strikes, r_conts, q_conts, maturities, vols, quantities = [], [], [], [], [], [], []
+        curve_keys, spot_keys, vol_keys = [], [], []
         for pos_idx, pos in bsm_items:
             opt = pos["instrument"]
             if isinstance(opt, FXOption):
@@ -321,6 +360,7 @@ def compile_vanilla_options_soa(
                     spot_ptax=spot,
                 )
                 am_flag = 0
+                fx_flag = 1
             else:
                 du_n = opt.du(base_dt)
                 dc_n = opt.dc(base_dt)
@@ -331,10 +371,13 @@ def compile_vanilla_options_soa(
                 fwd_est = spot * math.exp((r_cont - q_cont) * t_exp)
                 vol_val = opt._resolve_vol(pos["vol"], du_n, fwd_est)
                 am_flag = 1 if opt.exercise == "AMERICAN" else 0
+                fx_flag = 0
 
+            tk = str(pos.get("ticker", getattr(opt, "ticker", f"OPT_{pos_idx}")))
             indices.append(pos_idx)
             is_call.append(1 if opt.option_type == "CALL" else 0)
             is_american.append(am_flag)
+            is_fx.append(fx_flag)
             spots.append(spot)
             strikes.append(float(opt.strike))
             r_conts.append(float(r_cont))
@@ -342,11 +385,15 @@ def compile_vanilla_options_soa(
             maturities.append(float(t_exp))
             vols.append(float(vol_val))
             quantities.append(float(pos.get("quantity", 1.0)) * float(opt.multiplier))
+            curve_keys.append(str(pos.get("curve_key", "default")))
+            spot_keys.append(str(pos.get("spot_key", pos.get("underlying", tk))))
+            vol_keys.append(str(pos.get("vol_key", pos.get("underlying", tk))))
 
         bsm_soa = {
             "indices": np.asarray(indices, dtype=np.int32),
             "is_call": np.asarray(is_call, dtype=np.int32),
             "is_american": np.asarray(is_american, dtype=np.int32),
+            "is_fx": np.asarray(is_fx, dtype=np.int32),
             "S": np.asarray(spots, dtype=np.float64),
             "K": np.asarray(strikes, dtype=np.float64),
             "r": np.asarray(r_conts, dtype=np.float64),
@@ -354,6 +401,9 @@ def compile_vanilla_options_soa(
             "T": np.asarray(maturities, dtype=np.float64),
             "sigma": np.asarray(vols, dtype=np.float64),
             "qty": np.asarray(quantities, dtype=np.float64),
+            "curve_keys": curve_keys,
+            "spot_keys": spot_keys,
+            "vol_keys": vol_keys,
             "crr_steps": int(crr_steps),
         }
 
@@ -361,6 +411,7 @@ def compile_vanilla_options_soa(
     if b76_items:
         indices, is_call, forwards, strikes, r_conts = [], [], [], [], []
         maturities, vols, scales, quantities, is_idi_flags, idi_spots = [], [], [], [], [], []
+        curve_keys, spot_keys, vol_keys = [], [], []
         for pos_idx, pos in b76_items:
             opt = pos["instrument"]
             if isinstance(opt, IDIOption):
@@ -381,6 +432,7 @@ def compile_vanilla_options_soa(
                 spot_idi = 0.0
                 idi_flag = 0
 
+            tk = str(pos.get("ticker", getattr(opt, "ticker", f"OPT76_{pos_idx}")))
             indices.append(pos_idx)
             is_call.append(1 if opt.option_type == "CALL" else 0)
             forwards.append(float(fwd))
@@ -392,6 +444,9 @@ def compile_vanilla_options_soa(
             quantities.append(float(pos.get("quantity", 1.0)) * float(opt.multiplier))
             is_idi_flags.append(idi_flag)
             idi_spots.append(spot_idi)
+            curve_keys.append(str(pos.get("curve_key", "default")))
+            spot_keys.append(str(pos.get("spot_key", pos.get("underlying", tk))))
+            vol_keys.append(str(pos.get("vol_key", pos.get("underlying", tk))))
 
         b76_soa = {
             "indices": np.asarray(indices, dtype=np.int32),
@@ -405,6 +460,125 @@ def compile_vanilla_options_soa(
             "qty": np.asarray(quantities, dtype=np.float64),
             "is_idi": np.asarray(is_idi_flags, dtype=np.int32),
             "spot_idi": np.asarray(idi_spots, dtype=np.float64),
+            "curve_keys": curve_keys,
+            "spot_keys": spot_keys,
+            "vol_keys": vol_keys,
         }
 
     return bsm_soa, b76_soa
+
+
+def compile_cds_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, Any]:
+    """Compila contratos CDS e índices CDX em buffers CSR/SoA contíguos para avaliação `nogil`."""
+    indices, qty, not_eff, r_cpn, rec_arr, side_arr = [], [], [], [], [], []
+    t_ps_list, t_pe_list, t_st_list, acc_a_list, base_sp_list = [], [], [], [], []
+    aod_flags, hdb_flags, curve_keys, credit_keys = [], [], [], []
+    sched_offsets, s_chunks, e_chunks, a_chunks = [0], [], [], []
+    df_offsets, df_t_chunks, df_v_chunks = [0], [], []
+    hz_offsets, hz_t_chunks, hz_l_chunks = [0], [], []
+
+    for pos_idx, pos in items:
+        cds: CDS = pos["instrument"]
+        disc_crv = pos.get("discount_curve", pos.get("discount_rate", pos.get("curve", 0.0)))
+        sp_or_hz = pos.get("hazard_curve", pos.get("spread_or_hazard", pos.get("spread", pos.get("quoted_spread", cds.running_coupon))))
+
+        periods = generate_imm_cds_schedule(
+            base_dt, cds.maturity_date, freq=cds.freq, calendar_name=cds.calendar_name, imm_schedule=cds.imm_schedule
+        )
+        t_ps, t_pe, t_st, acc_alpha = _cds_timing_params(
+            base_dt,
+            cds.maturity_date,
+            periods[0][0] if periods else None,
+            cds.calendar,
+            cds.step_in_days,
+            cds.cash_settle_days,
+            cds.half_day_bias,
+        )
+
+        if periods:
+            s_arr = np.array([(s - base_dt).days / 365.0 for s, _, _, _ in periods], dtype=np.float64)
+            e_arr = np.array([(e - base_dt).days / 365.0 for _, e, _, _ in periods], dtype=np.float64)
+            a_arr = np.array([a for _, _, _, a in periods], dtype=np.float64)
+            max_dt = max(periods[-1][1], cds.maturity_date + datetime.timedelta(days=2))
+        else:
+            s_arr = np.empty(0, dtype=np.float64)
+            e_arr = np.empty(0, dtype=np.float64)
+            a_arr = np.empty(0, dtype=np.float64)
+            max_dt = base_dt + datetime.timedelta(days=30)
+
+        df_t_grid, df_vals = extract_df_grid_act365(base_dt, max_dt, disc_crv, cds.calendar, rate_shock=0.0)
+        s_chunks.append(s_arr)
+        e_chunks.append(e_arr)
+        a_chunks.append(a_arr)
+        sched_offsets.append(sched_offsets[-1] + len(s_arr))
+
+        df_t_chunks.append(df_t_grid)
+        df_v_chunks.append(df_vals)
+        df_offsets.append(df_offsets[-1] + len(df_t_grid))
+
+        if isinstance(sp_or_hz, HazardRateCurve):
+            hz_t, hz_l = _hazard_nodes_act365(sp_or_hz)
+            hz_t_chunks.append(hz_t)
+            hz_l_chunks.append(hz_l)
+            hz_offsets.append(hz_offsets[-1] + len(hz_t))
+            rec_val = float(sp_or_hz.recovery_rate)
+            base_sp = -1.0
+        else:
+            sp_f = max(0.0, float(sp_or_hz))
+            rec_val = float(cds.recovery_rate)
+            lam_f = float(
+                _cy_cds_flat_hazard(
+                    sp_f, s_arr, e_arr, a_arr, df_t_grid, df_vals,
+                    t_ps, t_pe, t_st, cds.running_coupon, rec_val, acc_alpha, 0.0,
+                    cds.accrued_on_default, cds.half_day_bias,
+                )
+            ) if len(s_arr) > 0 else 0.0
+            hz_t_chunks.append(np.array([max(1.0, t_pe)], dtype=np.float64))
+            hz_l_chunks.append(np.array([lam_f], dtype=np.float64))
+            hz_offsets.append(hz_offsets[-1] + 1)
+            base_sp = sp_f
+
+        tk = str(pos.get("ticker", cds.ticker))
+        indices.append(pos_idx)
+        qty.append(float(pos.get("contracts", pos.get("quantity", 1.0))))
+        not_eff.append(float(cds._effective_notional()))
+        r_cpn.append(float(cds.running_coupon))
+        rec_arr.append(rec_val)
+        side_arr.append(float(cds.side_sign))
+        t_ps_list.append(t_ps)
+        t_pe_list.append(t_pe)
+        t_st_list.append(t_st)
+        acc_a_list.append(acc_alpha)
+        base_sp_list.append(base_sp)
+        aod_flags.append(1 if cds.accrued_on_default else 0)
+        hdb_flags.append(1 if cds.half_day_bias else 0)
+        curve_keys.append(str(pos.get("curve_key", "default")))
+        credit_keys.append(str(pos.get("credit_key", pos.get("issuer", tk))))
+
+    return {
+        "indices": np.asarray(indices, dtype=np.int32),
+        "qty": np.asarray(qty, dtype=np.float64),
+        "notional_eff": np.asarray(not_eff, dtype=np.float64),
+        "running_coupon": np.asarray(r_cpn, dtype=np.float64),
+        "recovery_rate": np.asarray(rec_arr, dtype=np.float64),
+        "side_sign": np.asarray(side_arr, dtype=np.float64),
+        "t_prot_start": np.asarray(t_ps_list, dtype=np.float64),
+        "t_prot_end": np.asarray(t_pe_list, dtype=np.float64),
+        "t_settle": np.asarray(t_st_list, dtype=np.float64),
+        "acc_alpha": np.asarray(acc_a_list, dtype=np.float64),
+        "base_par_spread": np.asarray(base_sp_list, dtype=np.float64),
+        "accrued_on_default": np.asarray(aod_flags, dtype=np.int32),
+        "half_day_bias": np.asarray(hdb_flags, dtype=np.int32),
+        "sched_offsets": np.asarray(sched_offsets, dtype=np.int32),
+        "sched_t_start": np.concatenate(s_chunks) if s_chunks else np.empty(0, dtype=np.float64),
+        "sched_t_end": np.concatenate(e_chunks) if e_chunks else np.empty(0, dtype=np.float64),
+        "sched_alpha": np.concatenate(a_chunks) if a_chunks else np.empty(0, dtype=np.float64),
+        "df_offsets": np.asarray(df_offsets, dtype=np.int32),
+        "df_t_grid": np.concatenate(df_t_chunks) if df_t_chunks else np.empty(0, dtype=np.float64),
+        "df_vals": np.concatenate(df_v_chunks) if df_v_chunks else np.empty(0, dtype=np.float64),
+        "hz_offsets": np.asarray(hz_offsets, dtype=np.int32),
+        "hz_t_nodes": np.concatenate(hz_t_chunks) if hz_t_chunks else np.empty(0, dtype=np.float64),
+        "hz_lambdas": np.concatenate(hz_l_chunks) if hz_l_chunks else np.empty(0, dtype=np.float64),
+        "curve_keys": curve_keys,
+        "credit_keys": credit_keys,
+    }

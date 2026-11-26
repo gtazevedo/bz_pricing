@@ -7,6 +7,7 @@ import requests
 
 from bz_pricing.core.derivatives_core import cme_conversion_factor
 from bz_pricing.curves.exceptions import DataUnavailableError
+from bz_pricing.data._paths import resolve_data_dir
 
 
 CME_CONTRACT_SPECS: Dict[str, Dict[str, Any]] = {
@@ -105,9 +106,8 @@ class CMEClient:
         "https://www.cmegroup.com/CmeWS/mvc/Quotes/TreasuryConversionFactors"
     )
 
-    def __init__(self, data_dir: str = "dados/cme"):
-        self.data_dir = data_dir
-        os.makedirs(self.data_dir, exist_ok=True)
+    def __init__(self, data_dir: Optional[str] = None):
+        self.data_dir = resolve_data_dir("cme", data_dir)
 
     @staticmethod
     def get_contract_spec(contract_code: str) -> Dict[str, Any]:
@@ -259,6 +259,7 @@ class CMEClient:
                 from io import StringIO
                 df_raw = pd.read_csv(StringIO(resp.text))
             df_norm = self.normalize_basket_dataframe(df_raw, code, deliv_dt)
+            os.makedirs(self.data_dir, exist_ok=True)
             df_norm.to_csv(cache_file, index=False)
             return df_norm
         except Exception as exc:
