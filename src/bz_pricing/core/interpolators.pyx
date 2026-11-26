@@ -19,7 +19,7 @@ from bz_pricing.core.discount cimport (
     ln_df_to_rate_c as _ln_df_to_rate,
     rate_to_ln_df_c as _rate_to_ln_df,
 )
-from bz_pricing.core.interpolators cimport ExtrapolationType, EXTRAP_FLAT, EXTRAP_FLAT_FORWARD, EXTRAP_LINEAR
+from bz_pricing.core.interpolators cimport EXTRAP_FLAT, EXTRAP_FLAT_FORWARD, EXTRAP_LINEAR
 
 
 cdef inline int _find_interval(double t, double *t_nodes, int n_nodes, int extrap_left, int extrap_right) noexcept nogil:

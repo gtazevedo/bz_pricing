@@ -1,13 +1,11 @@
 import datetime
 import io
 import os
-import re
-from typing import Dict, List, Optional, Union
-import numpy as np
+from typing import Dict, Optional, Union
 import pandas as pd
 import requests
 
-from bz_pricing.core.calendars import get_calendar
+from bz_pricing.core.calendars import coerce_date
 from bz_pricing.data._paths import resolve_data_dir
 
 
@@ -31,14 +29,7 @@ class DebenturesClient:
         })
 
     def _normalize_date(self, d: Union[datetime.date, str]) -> datetime.date:
-        if isinstance(d, str):
-            return pd.to_datetime(d).date()
-        return d
-
-    def _format_ticker(self, ticker: str) -> str:
-        clean = ticker.strip().upper()
-        # SND exige preenchimento com espaços ou '+' na URL da consulta
-        return clean.ljust(10)
+        return coerce_date(d)
 
     def get_cashflows(self, ticker: str, force_download: bool = False) -> pd.DataFrame:
         """

@@ -62,11 +62,8 @@ class _BaseOption:
 
     @staticmethod
     def _normalize_date(d: Union[datetime.date, str]) -> datetime.date:
-        if isinstance(d, datetime.datetime):
-            return d.date()
-        if isinstance(d, datetime.date):
-            return d
-        return datetime.date.fromisoformat(str(d).strip()[:10])
+        from bz_pricing.core.calendars import coerce_date
+        return coerce_date(d)
 
     @staticmethod
     def _get_rate_for_du(rate_or_curve: Union[float, Curve], du: int, dc: int = 0) -> float:

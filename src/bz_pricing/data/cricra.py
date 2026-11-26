@@ -50,11 +50,8 @@ class CRICRAClient:
 
     @staticmethod
     def _normalize_date(d: Union[datetime.date, str]) -> datetime.date:
-        if isinstance(d, str):
-            return pd.to_datetime(d, dayfirst=True).date() if "/" in d else pd.to_datetime(d).date()
-        if isinstance(d, datetime.datetime):
-            return d.date()
-        return d
+        from bz_pricing.core.calendars import coerce_date
+        return coerce_date(d)
 
     def _get_access_token(self) -> str:
         if not self.client_id or not self.client_secret:

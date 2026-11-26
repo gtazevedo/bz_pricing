@@ -6,9 +6,10 @@
 from bz_pricing.core.interpolators cimport Interpolator
 import numpy as np
 cimport numpy as np
-from libc.math cimport round, pow, trunc, exp, log, fabs, floor, fmax
-from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, COMPOUND_ANNUAL, CONTINUOUS
+from libc.math cimport round, pow, exp, log, fabs, floor, fmax
+from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, CONTINUOUS
 from bz_pricing.core.discount cimport (
+    apply_precision_c,
     coerce_compounding,
     compounding_name,
     discount_factor_c,
@@ -123,13 +124,7 @@ cdef class FlatCurve(Curve):
             self._has_convention = True
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
-        cdef double rate = self._rate
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(self._rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -165,13 +160,7 @@ cdef class AdditiveCurve(Curve):
         for c in self._curves:
             total += c.get_rate(t, t_sec)
         
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                total = trunc(total * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                total = round(total * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return total
+        return apply_precision_c(total, self._round_decimals, self._is_trunc)
 
     def __reduce__(self):
         return (
@@ -192,14 +181,7 @@ cdef class MultiplicativeCurve(Curve):
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double rate = self._scalar * self._curve.get_rate(t, t_sec)
-        
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     def __reduce__(self):
         return (
@@ -258,14 +240,7 @@ cdef class SimpleCurve(Curve):
             t_sec_ptr = &self._t_sec_nodes[0]
             
         cdef double rate = self._interpolator.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
-        
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -280,18 +255,12 @@ cdef class SimpleCurve(Curve):
         cdef bint has_sec = t_sec_arr is not None
         cdef int rd = self._round_decimals
         cdef bint is_tr = self._is_trunc
-        cdef double pow10 = pow(10.0, rd) if rd >= 0 else 1.0
         cdef Py_ssize_t i
         cdef double ts, rate
         for i in range(n):
             ts = t_sec_arr[i] if has_sec else 0.0
             rate = interp.interpolate(t_arr[i], t_ptr, y_ptr, n_nodes, ts, t_sec_ptr)
-            if rd >= 0:
-                if is_tr:
-                    rate = trunc(rate * pow10) / pow10
-                else:
-                    rate = round(rate * pow10) / pow10
-            out[i] = rate
+            out[i] = apply_precision_c(rate, rd, is_tr)
         return out
 
     @property
@@ -379,13 +348,7 @@ cdef class ComplexCurve(Curve):
                 interp = <Interpolator>self._interpolators[i]
             rate = interp.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
         
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     @property
     def t_nodes(self):
@@ -432,14 +395,7 @@ cdef class InflationCurve(Curve):
         cdef double dap_rate = self._real_curve.get_rate(t, t_sec)
         
         cdef double rate = ((1.0 + pre_rate) / (1.0 + dap_rate)) - 1.0
-        
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     def __reduce__(self):
         return (
@@ -486,11 +442,7 @@ cdef class ConvenienceYieldCurve(Curve):
                     continue
                 pre_n = pre_curve.get_rate(du_n)
                 cy_n = pow((spot_price * pow(1.0 + pre_n, du_n / 252.0)) / fut_n, 252.0 / du_n) - 1.0
-                if self._round_decimals >= 0:
-                    if self._is_trunc:
-                        cy_n = trunc(cy_n * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-                    else:
-                        cy_n = round(cy_n * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
+                cy_n = apply_precision_c(cy_n, self._round_decimals, self._is_trunc)
                 v_t.append(du_n)
                 v_y.append(cy_n)
 
@@ -520,13 +472,7 @@ cdef class ConvenienceYieldCurve(Curve):
             else:
                 rate = pow((self._spot_price * pow(1.0 + pre_rate, t / 252.0)) / fut_price, 252.0 / t) - 1.0
 
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     @property
     def t_nodes(self):
@@ -567,15 +513,7 @@ cdef class SpreadCurve(Curve):
         cdef double r_a = self._curve_a.get_rate(t, t_sec)
         cdef double r_b = self._curve_b.get_rate(t, t_sec)
         cdef double rate = r_a - r_b
-
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-
-        return rate
-
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     def __reduce__(self):
         return (
@@ -782,12 +720,7 @@ cdef class NelsonSiegelCurve(Curve):
         cdef double tau = (t if t > 1e-8 else 1e-8) / self._day_count_basis
         cdef double z_c = _eval_svensson_zero_cont(tau, self._beta0, self._beta1, self._beta2, 0.0, self._lambda1, 1.0)
         cdef double rate = _cont_to_target_rate(z_c, tau, self._compounding, self._freq)
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double instantaneous_forward(self, double t) except *:
         cdef double tau = (t if t > 0.0 else 0.0) / self._day_count_basis
@@ -892,12 +825,7 @@ cdef class SvenssonCurve(Curve):
             tau, self._beta0, self._beta1, self._beta2, self._beta3, self._lambda1, self._lambda2
         )
         cdef double rate = _cont_to_target_rate(z_c, tau, self._compounding, self._freq)
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double instantaneous_forward(self, double t) except *:
         cdef double tau = (t if t > 0.0 else 0.0) / self._day_count_basis
@@ -1341,12 +1269,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         cdef double r_c = self._get_pre_cont(t_eff, t_sec, tau_eff)
         cdef double y_c = (r_c * tau_eff - log(fmax(1e-12, fwd) / self._spot_price)) / tau_eff
         cdef double rate = _cont_to_target_rate(y_c, tau_eff, self._compounding, 1)
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double cash_dividend_pv(self, double t, double t_sec=0.0) except *:
         """Valor presente acumulado de dividendos + carrego líquido até a maturidade `t`."""

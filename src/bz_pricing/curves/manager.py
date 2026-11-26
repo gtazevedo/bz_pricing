@@ -8,15 +8,32 @@ from bcb import sgs
 from bz_pricing.curves.builder import B3CurveBuilder
 from bz_pricing.data.loaders import B3DataLoader
 from bz_pricing.data.scrapers import B3Scraper
+from bz_pricing.core.calendars import coerce_date
 from bz_pricing.core.curves import BloombergConvenienceYieldCurve, Curve, FlatCurve, SimpleCurve
 from bz_pricing.curves.configs import CURVE_CONFIGS
 from bz_pricing.curves.exceptions import DataUnavailableError
+
 
 def _first_not_none(*args):
     for a in args:
         if a is not None:
             return a
     return None
+
+
+def _resolve_base_date_and_data(base_date, data, kwargs):
+    """Normaliza parâmetros posicionais/nomeados `(base_date, data)` mantendo fallback para hoje."""
+    if isinstance(base_date, (pd.DataFrame, pd.Series, dict, list, tuple)) and data is None:
+        data = base_date
+        base_date = kwargs.pop("date", None) or kwargs.pop("base_date", None)
+    if isinstance(base_date, str):
+        try:
+            base_date = coerce_date(base_date)
+        except Exception:
+            pass
+    if base_date is None:
+        base_date = datetime.date.today()
+    return base_date, data
 
 class CurveManager:
     """
@@ -84,19 +101,7 @@ class CurveManager:
         if allow_download is None:
             allow_download = self.allow_download
 
-        # Suporte a get_curve('DOL', base_data) onde o 2º argumento posicional é o dado externo
-        if isinstance(base_date, (pd.DataFrame, pd.Series, dict, list, tuple)) and data is None:
-            data = base_date
-            base_date = kwargs.pop('date', None) or kwargs.pop('base_date', None)
-
-        if isinstance(base_date, str):
-            try:
-                base_date = pd.to_datetime(base_date, dayfirst=True if '/' in base_date else False).date()
-            except Exception:
-                pass
-                
-        if base_date is None:
-            base_date = datetime.date.today()
+        base_date, data = _resolve_base_date_and_data(base_date, data, kwargs)
 
         if curve_name not in CURVE_CONFIGS:
             raise ValueError(f"Configuração da curva '{curve_name}' não encontrada no configs.py")
@@ -1301,19 +1306,8 @@ class CurveManager:
 
         if data is None and futures_data is not None:
             data = futures_data
-            
-        if isinstance(base_date, (pd.DataFrame, pd.Series, dict, list, tuple)) and data is None:
-            data = base_date
-            base_date = kwargs.pop('date', None) or kwargs.pop('base_date', None)
-            
-        if isinstance(base_date, str):
-            try:
-                base_date = pd.to_datetime(base_date, dayfirst=True if '/' in base_date else False).date()
-            except Exception:
-                pass
-                
-        if base_date is None:
-            base_date = datetime.date.today()
+
+        base_date, data = _resolve_base_date_and_data(base_date, data, kwargs)
 
         df = self._resolve_dataset_input("futures_data", ticker, base_date, allow_download, data)
 

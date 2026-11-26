@@ -1,6 +1,5 @@
 import calendar
 import datetime
-import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -254,6 +253,54 @@ def _polish_sparse_schedules(
     return y_work
 
 
+def _solve_scheduled_pillar(
+    settled_dc: List[float],
+    settled_y: List[float],
+    dc_v: float,
+    schedule: List[Tuple[float, float]],
+    basis: float,
+    compounding: str,
+    interp: Any,
+) -> float:
+    """Resolve a taxa zero de um vértice com cronograma de cupons dado o prefixo já calibrado."""
+    last_settled = settled_dc[-1] if settled_dc else 0.0
+    if all(d_p <= last_settled + 1e-9 for d_p, _ in schedule[:-1]) and settled_dc:
+        temp_crv = SimpleCurve(
+            np.asarray(settled_dc, dtype=np.float64),
+            np.asarray(settled_y, dtype=np.float64),
+            interp,
+        )
+        pv_cpns = sum(
+            amt_p * _df_from_zero_rate(temp_crv.get_rate(d_p), d_p, basis, compounding)
+            for d_p, amt_p in schedule[:-1]
+        )
+        df_v = (1.0 - pv_cpns) / schedule[-1][1]
+        return _zero_rate_from_df(df_v, dc_v, basis, compounding)
+    return _solve_pillar_zero_rate(settled_dc, settled_y, dc_v, schedule, basis, compounding, 1, interp)
+
+
+def _finalize_bootstrapped_curve(
+    settled_dc: List[float],
+    settled_y: List[float],
+    schedules_by_idx: Dict[int, List[Tuple[float, float]]],
+    basis: float,
+    compounding: str,
+    method_low: str,
+    interp: Any,
+    round_decimals: int,
+    round_mode: str,
+) -> Curve:
+    """Refina nós esparsos e instancia a `Curve` final conforme o método escolhido."""
+    polished_y = _polish_sparse_schedules(settled_dc, settled_y, schedules_by_idx, basis, compounding, interp)
+    t_nodes = np.asarray(settled_dc, dtype=np.float64)
+    y_nodes = np.asarray(polished_y, dtype=np.float64)
+    if method_low == "svensson":
+        return SvenssonCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
+    if method_low == "nelson_siegel":
+        return NelsonSiegelCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
+    return SimpleCurve(t_nodes, y_nodes, interp, round_decimals=round_decimals, round_mode=round_mode)
+
+
 def bootstrap_ois_curve(
     pillars_dc: Sequence[Union[float, int, datetime.date, str]],
     par_rates: Sequence[float],
@@ -375,34 +422,15 @@ def bootstrap_ois_curve(
                     schedule.append((d_pay, amt))
                     prev_d = d_pay
 
-                last_settled = settled_dc[-1] if settled_dc else 0.0
-                if all(d_p <= last_settled + 1e-9 for d_p, _ in schedule[:-1]) and settled_dc:
-                    temp_crv = SimpleCurve(np.asarray(settled_dc, dtype=np.float64), np.asarray(settled_y, dtype=np.float64), interp)
-                    pv_cpns = 0.0
-                    for d_p, amt_p in schedule[:-1]:
-                        pv_cpns += amt_p * _df_from_zero_rate(temp_crv.get_rate(d_p), d_p, basis, compounding)
-                    df_v = (1.0 - pv_cpns) / schedule[-1][1]
-                    y_sol = _zero_rate_from_df(df_v, dc_v, basis, compounding)
-                else:
-                    y_sol = _solve_pillar_zero_rate(
-                        settled_dc, settled_y, dc_v, schedule, basis, compounding, 1, interp
-                    )
+                y_sol = _solve_scheduled_pillar(settled_dc, settled_y, dc_v, schedule, basis, compounding, interp)
                 schedules_by_idx[len(settled_dc)] = schedule
 
         settled_dc.append(dc_v)
         settled_y.append(y_sol)
 
-    settled_y = _polish_sparse_schedules(settled_dc, settled_y, schedules_by_idx, basis, compounding, interp)
-
-    t_nodes = np.asarray(settled_dc, dtype=np.float64)
-    y_nodes = np.asarray(settled_y, dtype=np.float64)
-
-    if method_low == "svensson":
-        return SvenssonCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
-    if method_low == "nelson_siegel":
-        return NelsonSiegelCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
-
-    return SimpleCurve(t_nodes, y_nodes, interp, round_decimals=round_decimals, round_mode=round_mode)
+    return _finalize_bootstrapped_curve(
+        settled_dc, settled_y, schedules_by_idx, basis, compounding, method_low, interp, round_decimals, round_mode
+    )
 
 
 def bootstrap_treasury_curve(
@@ -467,31 +495,12 @@ def bootstrap_treasury_curve(
                 schedule.append((d_pay, amt))
                 prev_d = d_pay
 
-            last_settled = settled_dc[-1] if settled_dc else 0.0
-            if all(d_p <= last_settled + 1e-9 for d_p, _ in schedule[:-1]) and settled_dc:
-                temp_crv = SimpleCurve(np.asarray(settled_dc, dtype=np.float64), np.asarray(settled_y, dtype=np.float64), interp)
-                pv_cpns = 0.0
-                for d_p, amt_p in schedule[:-1]:
-                    pv_cpns += amt_p * _df_from_zero_rate(temp_crv.get_rate(d_p), d_p, basis, compounding)
-                df_v = (1.0 - pv_cpns) / schedule[-1][1]
-                y_sol = _zero_rate_from_df(df_v, dc_v, basis, compounding)
-            else:
-                y_sol = _solve_pillar_zero_rate(
-                    settled_dc, settled_y, dc_v, schedule, basis, compounding, 1, interp
-                )
+            y_sol = _solve_scheduled_pillar(settled_dc, settled_y, dc_v, schedule, basis, compounding, interp)
             schedules_by_idx[len(settled_dc)] = schedule
 
         settled_dc.append(float(dc_v))
         settled_y.append(float(y_sol))
 
-    settled_y = _polish_sparse_schedules(settled_dc, settled_y, schedules_by_idx, basis, compounding, interp)
-
-    t_nodes = np.asarray(settled_dc, dtype=np.float64)
-    y_nodes = np.asarray(settled_y, dtype=np.float64)
-
-    if method_low == "svensson":
-        return SvenssonCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
-    if method_low == "nelson_siegel":
-        return NelsonSiegelCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
-
-    return SimpleCurve(t_nodes, y_nodes, interp, round_decimals=round_decimals, round_mode=round_mode)
+    return _finalize_bootstrapped_curve(
+        settled_dc, settled_y, schedules_by_idx, basis, compounding, method_low, interp, round_decimals, round_mode
+    )

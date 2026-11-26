@@ -9,7 +9,6 @@ from scipy.optimize import brentq
 import bizdays
 from bz_pricing.core.calendars import get_calendar
 from bz_pricing.core.credit_core import (
-    cds_bootstrap_hazard_curve as _cy_cds_bootstrap,
     cds_flat_hazard_from_spread as _cy_cds_flat_hazard,
     cds_legs_isda as _cy_cds_legs,
     price_cds_batch as _cy_price_cds_batch,
@@ -36,15 +35,6 @@ def _prev_or_equal_imm_date(ref_date: datetime.date) -> datetime.date:
     for m in _IMM_MONTHS:
         cands.append(datetime.date(ref_date.year, m, 20))
     return max(d for d in cands if d <= ref_date)
-
-
-def _next_imm_date(ref_date: datetime.date) -> datetime.date:
-    """Retorna a primeira data IMM estritamente posterior a `ref_date`."""
-    for m in _IMM_MONTHS:
-        cand = datetime.date(ref_date.year, m, 20)
-        if cand > ref_date:
-            return cand
-    return datetime.date(ref_date.year + 1, 3, 20)
 
 
 def resolve_imm_maturity(base_date: Union[datetime.date, str], tenor_years: float = 5.0) -> datetime.date:

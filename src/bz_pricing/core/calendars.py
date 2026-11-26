@@ -255,12 +255,19 @@ def get_calendar(
         return _CALENDARS_CACHE[cal_key]
 
 
-def _coerce_date(d: Union[datetime.date, str]) -> datetime.date:
-    if isinstance(d, str):
-        return pd.to_datetime(d, dayfirst="/" in d).date()
+def coerce_date(d: Union[datetime.date, datetime.datetime, pd.Timestamp, str]) -> datetime.date:
+    """Converte string (ISO ou dd/mm/aaaa), `datetime` ou `Timestamp` para `datetime.date`."""
     if isinstance(d, datetime.datetime):
         return d.date()
-    return d
+    if isinstance(d, datetime.date):
+        return d
+    if isinstance(d, str):
+        s = d.strip()
+        return pd.to_datetime(s, dayfirst="/" in s).date()
+    return pd.to_datetime(d).date()
+
+
+_coerce_date = coerce_date
 
 
 def _to_ordinals(dates_or_ords: Union[Sequence[Union[datetime.date, str]], np.ndarray]) -> np.ndarray:

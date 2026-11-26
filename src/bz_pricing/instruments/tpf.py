@@ -4,7 +4,7 @@ from typing import Any, List, Union, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from bz_pricing.core.calendars import get_calendar
+from bz_pricing.core.calendars import coerce_date, get_calendar
 from bz_pricing.core.curves import Curve
 from bz_pricing.core.discount import compounding_factor as _cy_compounding_factor
 from bz_pricing.core.vna_engine import (
@@ -16,7 +16,6 @@ from bz_pricing.core.vna_engine import (
     calculate_lft_vna,
     calculate_ntnb_vna,
     calculate_ntnc_vna,
-    calculate_vna_from_vne,
 )
 from bz_pricing.core.bonds import (
     LTN as _LTN_C,
@@ -53,13 +52,7 @@ class TituloPublico:
         self.maturity_date = self.calendar.following(maturity_date)
 
     def _normalize_date(self, d: Union[datetime.date, str]) -> datetime.date:
-        if isinstance(d, pd.Timestamp):
-            return d.date()
-        if isinstance(d, datetime.datetime):
-            return d.date()
-        if isinstance(d, str):
-            return pd.to_datetime(d).date()
-        return d
+        return coerce_date(d)
 
     def _parse_custom_cashflows_raw(self, custom_cashflows: Any) -> List[Tuple[datetime.date, str, float, bool]]:
         """

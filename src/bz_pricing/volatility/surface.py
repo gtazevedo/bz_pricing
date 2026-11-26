@@ -1,7 +1,7 @@
 import json
 import math
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Optional, Sequence, Union
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -69,6 +69,40 @@ def exp_smile_interp(x_nodes: Sequence[float], y_nodes: Sequence[float], x_eval:
     if len(x) == 0:
         raise ValueError("Nós de interpolação vazios.")
     return float(_cy_exp_smile_eval(x, y, float(x_eval)))
+
+
+def _svi_residual_vector(
+    a: float,
+    b: float,
+    rho: float,
+    m: float,
+    sig: float,
+    k_np: np.ndarray,
+    k_chk: np.ndarray,
+    w_target: np.ndarray,
+    wt: np.ndarray,
+    w_mean: float,
+    vt: str,
+) -> np.ndarray:
+    """Calcula resíduos ponderados da fatia SVI com penalizações de não arbitragem estática."""
+    w_pred = _cy_svi_eval_vec(k_np, a, b, rho, m, sig)
+    min_w = a + b * sig * math.sqrt(max(1e-8, 1.0 - rho * rho))
+    pen_w = max(0.0, 1e-16 - min_w) / w_mean * 100.0
+    if vt == "lognormal":
+        pen_lee = max(0.0, b * (1.0 + abs(rho)) - (2.0 - 1e-6)) * 50.0
+        dk = k_chk - m
+        sq = np.sqrt(dk * dk + sig * sig)
+        w_g = np.maximum(1e-16, a + b * (rho * dk + sq))
+        wp = b * (rho + dk / sq)
+        wpp = (b * sig * sig) / (sq * sq * sq)
+        term1 = (1.0 - (k_chk * wp) / (2.0 * w_g)) ** 2
+        term2 = 0.25 * (wp * wp) * (1.0 / w_g + 0.25)
+        g_k = term1 - term2 + 0.5 * wpp
+        pen_bfly = float(np.sqrt(np.sum(np.maximum(0.0, -g_k) ** 2))) * 25.0
+    else:
+        pen_lee = 0.0
+        pen_bfly = 0.0
+    return np.concatenate([wt * (w_pred - w_target) / w_mean, [pen_w, pen_lee, pen_bfly]])
 
 
 class SVISlice:
@@ -211,24 +245,10 @@ class SVISlice:
             def _res_anchored(params):
                 b, rho, m, sig = params
                 a = w_atm - b * (-rho * m + math.sqrt(m * m + sig * sig))
-                w_pred = _cy_svi_eval_vec(k_np, float(a), float(b), float(rho), float(m), float(sig))
-                min_w = a + b * sig * math.sqrt(max(1e-8, 1.0 - rho * rho))
-                pen_w = max(0.0, 1e-16 - min_w) / w_mean * 100.0
-                if vt == "lognormal":
-                    pen_lee = max(0.0, b * (1.0 + abs(rho)) - (2.0 - 1e-6)) * 50.0
-                    dk = k_chk - m
-                    sq = np.sqrt(dk * dk + sig * sig)
-                    w_g = np.maximum(1e-16, a + b * (rho * dk + sq))
-                    wp = b * (rho + dk / sq)
-                    wpp = (b * sig * sig) / (sq * sq * sq)
-                    term1 = (1.0 - (k_chk * wp) / (2.0 * w_g)) ** 2
-                    term2 = 0.25 * (wp * wp) * (1.0 / w_g + 0.25)
-                    g_k = term1 - term2 + 0.5 * wpp
-                    pen_bfly = float(np.sqrt(np.sum(np.maximum(0.0, -g_k) ** 2))) * 25.0
-                else:
-                    pen_lee = 0.0
-                    pen_bfly = 0.0
-                return np.concatenate([wt * (w_pred - w_target) / w_mean, [pen_w, pen_lee, pen_bfly]])
+                return _svi_residual_vector(
+                    float(a), float(b), float(rho), float(m), float(sig),
+                    k_np, k_chk, w_target, wt, w_mean, vt,
+                )
 
             res = least_squares(_res_anchored, x0, bounds=(lb, ub), x_scale="jac", max_nfev=2500)
             b, rho, m, sig = [float(v) for v in res.x]
@@ -250,25 +270,10 @@ class SVISlice:
 
         def _res(params):
             a, b, rho, m, sig = params
-            w_pred = _cy_svi_eval_vec(k_np, float(a), float(b), float(rho), float(m), float(sig))
-            min_w = a + b * sig * math.sqrt(max(1e-8, 1.0 - rho * rho))
-            pen_w = max(0.0, 1e-16 - min_w) / w_mean * 100.0
-            if vt == "lognormal":
-                pen_lee = max(0.0, b * (1.0 + abs(rho)) - (2.0 - 1e-6)) * 50.0
-                dk = k_chk - m
-                sq = np.sqrt(dk * dk + sig * sig)
-                w_g = np.maximum(1e-16, a + b * (rho * dk + sq))
-                wp = b * (rho + dk / sq)
-                wpp = (b * sig * sig) / (sq * sq * sq)
-                term1 = (1.0 - (k_chk * wp) / (2.0 * w_g)) ** 2
-                term2 = 0.25 * (wp * wp) * (1.0 / w_g + 0.25)
-                g_k = term1 - term2 + 0.5 * wpp
-                pen_bfly = float(np.sqrt(np.sum(np.maximum(0.0, -g_k) ** 2))) * 25.0
-            else:
-                pen_lee = 0.0
-                pen_bfly = 0.0
-
-            return np.concatenate([wt * (w_pred - w_target) / w_mean, [pen_w, pen_lee, pen_bfly]])
+            return _svi_residual_vector(
+                float(a), float(b), float(rho), float(m), float(sig),
+                k_np, k_chk, w_target, wt, w_mean, vt,
+            )
 
         res = least_squares(_res, x0, bounds=(lb, ub), x_scale="jac", max_nfev=2500)
         a, b, rho, m, sig = [float(v) for v in res.x]

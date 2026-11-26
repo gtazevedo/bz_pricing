@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Union
 import numpy as np
 import pandas as pd
 
-from bz_pricing.core.calendars import get_calendar
+from bz_pricing.core.calendars import coerce_date as _to_date, get_calendar
 from bz_pricing.core.curves import Curve
 from bz_pricing.core.derivatives_core import (
     cme_conversion_factor,
@@ -26,7 +26,7 @@ from bz_pricing.core.derivatives_core import (
     sr1_arithmetic_convexity_adj,
     swap_pre_di_mtm,
 )
-from bz_pricing.data.cme import CMEClient, CME_CONTRACT_SPECS, whole_months_between
+from bz_pricing.data.cme import CMEClient, whole_months_between
 from bz_pricing.data.loaders import B3DataLoader
 from bz_pricing.instruments.offshore_bonds import (
     USTreasuryNoteBond,
@@ -36,12 +36,6 @@ from bz_pricing.instruments.offshore_bonds import (
     _resolve_discount_factor,
     _year_fraction_bond,
 )
-
-
-def _to_date(d: Union[datetime.date, str]) -> datetime.date:
-    if isinstance(d, datetime.date) and not isinstance(d, datetime.datetime):
-        return d
-    return pd.to_datetime(d, dayfirst="/" in str(d)).date()
 
 
 def _resolve_rate(rate_or_curve: Union[float, Curve], du: int, dc: int = 0) -> float:

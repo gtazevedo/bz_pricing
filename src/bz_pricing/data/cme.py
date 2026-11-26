@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional, Union
 import pandas as pd
 import requests
 
+from bz_pricing.core.calendars import coerce_date as _to_date
 from bz_pricing.core.derivatives_core import cme_conversion_factor
 from bz_pricing.curves.exceptions import DataUnavailableError
 from bz_pricing.data._paths import resolve_data_dir
@@ -75,14 +76,6 @@ CME_CONTRACT_SPECS: Dict[str, Dict[str, Any]] = {
         "cme_product_id": "UB",
     },
 }
-
-
-def _to_date(d: Union[datetime.date, str]) -> datetime.date:
-    if isinstance(d, datetime.datetime):
-        return d.date()
-    if isinstance(d, datetime.date):
-        return d
-    return pd.to_datetime(str(d).strip(), dayfirst="/" in str(d)).date()
 
 
 def whole_months_between(start_date: datetime.date, end_date: datetime.date) -> int:

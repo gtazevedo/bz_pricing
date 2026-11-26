@@ -1,13 +1,13 @@
 import calendar
 import datetime
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 
-from bz_pricing.core.calendars import get_calendar
+from bz_pricing.core.calendars import coerce_date as _to_date, get_calendar
 from bz_pricing.core.credit_core import risky_bond_pv as _cy_risky_bond_pv
 from bz_pricing.core.curves import Curve
 from bz_pricing.core.discount import (
@@ -15,16 +15,6 @@ from bz_pricing.core.discount import (
     df_from_zero_rate,
     evaluate_cashflows_flat_rate,
 )
-
-
-def _to_date(d: Union[datetime.date, str]) -> datetime.date:
-    if isinstance(d, datetime.datetime):
-        return d.date()
-    if isinstance(d, datetime.date):
-        return d
-    if isinstance(d, pd.Timestamp):
-        return d.date()
-    return pd.to_datetime(str(d).strip(), dayfirst="/" in str(d)).date()
 
 
 def _is_end_of_month(d: datetime.date) -> bool:

@@ -372,9 +372,8 @@ class Debenture:
         return float(fator)
 
     def _normalize_date(self, d: Union[datetime.date, str]) -> datetime.date:
-        if isinstance(d, str):
-            return pd.to_datetime(d, dayfirst="/" in d).date()
-        return d
+        from bz_pricing.core.calendars import coerce_date
+        return coerce_date(d)
 
     @classmethod
     def from_cashflows(

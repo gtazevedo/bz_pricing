@@ -1,4 +1,4 @@
-from bz_pricing.core.calendars import bizdays_batch, bizdays_pairs_batch, get_calendar
+from bz_pricing.core.calendars import bizdays_batch, bizdays_pairs_batch, coerce_date, get_calendar
 from bz_pricing.core.discount import (
     Compounding,
     DayCount,
@@ -29,6 +29,7 @@ __all__ = [
     "zero_rate_from_df",
     "resolve_day_count_basis",
     "get_calendar",
+    "coerce_date",
     "bizdays_batch",
     "bizdays_pairs_batch",
     "lin_parts",

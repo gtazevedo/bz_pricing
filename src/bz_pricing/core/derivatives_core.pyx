@@ -3,7 +3,7 @@
 # cython: wraparound=False
 # cython: cdivision=True
 
-from libc.math cimport exp, fabs, log, pow, round
+from libc.math cimport exp, log, pow, round
 import numpy as np
 cimport numpy as np
 
