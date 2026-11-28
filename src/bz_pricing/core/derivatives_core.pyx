@@ -152,9 +152,9 @@ cpdef double ndf_mtm(
 
 
 cpdef tuple price_di1_batch(
-    double[:] rates,
-    int[:] dus,
-    double[:] contracts,
+    const double[:] rates,
+    const int[:] dus,
+    const double[:] contracts,
 ) :
     """Precifica em lote um vetor de contratos DI1 em Cython puro."""
     cdef Py_ssize_t n = rates.shape[0]
@@ -259,17 +259,17 @@ cpdef double sr1_arithmetic_convexity_adj(
 
 
 cpdef tuple price_sofr_futures_batch(
-    double[:] t1_arr,
-    double[:] t2_arr,
-    double[:] df_start_arr,
-    double[:] df_end_arr,
-    double[:] accrued_arr,
-    double[:] sigma_n_arr,
-    int[:] is_sr1_arr,
-    double[:] multipliers,
-    double[:] contracts,
+    const double[:] t1_arr,
+    const double[:] t2_arr,
+    const double[:] df_start_arr,
+    const double[:] df_end_arr,
+    const double[:] accrued_arr,
+    const double[:] sigma_n_arr,
+    const int[:] is_sr1_arr,
+    const double[:] multipliers,
+    const double[:] contracts,
     double mean_reversion=0.0,
-    double[:] tau_arr=None,
+    const double[:] tau_arr=None,
 ):
     """Precifica em lote futuros SOFR (SR3 composto e SR1 aritmético) com ajuste de convexidade HW1F."""
     cdef Py_ssize_t n = t1_arr.shape[0]
@@ -335,12 +335,12 @@ cpdef double cme_conversion_factor(
 
 cpdef tuple evaluate_ust_basket_batch(
     double futures_price,
-    double[:] clean_prices,
-    double[:] accrued_settle,
-    double[:] accrued_delivery,
-    double[:] interim_coupon_fv,
-    double[:] conversion_factors,
-    double[:] repo_rates,
+    const double[:] clean_prices,
+    const double[:] accrued_settle,
+    const double[:] accrued_delivery,
+    const double[:] interim_coupon_fv,
+    const double[:] conversion_factors,
+    const double[:] repo_rates,
     double dc_to_delivery,
 ):
     """

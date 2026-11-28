@@ -251,7 +251,7 @@ cdef class NTNF(Bond):
     Taxa de cupom editalícia de 10,00% a.a. e valor nominal no vencimento de R$ 1.000,00.
     """
 
-    def __init__(self, int[:] coupon_dus, double coupon_rate=0.10, double face_value=1000.0):
+    def __init__(self, const int[:] coupon_dus, double coupon_rate=0.10, double face_value=1000.0):
         self._coupon_dus = coupon_dus
         self._n_coupons = coupon_dus.shape[0]
         self._coupon_rate = coupon_rate
@@ -366,7 +366,7 @@ cdef class LFT(Bond):
 cdef class _IndexedCouponBond(Bond):
     """Base comum para títulos públicos pós-fixados em índice de preços com cupons semestrais (NTN-B e NTN-C)."""
 
-    def __init__(self, int[:] coupon_dus, double coupon_rate=0.06):
+    def __init__(self, const int[:] coupon_dus, double coupon_rate=0.06):
         self._coupon_dus = coupon_dus
         self._n_coupons = coupon_dus.shape[0]
         self._coupon_rate = coupon_rate
@@ -454,7 +454,7 @@ cdef class NTNB(_IndexedCouponBond):
     Taxa de cupom editalícia de 6,00% a.a. aplicada sobre o Valor Nominal Atualizado (VNA).
     """
 
-    def __init__(self, int[:] coupon_dus, double coupon_rate=0.06):
+    def __init__(self, const int[:] coupon_dus, double coupon_rate=0.06):
         super().__init__(coupon_dus, coupon_rate)
 
 
@@ -514,5 +514,5 @@ cdef class NTNC(_IndexedCouponBond):
     Taxa de cupom editalícia de 6,00% ou 12,00% a.a. aplicada sobre o VNA do IGP-M.
     """
 
-    def __init__(self, int[:] coupon_dus, double coupon_rate=0.06):
+    def __init__(self, const int[:] coupon_dus, double coupon_rate=0.06):
         super().__init__(coupon_dus, coupon_rate)

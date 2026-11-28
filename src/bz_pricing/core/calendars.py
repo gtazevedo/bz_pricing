@@ -49,6 +49,29 @@ def _restore_bz_calendar(
     )
 
 
+def _coerce_scalar_date(val):
+    """Normaliza escalar `np.datetime64`/`datetime`/`Timestamp` para `datetime.date`, preservando vetores."""
+    if isinstance(val, datetime.datetime):
+        return val.date()
+    if isinstance(val, datetime.date):
+        return val
+    if isinstance(val, np.datetime64):
+        if np.isnat(val):
+            return val
+        return val.astype("datetime64[D]").item()
+    return val
+
+
+def _coerce_scalar_int(val):
+    """Normaliza contagens escalares (`np.float64`/`np.integer`) para `int` nativo, preservando vetores."""
+    if isinstance(val, (int, np.integer)):
+        return int(val)
+    if isinstance(val, (float, np.floating)):
+        if np.isfinite(val) and float(val).is_integer():
+            return int(val)
+    return val
+
+
 class _BzCalendar(bizdays.Calendar):
     """Subclasse de `bizdays.Calendar` com redução leve para execução paralela em múltiplos processos."""
 
@@ -56,11 +79,35 @@ class _BzCalendar(bizdays.Calendar):
         super().__init__(*args, **kwargs)
         self._bz_reduce_args = _bz_reduce_args
 
+    def following(self, *args, **kwargs):
+        return _coerce_scalar_date(super().following(*args, **kwargs))
+
+    def preceding(self, *args, **kwargs):
+        return _coerce_scalar_date(super().preceding(*args, **kwargs))
+
+    def modified_following(self, *args, **kwargs):
+        return _coerce_scalar_date(super().modified_following(*args, **kwargs))
+
+    def modified_preceding(self, *args, **kwargs):
+        return _coerce_scalar_date(super().modified_preceding(*args, **kwargs))
+
+    def adjust_next(self, *args, **kwargs):
+        return _coerce_scalar_date(super().adjust_next(*args, **kwargs))
+
+    def adjust_previous(self, *args, **kwargs):
+        return _coerce_scalar_date(super().adjust_previous(*args, **kwargs))
+
+    def offset(self, *args, **kwargs):
+        return _coerce_scalar_date(super().offset(*args, **kwargs))
+
+    def bizdays(self, *args, **kwargs):
+        return _coerce_scalar_int(super().bizdays(*args, **kwargs))
+
     def __reduce__(self):
         if self._bz_reduce_args is not None:
             return (_restore_bz_calendar, self._bz_reduce_args)
         hol_iso = tuple(
-            h.isoformat() if isinstance(h, datetime.date) else str(h)
+            coerce_date(h).isoformat()
             for h in self.holidays
         )
         return (
@@ -161,7 +208,7 @@ def get_calendar(
             allow_download=allow_download,
             verify_ssl=verify_ssl,
         )
-        merged = sorted(set(base_cal.holidays) | set(hol_dates))
+        merged = sorted({coerce_date(h) for h in base_cal.holidays} | set(hol_dates))
         return _BzCalendar(
             holidays=merged,
             weekdays=list(base_cal.weekdays),
@@ -255,12 +302,14 @@ def get_calendar(
         return _CALENDARS_CACHE[cal_key]
 
 
-def coerce_date(d: Union[datetime.date, datetime.datetime, pd.Timestamp, str]) -> datetime.date:
-    """Converte string (ISO ou dd/mm/aaaa), `datetime` ou `Timestamp` para `datetime.date`."""
+def coerce_date(d: Union[datetime.date, datetime.datetime, pd.Timestamp, np.datetime64, str]) -> datetime.date:
+    """Converte string (ISO ou dd/mm/aaaa), `datetime`, `np.datetime64` ou `Timestamp` para `datetime.date`."""
     if isinstance(d, datetime.datetime):
         return d.date()
     if isinstance(d, datetime.date):
         return d
+    if isinstance(d, np.datetime64):
+        return d.astype("datetime64[D]").item()
     if isinstance(d, str):
         s = d.strip()
         return pd.to_datetime(s, dayfirst="/" in s).date()
@@ -284,8 +333,8 @@ def _to_ordinals(dates_or_ords: Union[Sequence[Union[datetime.date, str]], np.nd
 
 def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndarray]:
     """Retorna e armazena em cache o vetor ordenado de ordinais de dias úteis do calendário."""
-    start_ord = cal.startdate.toordinal()
-    end_ord = cal.enddate.toordinal()
+    start_ord = _coerce_date(cal.startdate).toordinal()
+    end_ord = _coerce_date(cal.enddate).toordinal()
     sig = (str(cal.name), start_ord, end_ord, len(cal.holidays))
     with _CACHE_LOCK:
         cached = _CALENDAR_BIZ_ORDS_CACHE.get(cal)
@@ -302,7 +351,7 @@ def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndar
                 mask &= (wdays != wd)
 
     if len(cal.holidays) > 0:
-        hol_ords = np.fromiter((h.toordinal() for h in cal.holidays), dtype=np.int64, count=len(cal.holidays))
+        hol_ords = np.fromiter((_coerce_date(h).toordinal() for h in cal.holidays), dtype=np.int64, count=len(cal.holidays))
         in_range = (hol_ords >= start_ord) & (hol_ords <= end_ord)
         if np.any(in_range):
             mask[hol_ords[in_range] - start_ord] = False

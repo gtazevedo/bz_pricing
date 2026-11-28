@@ -309,3 +309,196 @@ def test_b3_scraper_and_loader_onshore_holiday_and_empty_zip_fallback(tmp_path, 
     assert float(df_local["AdjstdQtTax"].iloc[0]) == pytest.approx(13.7)
     assert os.path.exists(tmp_path / "loader_dl" / "BVBG_SPRD_20261124.csv")
     assert os.path.exists(tmp_path / "loader_dl" / "BVBG_IN_20261124.csv")
+
+
+def _ro(arr: np.ndarray) -> np.ndarray:
+    """Retorna visão somente leitura simulando arrays Copy-on-Write do Pandas 3.0."""
+    out = np.array(arr, copy=True)
+    out.setflags(write=False)
+    return out
+
+
+def test_cython_kernels_accept_readonly_buffers_pandas3_cow():
+    from bz_pricing.core.credit_core import cds_legs_isda, evaluate_gross_up_pv
+    from bz_pricing.core.curves import SimpleCurve
+    from bz_pricing.core.derivatives_core import evaluate_ust_basket_batch
+    from bz_pricing.core.discount import evaluate_cashflows_flat_rate
+    from bz_pricing.core.interpolators import FlatForward252Interpolator
+    from bz_pricing.core.options_core import (
+        bloomberg_mixture_prices_vec,
+        longest_monotonic_subsequence,
+    )
+    from bz_pricing.core.portfolio_core import price_cashflow_portfolio_csr
+    from bz_pricing.core.short_rate_core import hw1f_bond_price
+
+    vals = _ro(np.array([10.0, 8.0, 9.0, 5.0, 3.0], dtype=np.float64))
+    idx_sub = longest_monotonic_subsequence(vals, True)
+    assert list(idx_sub) == [0, 1, 3, 4]
+
+    mix_px = bloomberg_mixture_prices_vec(
+        _ro(np.array([95.0, 100.0, 105.0], dtype=np.float64)),
+        _ro(np.array([1, 1, 0], dtype=np.uint8)),
+        100.0,
+        0.04,
+        1.0,
+        _ro(np.array([0.4, 0.6], dtype=np.float64)),
+        _ro(np.array([0.95, 1.03], dtype=np.float64)),
+        _ro(np.array([0.30, 0.18], dtype=np.float64)),
+        0.0,
+    )
+    assert mix_px.shape == (3,)
+    assert np.all(np.isfinite(mix_px))
+
+    pu, pv_pos, *_ = price_cashflow_portfolio_csr(
+        _ro(np.array([0, 2], dtype=np.int32)),
+        _ro(np.array([126.0, 252.0], dtype=np.float64)),
+        _ro(np.array([50.0, 1050.0], dtype=np.float64)),
+        _ro(np.array([0.11, 0.11], dtype=np.float64)),
+        _ro(np.array([252.0], dtype=np.float64)),
+        _ro(np.array([0], dtype=np.int32)),
+        _ro(np.array([1], dtype=np.int32)),
+        _ro(np.array([-1], dtype=np.int32)),
+        _ro(np.array([-1], dtype=np.int32)),
+        _ro(np.array([1], dtype=np.int32)),
+        _ro(np.array([-1], dtype=np.int32)),
+        _ro(np.array([2.0], dtype=np.float64)),
+    )
+    assert pu.shape == (1,)
+    assert np.isclose(pv_pos[0], 2.0 * pu[0])
+
+    ust_res = evaluate_ust_basket_batch(
+        110.0,
+        _ro(np.array([98.5], dtype=np.float64)),
+        _ro(np.array([1.2], dtype=np.float64)),
+        _ro(np.array([1.5], dtype=np.float64)),
+        _ro(np.array([0.0], dtype=np.float64)),
+        _ro(np.array([0.85], dtype=np.float64)),
+        _ro(np.array([0.045], dtype=np.float64)),
+        45.0,
+    )
+    assert all(len(a) == 1 and np.isfinite(a[0]) for a in ust_res)
+
+    pv_gu = evaluate_gross_up_pv(
+        _ro(np.array([126, 252], dtype=np.int32)),
+        _ro(np.array([40.0, 1040.0], dtype=np.float64)),
+        0.12,
+    )
+    assert np.isfinite(pv_gu) and pv_gu > 0.0
+
+    pv_flat = evaluate_cashflows_flat_rate(
+        _ro(np.array([126.0, 252.0], dtype=np.float64)),
+        _ro(np.array([40.0, 1040.0], dtype=np.float64)),
+        0.12,
+    )
+    assert np.isfinite(pv_flat[0]) and pv_flat[0] > 0.0
+
+    crv = SimpleCurve(
+        _ro(np.array([21.0, 252.0, 504.0], dtype=np.float64)),
+        _ro(np.array([0.11, 0.115, 0.12], dtype=np.float64)),
+        FlatForward252Interpolator(),
+    )
+    rates = crv.get_rates(_ro(np.array([63.0, 300.0], dtype=np.float64)))
+    assert rates.shape == (2,) and np.all(np.isfinite(rates))
+
+    dirty_hw, straight_hw = hw1f_bond_price(
+        _ro(np.array([0.0, 0.5, 1.0], dtype=np.float64)),
+        _ro(np.array([1.0, 0.96, 0.92], dtype=np.float64)),
+        _ro(np.array([0.0, 5.0, 105.0], dtype=np.float64)),
+        _ro(np.array([0, 1, 0], dtype=np.int32)),
+        _ro(np.array([0.0, 100.0, 0.0], dtype=np.float64)),
+        _ro(np.array([0, 0, 0], dtype=np.int32)),
+        _ro(np.array([0.0, 0.0, 0.0], dtype=np.float64)),
+    )
+    assert np.isfinite(dirty_hw) and dirty_hw <= straight_hw + 1e-9
+
+    cds_out = cds_legs_isda(
+        _ro(np.array([0.0, 0.25], dtype=np.float64)),
+        _ro(np.array([0.25, 0.50], dtype=np.float64)),
+        _ro(np.array([0.25, 0.25], dtype=np.float64)),
+        _ro(np.array([0.25, 0.50], dtype=np.float64)),
+        _ro(np.array([0.99, 0.98], dtype=np.float64)),
+        _ro(np.array([0.50], dtype=np.float64)),
+        _ro(np.array([0.015], dtype=np.float64)),
+        0.0,
+        0.50,
+        3.0 / 365.0,
+        1_000_000.0,
+        0.01,
+    )
+    assert len(cds_out) == 8 and all(np.isfinite(v) for v in cds_out)
+
+
+def test_bz_calendar_and_schedules_normalize_numpy_scalars(monkeypatch):
+    import bizdays
+    from bz_pricing.instruments.cds import generate_imm_cds_schedule
+    from bz_pricing.instruments.offshore_bonds import _modified_following
+
+    cal = get_calendar("WeekendsOnly")
+    monkeypatch.setattr(bizdays.Calendar, "following", lambda self, d: np.datetime64("2026-03-20"))
+    monkeypatch.setattr(bizdays.Calendar, "preceding", lambda self, d: np.datetime64("2026-03-31"))
+    monkeypatch.setattr(bizdays.Calendar, "offset", lambda self, d, n: np.datetime64("2026-03-23"))
+    monkeypatch.setattr(
+        bizdays.Calendar,
+        "bizdays",
+        lambda self, d1, d2: np.array([5.0, 10.0]) if isinstance(d1, (list, np.ndarray)) else np.float64(5.0),
+    )
+
+    f_res = cal.following(datetime.date(2026, 3, 20))
+    o_res = cal.offset(datetime.date(2026, 3, 20), 1)
+    b_res = cal.bizdays(datetime.date(2026, 3, 18), datetime.date(2026, 3, 25))
+    b_vec = cal.bizdays([datetime.date(2026, 3, 18)], [datetime.date(2026, 3, 25)])
+
+    assert type(f_res) is datetime.date and f_res == datetime.date(2026, 3, 20)
+    assert type(o_res) is datetime.date and o_res == datetime.date(2026, 3, 23)
+    assert type(b_res) is int and b_res == 5
+    assert isinstance(b_vec, np.ndarray)
+
+    class _NpCalendar:
+        def following(self, d):
+            dt = d if isinstance(d, datetime.date) else datetime.date.fromisoformat(str(d))
+            if dt.weekday() == 5:
+                dt = dt + datetime.timedelta(days=2)
+            elif dt.weekday() == 6:
+                dt = dt + datetime.timedelta(days=1)
+            return np.datetime64(dt.isoformat())
+
+        def preceding(self, d):
+            dt = d if isinstance(d, datetime.date) else datetime.date.fromisoformat(str(d))
+            return np.datetime64(dt.isoformat())
+
+    np_cal = _NpCalendar()
+    mf = _modified_following(np_cal, datetime.date(2026, 5, 30))
+    assert type(mf) is datetime.date
+    sched = generate_imm_cds_schedule("2025-03-25", "2026-06-20")
+    assert len(sched) > 0 and all(isinstance(s, datetime.date) and isinstance(e, datetime.date) for s, e, _, _ in sched)
+
+
+def test_pandas3_stringdtype_brazilian_decimal_parsing(tmp_path, monkeypatch):
+    import pandas as pd
+    from bz_pricing.data.cricra import CRICRAClient
+
+    df_raw = pd.DataFrame(
+        {
+            "codigo": pd.Series(["25A0001234", "25A0005678"], dtype=pd.StringDtype()),
+            "tipo_ativo": pd.Series(["CRI", "CRA"], dtype=pd.StringDtype()),
+            "vencimento": pd.Series(["15/10/2028", "20/11/2029"], dtype=pd.StringDtype()),
+            "taxa_indicativa": pd.Series(["7,1520", pd.NA], dtype=pd.StringDtype()),
+            "pu_mercado": pd.Series(["1.042,356789", "998,10"], dtype=pd.StringDtype()),
+        }
+    )
+    out = CRICRAClient._standardize_market_df(df_raw)
+    assert np.isclose(float(out.loc[0, "taxa_indicativa"]), 7.1520)
+    assert np.isnan(out.loc[1, "taxa_indicativa"])
+    assert np.isclose(float(out.loc[0, "pu_mercado"]), 1042.356789)
+
+    df_td = pd.DataFrame(
+        {
+            "Vencimento do Titulo": pd.Series(["15/08/2030"], dtype=pd.StringDtype()),
+            "Data Resgate": pd.Series(["15/08/2026"], dtype=pd.StringDtype()),
+            "PU": pd.Series(["29,5612"], dtype=pd.StringDtype()),
+        }
+    )
+    monkeypatch.setattr(pd, "read_csv", lambda *args, **kwargs: df_td.copy())
+    loader = B3DataLoader(data_dir=str(tmp_path))
+    parsed_td = loader.load_tesouro_transparente_cupons()
+    assert np.isclose(float(parsed_td.loc[0, "PU"]), 29.5612)

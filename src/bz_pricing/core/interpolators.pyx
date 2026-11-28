@@ -22,7 +22,7 @@ from bz_pricing.core.discount cimport (
 from bz_pricing.core.interpolators cimport EXTRAP_FLAT, EXTRAP_FLAT_FORWARD, EXTRAP_LINEAR
 
 
-cdef inline int _find_interval(double t, double *t_nodes, int n_nodes, int extrap_left, int extrap_right) noexcept nogil:
+cdef inline int _find_interval(double t, const double *t_nodes, int n_nodes, int extrap_left, int extrap_right) noexcept nogil:
     """
     Retorna:
       -1 se deve retornar y_nodes[0] (n_nodes <= 1 ou extrapolação flat à esquerda)
@@ -65,12 +65,12 @@ cdef class Interpolator:
         self._extrap_left = extrap_left
         self._extrap_right = extrap_right
 
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         raise NotImplementedError("Método base")
 
 
 cdef class Exponential252Interpolator(Interpolator):
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         cdef int i = _find_interval(t, t_nodes, n_nodes, self._extrap_left, self._extrap_right)
         if i == -1:
             return y_nodes[0]
@@ -92,7 +92,7 @@ cdef class Exponential252Interpolator(Interpolator):
 
 
 cdef class FlatForward252Interpolator(Interpolator):
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         cdef int i = _find_interval(t, t_nodes, n_nodes, self._extrap_left, self._extrap_right)
         if i == -1:
             return y_nodes[0]
@@ -114,7 +114,7 @@ cdef class FlatForward252Interpolator(Interpolator):
 
 
 cdef class FlatForward252LinearInterpolator(Interpolator):
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         if t_sec_nodes == NULL:
             raise ValueError("t_sec_nodes (DC) é obrigatório para FlatForward252LinearInterpolator")
             
@@ -148,7 +148,7 @@ cdef class FlatForward252LinearInterpolator(Interpolator):
 
 
 cdef class Interpolation360Interpolator(Interpolator):
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         # Busca o intervalo em t_nodes e interpola exponencialmente sobre os dias corridos (t_sec_nodes)
         if t_sec_nodes == NULL:
             raise ValueError("t_sec_nodes (DC) é obrigatório para Interpolation360Interpolator")
@@ -180,7 +180,7 @@ cdef class Interpolation360Interpolator(Interpolator):
 
 
 cdef class Linear360Interpolator(Interpolator):
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         cdef int i = _find_interval(t, t_nodes, n_nodes, self._extrap_left, self._extrap_right)
         if i == -1:
             return y_nodes[0]
@@ -220,7 +220,7 @@ cdef class Linear360Interpolator(Interpolator):
 
 
 cdef class PriceInterpolator(Interpolator):
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         cdef int i = _find_interval(t, t_nodes, n_nodes, self._extrap_left, self._extrap_right)
         if i == -1:
             return y_nodes[0]
@@ -238,7 +238,7 @@ cdef class PriceInterpolator(Interpolator):
 
 
 cdef class FlatForward252LogInterpolator(Interpolator):
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         cdef int i = _find_interval(t, t_nodes, n_nodes, self._extrap_left, self._extrap_right)
         if i == -1:
             return y_nodes[0]
@@ -290,7 +290,7 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
     def freq(self):
         return self._freq
 
-    cdef tuple _eval_ln_df_and_fwd(self, double t, double *t_nodes, double *y_nodes, int n_nodes):
+    cdef tuple _eval_ln_df_and_fwd(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes):
         if n_nodes <= 0:
             raise ValueError("Nós de interpolação vazios.")
         cdef double tau = t / self._day_count_basis
@@ -346,7 +346,7 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
         slope = (lnb - lna) / (tb - ta)
         return (lna + slope * (tau - ta), -slope)
 
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         if n_nodes <= 1 or t <= 0.0:
             return y_nodes[0]
         if t <= t_nodes[0] and self._extrap_left == EXTRAP_FLAT and self._compounding == CONTINUOUS:
@@ -357,7 +357,7 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
         cdef double ln_df = res[0]
         return _ln_df_to_rate(ln_df, t / self._day_count_basis, self._compounding, self._freq)
 
-    cpdef double forward_rate(self, double t, double[:] t_nodes, double[:] y_nodes) except *:
+    cpdef double forward_rate(self, double t, const double[:] t_nodes, const double[:] y_nodes) except *:
         cdef tuple res = self._eval_ln_df_and_fwd(t, &t_nodes[0], &y_nodes[0], t_nodes.shape[0])
         return <double>res[1]
 
@@ -426,7 +426,7 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
     def freq(self):
         return self._freq
 
-    cdef void _ensure_cache(self, double *t_nodes, double *y_nodes, int n_nodes) except *:
+    cdef void _ensure_cache(self, const double *t_nodes, const double *y_nodes, int n_nodes) except *:
         cdef int i, offset, m
         cdef bint match = (self._cached_n == n_nodes and self._cached_t != NULL and self._cached_y != NULL)
         if match:
@@ -527,7 +527,7 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         self._cached_n = n_nodes
         self._cached_m = m
 
-    cdef tuple _eval_ln_df_and_fwd(self, double t, double *t_nodes, double *y_nodes, int n_nodes):
+    cdef tuple _eval_ln_df_and_fwd(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes):
         if n_nodes <= 0:
             raise ValueError("Nós de interpolação vazios.")
         self._ensure_cache(t_nodes, y_nodes, n_nodes)
@@ -586,7 +586,7 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         dlndf = ys[idx] * dh00 + h_seg * slopes[idx] * dh10 + ys[idx + 1] * dh01 + h_seg * slopes[idx + 1] * dh11
         return (ln_v, -dlndf)
 
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         if n_nodes <= 1 or t <= 0.0:
             return y_nodes[0]
         if t >= t_nodes[n_nodes - 1] and self._extrap_right == EXTRAP_FLAT:
@@ -594,7 +594,7 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         cdef tuple res = self._eval_ln_df_and_fwd(t, t_nodes, y_nodes, n_nodes)
         return _ln_df_to_rate(<double>res[0], t / self._day_count_basis, self._compounding, self._freq)
 
-    cpdef double forward_rate(self, double t, double[:] t_nodes, double[:] y_nodes) except *:
+    cpdef double forward_rate(self, double t, const double[:] t_nodes, const double[:] y_nodes) except *:
         cdef tuple res = self._eval_ln_df_and_fwd(t, &t_nodes[0], &y_nodes[0], t_nodes.shape[0])
         return <double>res[1]
 
@@ -673,7 +673,7 @@ cdef class MonotoneConvexInterpolator(Interpolator):
     def freq(self):
         return self._freq
 
-    cdef void _ensure_cache(self, double *t_nodes, double *y_nodes, int n_nodes) except *:
+    cdef void _ensure_cache(self, const double *t_nodes, const double *y_nodes, int n_nodes) except *:
         cdef int i, start_idx, m
         cdef bint match = (self._cached_n == n_nodes and self._cached_t != NULL and self._cached_y != NULL)
         if match:
@@ -763,7 +763,7 @@ cdef class MonotoneConvexInterpolator(Interpolator):
         self._cached_n = n_nodes
         self._cached_m = m
 
-    cdef tuple _eval_ln_df_and_fwd(self, double t, double *t_nodes, double *y_nodes, int n_nodes):
+    cdef tuple _eval_ln_df_and_fwd(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes):
         if n_nodes <= 0:
             raise ValueError("Nós de interpolação vazios.")
         self._ensure_cache(t_nodes, y_nodes, n_nodes)
@@ -871,7 +871,7 @@ cdef class MonotoneConvexInterpolator(Interpolator):
         inst_fwd = fd_seg + g_x
         return (-cum_int, inst_fwd)
 
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=0.0, double *t_sec_nodes=NULL) except *:
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         if n_nodes <= 1 or t <= 0.0:
             return y_nodes[0]
         if t >= t_nodes[n_nodes - 1] and self._extrap_right == EXTRAP_FLAT:
@@ -879,7 +879,7 @@ cdef class MonotoneConvexInterpolator(Interpolator):
         cdef tuple res = self._eval_ln_df_and_fwd(t, t_nodes, y_nodes, n_nodes)
         return _ln_df_to_rate(<double>res[0], t / self._day_count_basis, self._compounding, self._freq)
 
-    cpdef double forward_rate(self, double t, double[:] t_nodes, double[:] y_nodes) except *:
+    cpdef double forward_rate(self, double t, const double[:] t_nodes, const double[:] y_nodes) except *:
         cdef tuple res = self._eval_ln_df_and_fwd(t, &t_nodes[0], &y_nodes[0], t_nodes.shape[0])
         return <double>res[1]
 

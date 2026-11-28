@@ -357,9 +357,9 @@ cpdef double zero_rate_from_df(
 
 
 cpdef tuple evaluate_cashflows_rates(
-    double[:] times,
-    double[:] cashflows,
-    double[:] rates,
+    const double[:] times,
+    const double[:] cashflows,
+    const double[:] rates,
     double day_count_basis=252.0,
     int compounding=EXPONENTIAL_B3,
     int freq=1,
@@ -436,8 +436,8 @@ cpdef tuple evaluate_cashflows_rates(
 
 
 cpdef tuple evaluate_cashflows_flat_rate(
-    double[:] times,
-    double[:] cashflows,
+    const double[:] times,
+    const double[:] cashflows,
     double rate,
     double day_count_basis=252.0,
     int compounding=EXPONENTIAL_B3,

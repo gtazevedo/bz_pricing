@@ -85,12 +85,12 @@ def _year_fraction_bond(
 
 
 def _modified_following(cal: Any, dt: datetime.date) -> datetime.date:
-    adj = cal.following(dt)
+    adj = _to_date(cal.following(dt))
     if adj.month != dt.month:
         # Volta para o último dia útil anterior dentro do mesmo mês
         prev_fn = getattr(cal, "preceding", None)
         if prev_fn is not None:
-            return prev_fn(dt)
+            return _to_date(prev_fn(dt))
         cur = dt - datetime.timedelta(days=1)
         while not cal.isbizday(cur):
             cur -= datetime.timedelta(days=1)
@@ -129,7 +129,7 @@ def _generate_schedule_dates(
     out: List[datetime.date] = [dates[0]]
     for d in dates[1:]:
         if adj_norm == "following":
-            adj = cal.following(d)
+            adj = _to_date(cal.following(d))
         else:
             adj = _modified_following(cal, d)
         if adj > out[-1]:
@@ -356,7 +356,7 @@ class USTreasuryBill:
         self.calendar = get_calendar(calendar_name, holidays=holidays)
 
     def settlement_date(self, trade_date: Union[datetime.date, str], settlement_days: int = 1) -> datetime.date:
-        return self.calendar.offset(_to_date(trade_date), int(settlement_days))
+        return _to_date(self.calendar.offset(_to_date(trade_date), int(settlement_days)))
 
     def dc(self, base_date: Union[datetime.date, str]) -> int:
         return max(0, int((self.maturity_date - _to_date(base_date)).days))
@@ -502,7 +502,7 @@ class USTreasuryNoteBond:
         self.yield_convention = yc_norm
 
     def settlement_date(self, trade_date: Union[datetime.date, str], settlement_days: int = 1) -> datetime.date:
-        return self.calendar.offset(_to_date(trade_date), int(settlement_days))
+        return _to_date(self.calendar.offset(_to_date(trade_date), int(settlement_days)))
 
     def _full_nominal_schedule(self, base_date: datetime.date) -> List[datetime.date]:
         """Gera a sequência regressiva de datas contratuais cobrindo [prev_cpn, ..., maturity]."""
@@ -533,7 +533,7 @@ class USTreasuryNoteBond:
         return future
 
     def payment_date(self, nominal_date: datetime.date) -> datetime.date:
-        return self.calendar.following(nominal_date)
+        return _to_date(self.calendar.following(nominal_date))
 
     def fractional_period(self, base_date: Union[datetime.date, str]) -> float:
         base_dt = _to_date(base_date)

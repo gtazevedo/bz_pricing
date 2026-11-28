@@ -63,9 +63,9 @@ cpdef double zero_rate_from_df(
 ) except *
 
 cpdef tuple evaluate_cashflows_rates(
-    double[:] times,
-    double[:] cashflows,
-    double[:] rates,
+    const double[:] times,
+    const double[:] cashflows,
+    const double[:] rates,
     double day_count_basis=*,
     int compounding=*,
     int freq=*,
@@ -78,8 +78,8 @@ cpdef tuple evaluate_cashflows_rates(
 )
 
 cpdef tuple evaluate_cashflows_flat_rate(
-    double[:] times,
-    double[:] cashflows,
+    const double[:] times,
+    const double[:] cashflows,
     double rate,
     double day_count_basis=*,
     int compounding=*,

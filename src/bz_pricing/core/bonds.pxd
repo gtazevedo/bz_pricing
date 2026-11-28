@@ -7,8 +7,8 @@ cdef class Bond:
     cpdef list cashflow_details(self, Curve curve)
 
 cdef class GenericCashflowBond(Bond):
-    cdef double[:] _times
-    cdef double[:] _cashflows
+    cdef const double[:] _times
+    cdef const double[:] _cashflows
     cdef int _n_flows
     cdef double _day_count_basis
     cdef int _compounding
@@ -36,7 +36,7 @@ cdef class LTN(Bond):
     cpdef list cashflow_details(self, Curve curve)
 
 cdef class NTNF(Bond):
-    cdef int[:] _coupon_dus
+    cdef const int[:] _coupon_dus
     cdef int _n_coupons
     cdef double _coupon_rate
     cdef double _face_value
@@ -56,7 +56,7 @@ cdef class LFT(Bond):
     cpdef list cashflow_details(self, Curve agio_curve, double vna=*)
 
 cdef class _IndexedCouponBond(Bond):
-    cdef int[:] _coupon_dus
+    cdef const int[:] _coupon_dus
     cdef int _n_coupons
     cdef double _coupon_rate
     cdef tuple _evaluate(self, Curve real_curve, double vna=*, bint collect_details=*)

@@ -21,12 +21,12 @@ cdef inline double _min_d(double a, double b) noexcept nogil:
 
 
 cpdef tuple compute_credit_cashflows(
-    int[:] du_desc,
-    double[:] yf_period,
-    double[:] perc,
-    int[:] event_code,
-    double[:] r_desc_arr,
-    double[:] r_di_arr,
+    const int[:] du_desc,
+    const double[:] yf_period,
+    const double[:] perc,
+    const int[:] event_code,
+    const double[:] r_desc_arr,
+    const double[:] r_di_arr,
     double vna,
     double fator_acruado_di,
     double coupon_rate,
@@ -166,8 +166,8 @@ cpdef tuple compute_credit_cashflows(
 
 
 cpdef double evaluate_gross_up_pv(
-    int[:] du_arr,
-    double[:] flows_arr,
+    const int[:] du_arr,
+    const double[:] flows_arr,
     double rate,
     double day_count_basis=252.0,
     int compounding=EXPONENTIAL_B3,
@@ -186,8 +186,8 @@ cpdef double evaluate_gross_up_pv(
 
 cpdef double survival_probability_piecewise(
     double t,
-    double[:] t_nodes,
-    double[:] lambda_nodes,
+    const double[:] t_nodes,
+    const double[:] lambda_nodes,
 ) noexcept nogil:
     """
     Probabilidade de sobrevivência Q(t) = exp(-integral_0^t lambda(u) du)
@@ -224,12 +224,12 @@ cpdef double survival_probability_piecewise(
 
 
 cpdef tuple risky_bond_pv(
-    double[:] cf_vals,
-    double[:] df_rf,
-    double[:] q_cf,
+    const double[:] cf_vals,
+    const double[:] df_rf,
+    const double[:] q_cf,
     double recovery_rate=0.40,
     double principal=1000.0,
-    double[:] outstanding_notionals=None,
+    const double[:] outstanding_notionals=None,
 ):
     """
     Calcula o Valor Presente com risco de crédito (Duffie-Singleton / Jarrow-Turnbull):
@@ -265,9 +265,9 @@ cpdef tuple risky_bond_pv(
 
 
 cpdef tuple compute_custom_credit_flows(
-    int[:] du_arr,
-    double[:] fluxo_arr,
-    double[:] r_desc_arr,
+    const int[:] du_arr,
+    const double[:] fluxo_arr,
+    const double[:] r_desc_arr,
     double value_scale,
     double day_count_basis=252.0,
     int compounding=EXPONENTIAL_B3,
@@ -316,8 +316,8 @@ cpdef tuple compute_custom_credit_flows(
 
 cdef inline double _interp_df_loglinear(
     double t,
-    double* t_grid,
-    double* df_grid,
+    const double* t_grid,
+    const double* df_grid,
     int n_grid,
 ) noexcept nogil:
     """Interpola o fator de desconto log-linearmente em taxas contínuas a termo constantes."""
@@ -366,8 +366,8 @@ cdef inline double _interp_df_loglinear(
 
 cdef inline double _survival_pw_ptr(
     double t,
-    double* hz_t,
-    double* hz_lam,
+    const double* hz_t,
+    const double* hz_lam,
     int n_hz,
 ) noexcept nogil:
     """Probabilidade de sobrevivência sob intensidade de default constante por partes."""
@@ -445,9 +445,9 @@ cdef inline void _isda_segment_integrals(
 cdef inline double _next_event_time(
     double t_cur,
     double t_max,
-    double* df_t,
+    const double* df_t,
     int n_df,
-    double* hz_t,
+    const double* hz_t,
     int n_hz,
 ) noexcept nogil:
     """Retorna o menor ponto de quebra estritamente acima de t_cur na união das grades."""
@@ -463,15 +463,15 @@ cdef inline double _next_event_time(
 
 
 cdef void _cds_legs_isda_c(
-    double* sched_t_start,
-    double* sched_t_end,
-    double* sched_alpha,
+    const double* sched_t_start,
+    const double* sched_t_end,
+    const double* sched_alpha,
     int n_periods,
-    double* df_t_grid,
-    double* df_vals,
+    const double* df_t_grid,
+    const double* df_vals,
     int n_df,
-    double* hz_t_nodes,
-    double* hz_lambdas,
+    const double* hz_t_nodes,
+    const double* hz_lambdas,
     int n_hz,
     double t_prot_start,
     double t_prot_end,
@@ -564,12 +564,12 @@ cdef void _cds_legs_isda_c(
 
 cdef double _cds_par_spread_flat_c(
     double lam,
-    double* sched_t_start,
-    double* sched_t_end,
-    double* sched_alpha,
+    const double* sched_t_start,
+    const double* sched_t_end,
+    const double* sched_alpha,
     int n_periods,
-    double* df_t_grid,
-    double* df_vals,
+    const double* df_t_grid,
+    const double* df_vals,
     int n_df,
     double t_prot_start,
     double t_prot_end,
@@ -599,12 +599,12 @@ cdef double _cds_par_spread_flat_c(
 
 cdef double _solve_flat_hazard_c(
     double target_spread,
-    double* sched_t_start,
-    double* sched_t_end,
-    double* sched_alpha,
+    const double* sched_t_start,
+    const double* sched_t_end,
+    const double* sched_alpha,
     int n_periods,
-    double* df_t_grid,
-    double* df_vals,
+    const double* df_t_grid,
+    const double* df_vals,
     int n_df,
     double t_prot_start,
     double t_prot_end,
@@ -686,15 +686,15 @@ cdef double _solve_flat_hazard_c(
 
 
 cdef void _eval_cds_with_shocks_c(
-    double* sched_t_start,
-    double* sched_t_end,
-    double* sched_alpha,
+    const double* sched_t_start,
+    const double* sched_t_end,
+    const double* sched_alpha,
     int n_periods,
-    double* df_t_grid,
-    double* df_vals,
+    const double* df_t_grid,
+    const double* df_vals,
     int n_df,
-    double* hz_t_nodes,
-    double* hz_lambdas_base,
+    const double* hz_t_nodes,
+    const double* hz_lambdas_base,
     int n_hz,
     double* tmp_lam,
     double t_prot_start,
@@ -813,13 +813,13 @@ cdef void _eval_cds_with_shocks_c(
 
 
 cpdef tuple cds_legs_isda(
-    double[:] sched_t_start,
-    double[:] sched_t_end,
-    double[:] sched_alpha,
-    double[:] df_t_grid,
-    double[:] df_vals,
-    double[:] hz_t_nodes,
-    double[:] hz_lambdas,
+    const double[:] sched_t_start,
+    const double[:] sched_t_end,
+    const double[:] sched_alpha,
+    const double[:] df_t_grid,
+    const double[:] df_vals,
+    const double[:] hz_t_nodes,
+    const double[:] hz_lambdas,
     double t_prot_start,
     double t_prot_end,
     double t_settle,
@@ -838,13 +838,13 @@ cpdef tuple cds_legs_isda(
     cdef int n_periods = <int>sched_t_start.shape[0]
     cdef int n_df = <int>df_t_grid.shape[0]
     cdef int n_hz = <int>hz_t_nodes.shape[0]
-    cdef double* p_s = &sched_t_start[0] if n_periods > 0 else NULL
-    cdef double* p_e = &sched_t_end[0] if n_periods > 0 else NULL
-    cdef double* p_a = &sched_alpha[0] if n_periods > 0 else NULL
-    cdef double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
-    cdef double* p_dfv = &df_vals[0] if n_df > 0 else NULL
-    cdef double* p_hzt = &hz_t_nodes[0] if n_hz > 0 else NULL
-    cdef double* p_hzl = &hz_lambdas[0] if n_hz > 0 else NULL
+    cdef const double* p_s = &sched_t_start[0] if n_periods > 0 else NULL
+    cdef const double* p_e = &sched_t_end[0] if n_periods > 0 else NULL
+    cdef const double* p_a = &sched_alpha[0] if n_periods > 0 else NULL
+    cdef const double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
+    cdef const double* p_dfv = &df_vals[0] if n_df > 0 else NULL
+    cdef const double* p_hzt = &hz_t_nodes[0] if n_hz > 0 else NULL
+    cdef const double* p_hzl = &hz_lambdas[0] if n_hz > 0 else NULL
     cdef double out_vals[8]
 
     with nogil:
@@ -863,11 +863,11 @@ cpdef tuple cds_legs_isda(
 
 cpdef double cds_flat_hazard_from_spread(
     double target_spread,
-    double[:] sched_t_start,
-    double[:] sched_t_end,
-    double[:] sched_alpha,
-    double[:] df_t_grid,
-    double[:] df_vals,
+    const double[:] sched_t_start,
+    const double[:] sched_t_end,
+    const double[:] sched_alpha,
+    const double[:] df_t_grid,
+    const double[:] df_vals,
     double t_prot_start,
     double t_prot_end,
     double t_settle,
@@ -881,11 +881,11 @@ cpdef double cds_flat_hazard_from_spread(
     """Resolve a intensidade de default constante equivalente ao spread par cotado em Cython (`nogil`)."""
     cdef int n_periods = <int>sched_t_start.shape[0]
     cdef int n_df = <int>df_t_grid.shape[0]
-    cdef double* p_s = &sched_t_start[0] if n_periods > 0 else NULL
-    cdef double* p_e = &sched_t_end[0] if n_periods > 0 else NULL
-    cdef double* p_a = &sched_alpha[0] if n_periods > 0 else NULL
-    cdef double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
-    cdef double* p_dfv = &df_vals[0] if n_df > 0 else NULL
+    cdef const double* p_s = &sched_t_start[0] if n_periods > 0 else NULL
+    cdef const double* p_e = &sched_t_end[0] if n_periods > 0 else NULL
+    cdef const double* p_a = &sched_alpha[0] if n_periods > 0 else NULL
+    cdef const double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
+    cdef const double* p_dfv = &df_vals[0] if n_df > 0 else NULL
     cdef double lam
     with nogil:
         lam = _solve_flat_hazard_c(
@@ -899,18 +899,18 @@ cpdef double cds_flat_hazard_from_spread(
 
 
 cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
-    int[:] sched_offsets,
-    double[:] sched_t_start,
-    double[:] sched_t_end,
-    double[:] sched_alpha,
-    double[:] df_t_grid,
-    double[:] df_vals,
-    double[:] pillar_t_nodes,
-    double[:] t_prot_start_arr,
-    double[:] t_prot_end_arr,
-    double[:] t_settle_arr,
-    double[:] acc_alpha_arr,
-    double[:] quote_spreads,
+    const int[:] sched_offsets,
+    const double[:] sched_t_start,
+    const double[:] sched_t_end,
+    const double[:] sched_alpha,
+    const double[:] df_t_grid,
+    const double[:] df_vals,
+    const double[:] pillar_t_nodes,
+    const double[:] t_prot_start_arr,
+    const double[:] t_prot_end_arr,
+    const double[:] t_settle_arr,
+    const double[:] acc_alpha_arr,
+    const double[:] quote_spreads,
     double running_coupon=0.01,
     double recovery_rate=0.40,
     bint accrued_on_default=True,
@@ -926,9 +926,9 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
         return out_lam
 
     cdef int n_df = <int>df_t_grid.shape[0]
-    cdef double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
-    cdef double* p_dfv = &df_vals[0] if n_df > 0 else NULL
-    cdef double* hz_t_ptr = &pillar_t_nodes[0]
+    cdef const double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
+    cdef const double* p_dfv = &df_vals[0] if n_df > 0 else NULL
+    cdef const double* hz_t_ptr = &pillar_t_nodes[0]
     cdef double[:] lam_v = out_lam
     cdef double* hz_l_ptr = &lam_v[0]
 
@@ -937,9 +937,9 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
     cdef double target_sp, lgd, lo, hi, mid, cur, prev, f_cur, f_prev, f_mid, sec
     cdef double t_ps, t_pe, t_st, a_alp
     cdef double out_vals[8]
-    cdef double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
-    cdef double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
-    cdef double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
+    cdef const double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
+    cdef const double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
+    cdef const double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
 
     lgd = fmax(1e-6, 1.0 - recovery_rate)
     with nogil:
@@ -1030,30 +1030,30 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
 
 
 cpdef tuple price_cds_batch(
-    double[:] notional_eff,
-    double[:] running_coupon,
-    double[:] recovery_rate,
-    double[:] side_sign,
-    double[:] t_prot_start,
-    double[:] t_prot_end,
-    double[:] t_settle,
-    double[:] acc_alpha,
-    double[:] base_par_spread,
-    int[:] accrued_on_default,
-    int[:] half_day_bias,
-    int[:] sched_offsets,
-    double[:] sched_t_start,
-    double[:] sched_t_end,
-    double[:] sched_alpha,
-    int[:] df_offsets,
-    double[:] df_t_grid,
-    double[:] df_vals,
-    int[:] hz_offsets,
-    double[:] hz_t_nodes,
-    double[:] hz_lambdas,
-    double[:] rate_shifts,
-    double[:] spread_shifts,
-    double[:] recovery_shifts,
+    const double[:] notional_eff,
+    const double[:] running_coupon,
+    const double[:] recovery_rate,
+    const double[:] side_sign,
+    const double[:] t_prot_start,
+    const double[:] t_prot_end,
+    const double[:] t_settle,
+    const double[:] acc_alpha,
+    const double[:] base_par_spread,
+    const int[:] accrued_on_default,
+    const int[:] half_day_bias,
+    const int[:] sched_offsets,
+    const double[:] sched_t_start,
+    const double[:] sched_t_end,
+    const double[:] sched_alpha,
+    const int[:] df_offsets,
+    const double[:] df_t_grid,
+    const double[:] df_vals,
+    const int[:] hz_offsets,
+    const double[:] hz_t_nodes,
+    const double[:] hz_lambdas,
+    const double[:] rate_shifts,
+    const double[:] spread_shifts,
+    const double[:] recovery_shifts,
     bint compute_sensitivities=True,
 ):
     """
@@ -1079,13 +1079,13 @@ cpdef tuple price_cds_batch(
     if tmp_lam == NULL:
         raise MemoryError("Falha ao alocar buffer temporário em price_cds_batch.")
 
-    cdef double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
-    cdef double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
-    cdef double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
-    cdef double* p_dft = &df_t_grid[0] if df_t_grid.shape[0] > 0 else NULL
-    cdef double* p_dfv = &df_vals[0] if df_vals.shape[0] > 0 else NULL
-    cdef double* p_hzt = &hz_t_nodes[0] if hz_t_nodes.shape[0] > 0 else NULL
-    cdef double* p_hzl = &hz_lambdas[0] if hz_lambdas.shape[0] > 0 else NULL
+    cdef const double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
+    cdef const double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
+    cdef const double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
+    cdef const double* p_dft = &df_t_grid[0] if df_t_grid.shape[0] > 0 else NULL
+    cdef const double* p_dfv = &df_vals[0] if df_vals.shape[0] > 0 else NULL
+    cdef const double* p_hzt = &hz_t_nodes[0] if hz_t_nodes.shape[0] > 0 else NULL
+    cdef const double* p_hzl = &hz_lambdas[0] if hz_lambdas.shape[0] > 0 else NULL
 
     cdef int s0, s1, d0, d1, h0, h1
     cdef double sgn, sh_r, sh_s, sh_rec
@@ -1160,31 +1160,31 @@ cpdef tuple price_cds_batch(
 
 
 cpdef tuple price_cds_scenarios_batch(
-    double[:] notional_eff,
-    double[:] qty,
-    double[:] running_coupon,
-    double[:] recovery_rate,
-    double[:] side_sign,
-    double[:] t_prot_start,
-    double[:] t_prot_end,
-    double[:] t_settle,
-    double[:] acc_alpha,
-    double[:] base_par_spread,
-    int[:] accrued_on_default,
-    int[:] half_day_bias,
-    int[:] sched_offsets,
-    double[:] sched_t_start,
-    double[:] sched_t_end,
-    double[:] sched_alpha,
-    int[:] df_offsets,
-    double[:] df_t_grid,
-    double[:] df_vals,
-    int[:] hz_offsets,
-    double[:] hz_t_nodes,
-    double[:] hz_lambdas,
-    double[:, :] rate_shifts_mat,
-    double[:, :] spread_shifts_mat,
-    double[:, :] recovery_shifts_mat,
+    const double[:] notional_eff,
+    const double[:] qty,
+    const double[:] running_coupon,
+    const double[:] recovery_rate,
+    const double[:] side_sign,
+    const double[:] t_prot_start,
+    const double[:] t_prot_end,
+    const double[:] t_settle,
+    const double[:] acc_alpha,
+    const double[:] base_par_spread,
+    const int[:] accrued_on_default,
+    const int[:] half_day_bias,
+    const int[:] sched_offsets,
+    const double[:] sched_t_start,
+    const double[:] sched_t_end,
+    const double[:] sched_alpha,
+    const int[:] df_offsets,
+    const double[:] df_t_grid,
+    const double[:] df_vals,
+    const int[:] hz_offsets,
+    const double[:] hz_t_nodes,
+    const double[:] hz_lambdas,
+    const double[:, :] rate_shifts_mat,
+    const double[:, :] spread_shifts_mat,
+    const double[:, :] recovery_shifts_mat,
 ):
     """
     Reavalia uma carteira CDS/CDX sob matriz 2D de cenários de juros, spreads e recuperação
@@ -1206,13 +1206,13 @@ cpdef tuple price_cds_scenarios_batch(
     if tmp_lam == NULL:
         raise MemoryError("Falha ao alocar buffer temporário em price_cds_scenarios_batch.")
 
-    cdef double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
-    cdef double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
-    cdef double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
-    cdef double* p_dft = &df_t_grid[0] if df_t_grid.shape[0] > 0 else NULL
-    cdef double* p_dfv = &df_vals[0] if df_vals.shape[0] > 0 else NULL
-    cdef double* p_hzt = &hz_t_nodes[0] if hz_t_nodes.shape[0] > 0 else NULL
-    cdef double* p_hzl = &hz_lambdas[0] if hz_lambdas.shape[0] > 0 else NULL
+    cdef const double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
+    cdef const double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
+    cdef const double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
+    cdef const double* p_dft = &df_t_grid[0] if df_t_grid.shape[0] > 0 else NULL
+    cdef const double* p_dfv = &df_vals[0] if df_vals.shape[0] > 0 else NULL
+    cdef const double* p_hzt = &hz_t_nodes[0] if hz_t_nodes.shape[0] > 0 else NULL
+    cdef const double* p_hzl = &hz_lambdas[0] if hz_lambdas.shape[0] > 0 else NULL
 
     cdef int s0, s1, d0, d1, h0, h1
     cdef double pv_pos, scen_sum

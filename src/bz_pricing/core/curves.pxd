@@ -11,8 +11,8 @@ cdef class Curve:
     cdef bint _has_convention
     cpdef double get_rate(self, double t, double t_sec=*) except *
     cpdef double discount_factor(self, double t, double t_sec=*) except *
-    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=*)
-    cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=*)
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=*)
+    cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=*)
 
 cdef class FlatCurve(Curve):
     cdef double _rate
@@ -25,16 +25,16 @@ cdef class MultiplicativeCurve(Curve):
     cdef double _scalar
     
 cdef class SimpleCurve(Curve):
-    cdef double[:] _t_nodes
-    cdef double[:] _y_nodes
-    cdef double[:] _t_sec_nodes
+    cdef const double[:] _t_nodes
+    cdef const double[:] _y_nodes
+    cdef const double[:] _t_sec_nodes
     cdef int _n_nodes
     cdef Interpolator _interpolator
     
 cdef class ComplexCurve(Curve):
-    cdef double[:] _t_nodes
-    cdef double[:] _y_nodes
-    cdef double[:] _t_sec_nodes
+    cdef const double[:] _t_nodes
+    cdef const double[:] _y_nodes
+    cdef const double[:] _t_sec_nodes
     cdef int _n_nodes
     cdef list _interpolators # Lista de objetos Interpolator para cada tranche
 
@@ -73,18 +73,18 @@ cdef class SvenssonCurve(Curve):
 cdef class BloombergConvenienceYieldCurve(Curve):
     cdef double _spot_price
     cdef Curve _pre_curve
-    cdef double[:] _t_nodes
-    cdef double[:] _fwd_nodes
-    cdef double[:] _r_cont_nodes
-    cdef double[:] _d_pv_nodes
-    cdef double[:] _y_cont_nodes
-    cdef double[:] _season_weights
-    cdef double[:] _ex_div_times
-    cdef double[:] _ex_div_weights
-    cdef double[:] _ex_div_r_cont
-    cdef double[:] _decl_div_times
-    cdef double[:] _decl_div_amounts
-    cdef double[:] _decl_div_r_cont
+    cdef const double[:] _t_nodes
+    cdef const double[:] _fwd_nodes
+    cdef const double[:] _r_cont_nodes
+    cdef const double[:] _d_pv_nodes
+    cdef const double[:] _y_cont_nodes
+    cdef const double[:] _season_weights
+    cdef const double[:] _ex_div_times
+    cdef const double[:] _ex_div_weights
+    cdef const double[:] _ex_div_r_cont
+    cdef const double[:] _decl_div_times
+    cdef const double[:] _decl_div_amounts
+    cdef const double[:] _decl_div_r_cont
     cdef int _n_nodes
     cdef int _n_bins
     cdef int _n_ex
@@ -100,6 +100,6 @@ cdef class BloombergConvenienceYieldCurve(Curve):
     cpdef double cash_dividend_fv(self, double t, double t_sec=*) except *
     cpdef double borrow_cost_rate(self, double t, double t_sec=*) except *
 
-cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, double start_bin_frac=*)
+cpdef double cum_seasonality_exact(const double[:] weights, double t_a, double t_b, double start_bin_frac=*)
 
-cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double tolerance=*)
+cpdef list extract_linear360_knot_indices(const double[:] dcs, const double[:] rates, double tolerance=*)

@@ -364,11 +364,11 @@ cdef double _crr_american_discrete_core(
     double sigma,
     bint is_call,
     int steps,
-    double *div_t,
-    double *div_a,
+    const double *div_t,
+    const double *div_a,
     int n_div,
-    double *prop_t,
-    double *prop_y,
+    const double *prop_t,
+    const double *prop_y,
     int n_prop,
 ) noexcept nogil:
     cdef int k, j, i
@@ -452,11 +452,11 @@ cdef double _crr_disc_smoothed(
     double sigma,
     bint is_call,
     int steps,
-    double *div_t,
-    double *div_a,
+    const double *div_t,
+    const double *div_a,
     int n_div,
-    double *prop_t,
-    double *prop_y,
+    const double *prop_t,
+    const double *prop_y,
     int n_prop,
 ) noexcept nogil:
     cdef double v1 = _crr_american_discrete_core(
@@ -480,18 +480,18 @@ cpdef tuple crr_american_discrete_div_price_greeks(
     double sigma,
     bint is_call,
     int steps,
-    double[:] div_times,
-    double[:] div_amounts,
-    double[:] prop_div_times,
-    double[:] prop_div_yields,
+    const double[:] div_times,
+    const double[:] div_amounts,
+    const double[:] prop_div_times,
+    const double[:] prop_div_yields,
 ):
     """Árvore CRR para opções americanas com dividendos discretos em dinheiro e/ou proporcionais."""
     cdef int n_div = <int>div_times.shape[0]
     cdef int n_prop = <int>prop_div_times.shape[0]
-    cdef double *dt_ptr = &div_times[0] if n_div > 0 else NULL
-    cdef double *da_ptr = &div_amounts[0] if n_div > 0 else NULL
-    cdef double *pt_ptr = &prop_div_times[0] if n_prop > 0 else NULL
-    cdef double *py_ptr = &prop_div_yields[0] if n_prop > 0 else NULL
+    cdef const double *dt_ptr = &div_times[0] if n_div > 0 else NULL
+    cdef const double *da_ptr = &div_amounts[0] if n_div > 0 else NULL
+    cdef const double *pt_ptr = &prop_div_times[0] if n_prop > 0 else NULL
+    cdef const double *py_ptr = &prop_div_yields[0] if n_prop > 0 else NULL
 
     cdef double price = 0.0, delta = 0.0, gamma = 0.0, vega = 0.0, theta = 0.0, rho = 0.0
     cdef double p_s_up, p_s_dn, p_v_up, p_v_dn, p_r_up, p_r_dn, p_t_dn
@@ -808,7 +808,7 @@ cpdef double svi_total_variance(
 
 
 cpdef np.ndarray[np.float64_t, ndim=1] svi_eval_vec(
-    double[:] k_arr,
+    const double[:] k_arr,
     double a,
     double b,
     double rho,
@@ -876,7 +876,7 @@ cpdef double sabr_implied_vol(
 
 cpdef np.ndarray[np.float64_t, ndim=1] sabr_eval_vec(
     double F,
-    double[:] K_arr,
+    const double[:] K_arr,
     double T,
     double alpha,
     double beta,
@@ -898,14 +898,14 @@ cpdef np.ndarray[np.float64_t, ndim=1] sabr_eval_vec(
 
 
 cpdef tuple price_options_batch(
-    int[:] is_call_arr,
-    int[:] is_american_arr,
-    double[:] S_arr,
-    double[:] K_arr,
-    double[:] r_arr,
-    double[:] q_arr,
-    double[:] T_arr,
-    double[:] sigma_arr,
+    const int[:] is_call_arr,
+    const int[:] is_american_arr,
+    const double[:] S_arr,
+    const double[:] K_arr,
+    const double[:] r_arr,
+    const double[:] q_arr,
+    const double[:] T_arr,
+    const double[:] sigma_arr,
     int crr_steps=150,
 ):
     """Precifica um lote de opções em Cython, retornando preços e gregas."""
@@ -1311,13 +1311,13 @@ cpdef double asian_arithmetic_tw_price(
 
 
 cpdef tuple price_black76_batch(
-    int[:] is_call_arr,
-    double[:] F_arr,
-    double[:] K_arr,
-    double[:] r_arr,
-    double[:] T_arr,
-    double[:] sigma_arr,
-    double[:] scale_arr,
+    const int[:] is_call_arr,
+    const double[:] F_arr,
+    const double[:] K_arr,
+    const double[:] r_arr,
+    const double[:] T_arr,
+    const double[:] sigma_arr,
+    const double[:] scale_arr,
 ):
     """Precifica em lote opções Black-76 (IDI, DI1, Swaptions) em Cython (`nogil`)."""
     cdef Py_ssize_t n = F_arr.shape[0]
@@ -1500,8 +1500,8 @@ cpdef tuple asian_price_greeks(
 
 
 cpdef double monotone_cubic_eval(
-    double[:] x_nodes,
-    double[:] y_nodes,
+    const double[:] x_nodes,
+    const double[:] y_nodes,
     double x_eval,
 ) noexcept nogil:
     """Interpolação por spline cúbico monótono de Fritsch-Carlson em C puro."""
@@ -1577,8 +1577,8 @@ cpdef double monotone_cubic_eval(
 
 
 cpdef double exp_smile_eval(
-    double[:] x_nodes,
-    double[:] y_nodes,
+    const double[:] x_nodes,
+    const double[:] y_nodes,
     double x_eval,
 ) noexcept nogil:
     """Interpolação exponencial por partes com busca binária O(log n) em C puro."""
@@ -1606,7 +1606,7 @@ cpdef double exp_smile_eval(
 
 
 cpdef np.ndarray[np.int64_t, ndim=1] longest_monotonic_subsequence(
-    double[:] values,
+    const double[:] values,
     bint non_increasing=True,
 ):
     """Retorna os índices da maior subsequência monótona em C puro preservando o desempate determinístico."""
@@ -1819,14 +1819,14 @@ cpdef double implied_vol_american_crr(
 
 
 cpdef np.ndarray[np.float64_t, ndim=1] bloomberg_mixture_prices_vec(
-    double[:] strikes,
-    np.ndarray[np.uint8_t, ndim=1] is_call,
+    const double[:] strikes,
+    const np.uint8_t[:] is_call,
     double F,
     double r,
     double T,
-    double[:] p_weights,
-    double[:] xis,
-    double[:] sigmas_total,
+    const double[:] p_weights,
+    const double[:] xis,
+    const double[:] sigmas_total,
     double q_default,
     double beta_sigma=1.0,
 ):
@@ -1865,12 +1865,12 @@ cpdef np.ndarray[np.float64_t, ndim=1] bloomberg_mixture_prices_vec(
 
 
 cpdef tuple bloomberg_mixture_prices_and_jac(
-    double[:] strikes,
-    np.ndarray[np.uint8_t, ndim=1] is_call,
+    const double[:] strikes,
+    const np.uint8_t[:] is_call,
     double F,
     double r,
     double T,
-    double[:] vec,
+    const double[:] vec,
     int n_components,
     bint allow_default,
     double fixed_q_default=0.0,
@@ -2028,7 +2028,7 @@ cpdef double sabr_shifted_alpha_from_atm_vol(
 
 cpdef np.ndarray[np.float64_t, ndim=1] sabr_shifted_eval_vec(
     double F,
-    double[:] K_arr,
+    const double[:] K_arr,
     double T,
     double alpha,
     double beta,
@@ -2078,13 +2078,13 @@ cpdef double sofr_caplet_effective_time(
 
 
 cpdef tuple price_bachelier_batch(
-    int[:] is_call_arr,
-    double[:] F_arr,
-    double[:] K_arr,
-    double[:] df_arr,
-    double[:] T_arr,
-    double[:] sigma_n_arr,
-    double[:] scale_arr,
+    const int[:] is_call_arr,
+    const double[:] F_arr,
+    const double[:] K_arr,
+    const double[:] df_arr,
+    const double[:] T_arr,
+    const double[:] sigma_n_arr,
+    const double[:] scale_arr,
 ):
     """Precifica em lote opções no modelo Normal de Bachelier (caplets e swaptions SOFR) em Cython (`nogil`)."""
     cdef Py_ssize_t n = F_arr.shape[0]

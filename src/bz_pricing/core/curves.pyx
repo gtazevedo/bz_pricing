@@ -47,7 +47,7 @@ cdef class Curve:
         cdef double t_eff = t_sec if (t_sec > 0.0 and self._compounding == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6) else t
         return discount_factor_c(rate, t_eff / basis, self._compounding, self._freq, -1)
 
-    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         """Avalia taxas zero em lote sobre um buffer contíguo sem boxing Python por vértice."""
         cdef Py_ssize_t n = t_arr.shape[0]
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
@@ -59,7 +59,7 @@ cdef class Curve:
             out[i] = self.get_rate(t_arr[i], ts)
         return out
 
-    cpdef discount_factors(self, double[:] t_arr, double[:] t_sec_arr=None):
+    cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         """Calcula fatores de desconto P/F em lote sobre um array de prazos."""
         cdef Py_ssize_t n = t_arr.shape[0]
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
@@ -126,7 +126,7 @@ cdef class FlatCurve(Curve):
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         return apply_precision_c(self._rate, self._round_decimals, self._is_trunc)
 
-    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
         cdef double rate = self.get_rate(1.0, 0.0)
         return np.full(n, rate, dtype=np.float64)
@@ -195,7 +195,7 @@ cdef class SimpleCurve(Curve):
     Aplica um objeto Interpolator (Injeção de Dependência) em toda a curva, 
     utilizando a grade de nós fornecida.
     """
-    def __init__(self, double[:] t_nodes, double[:] y_nodes, Interpolator interpolator, double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
+    def __init__(self, const double[:] t_nodes, const double[:] y_nodes, Interpolator interpolator, const double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
         if t_nodes.shape[0] != y_nodes.shape[0]:
             raise ValueError("t_nodes e y_nodes devem ter o mesmo tamanho")
         if t_sec_nodes is not None and t_sec_nodes.shape[0] != t_nodes.shape[0]:
@@ -235,21 +235,21 @@ cdef class SimpleCurve(Curve):
                 self._has_convention = True
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
-        cdef double * t_sec_ptr = NULL
+        cdef const double * t_sec_ptr = NULL
         if self._t_sec_nodes is not None:
             t_sec_ptr = &self._t_sec_nodes[0]
             
         cdef double rate = self._interpolator.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
         return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
-    cpdef get_rates(self, double[:] t_arr, double[:] t_sec_arr=None):
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0 or self._n_nodes == 0:
             return out
-        cdef double * t_ptr = &self._t_nodes[0]
-        cdef double * y_ptr = &self._y_nodes[0]
-        cdef double * t_sec_ptr = &self._t_sec_nodes[0] if self._t_sec_nodes is not None else NULL
+        cdef const double * t_ptr = &self._t_nodes[0]
+        cdef const double * y_ptr = &self._y_nodes[0]
+        cdef const double * t_sec_ptr = &self._t_sec_nodes[0] if self._t_sec_nodes is not None else NULL
         cdef Interpolator interp = self._interpolator
         cdef int n_nodes = self._n_nodes
         cdef bint has_sec = t_sec_arr is not None
@@ -304,7 +304,7 @@ cdef class ComplexCurve(Curve):
     Estrutura Tipo 5: Construção Complexa
     Aplica um Interpolator DIFERENTE para cada tranche/seção de vértices da curva.
     """
-    def __init__(self, double[:] t_nodes, double[:] y_nodes, list interpolators, double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
+    def __init__(self, const double[:] t_nodes, const double[:] y_nodes, list interpolators, const double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
         if t_nodes.shape[0] != y_nodes.shape[0]:
             raise ValueError("t_nodes e y_nodes devem ter o mesmo tamanho")
         
@@ -319,7 +319,7 @@ cdef class ComplexCurve(Curve):
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef int i, lo, hi, mid
         cdef Interpolator interp
-        cdef double * t_sec_ptr = NULL
+        cdef const double * t_sec_ptr = NULL
         cdef double rate
         
         if self._n_nodes <= 1:
@@ -522,7 +522,7 @@ cdef class SpreadCurve(Curve):
         )
 
 
-cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double tolerance=0.001):
+cpdef list extract_linear360_knot_indices(const double[:] dcs, const double[:] rates, double tolerance=0.001):
     """
     Identifica os índices dos nós base de interpolação Linear 360,
     detectando mudanças de inclinação na taxa linear acumulada.
@@ -566,7 +566,7 @@ cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double
 
 
 
-cpdef tuple apply_cython_smoothing(double[:] t_nodes, double[:] y_nodes, double smoothing):
+cpdef tuple apply_cython_smoothing(const double[:] t_nodes, const double[:] y_nodes, double smoothing):
     """
     Realiza o tratamento otimizado de suavização de curvas.
     Filtra vértices únicos e gera o grid diário em C,
@@ -935,7 +935,7 @@ cdef double _cum_season_exact_c(
     return acc
 
 
-cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, double start_bin_frac=0.0):
+cpdef double cum_seasonality_exact(const double[:] weights, double t_a, double t_b, double start_bin_frac=0.0):
     """Integração analítica exata por faixas sazonais mensais (12) ou semanais (52)."""
     cdef int n_bins = <int>weights.shape[0]
     if n_bins <= 0:

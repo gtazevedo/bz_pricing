@@ -227,7 +227,10 @@ class B3DataLoader:
         df['Data Resgate'] = pd.to_datetime(df['Data Resgate'], format='%d/%m/%Y', errors='coerce')
         
         # Converte o PU que tem vírgula
-        if 'PU' in df.columns and df['PU'].dtype == object:
+        if 'PU' in df.columns and (
+            pd.api.types.is_string_dtype(df['PU'])
+            or pd.api.types.is_object_dtype(df['PU'])
+        ):
             df['PU'] = df['PU'].str.replace(',', '.').astype(float)
             
         return df

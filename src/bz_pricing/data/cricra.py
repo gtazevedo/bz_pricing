@@ -329,7 +329,10 @@ class CRICRAClient:
 
         num_cols = ["taxa_compra", "taxa_venda", "taxa_indicativa", "pu_mercado", "perc_pu_par", "duration"]
         for col in num_cols:
-            if col in out.columns and out[col].dtype == object:
+            if col in out.columns and (
+                pd.api.types.is_string_dtype(out[col])
+                or pd.api.types.is_object_dtype(out[col])
+            ):
                 out[col] = (
                     out[col].astype(str)
                     .str.replace(".", "", regex=False)

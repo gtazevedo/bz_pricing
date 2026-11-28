@@ -110,9 +110,9 @@ def generate_imm_cds_schedule(
     adj_dates: List[datetime.date] = []
     for idx, d_raw in enumerate(raw_dates):
         if idx == n_dates - 1:
-            adj_dates.append(d_raw)
+            adj_dates.append(_to_date(d_raw))
         else:
-            adj_dates.append(cal.following(d_raw))
+            adj_dates.append(_to_date(cal.following(d_raw)))
 
     periods: List[Tuple[datetime.date, datetime.date, int, float]] = []
     for j in range(n_dates - 1):
@@ -136,7 +136,7 @@ def _cds_timing_params(
 ) -> Tuple[float, float, float, float]:
     """Calcula `(t_prot_start, t_prot_end, t_settle, acc_alpha)` na convenção ISDA padrão."""
     stepin_dt = base_dt + datetime.timedelta(days=int(step_in_days))
-    settle_dt = calendar.offset(base_dt, int(cash_settle_days))
+    settle_dt = _to_date(calendar.offset(base_dt, int(cash_settle_days)))
     if half_day_bias:
         t_ps = max(0.0, ((stepin_dt - base_dt).days - 1) / 365.0)
         t_pe = max(t_ps, (maturity_date - base_dt).days / 365.0)
