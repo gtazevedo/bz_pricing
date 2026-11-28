@@ -1231,7 +1231,7 @@ class USTreasuryFuture:
     ) -> List[Dict[str, Any]]:
         src = basket if basket is not None else self.basket
         if src is None:
-            raise ValueError("Informe uma cesta entregável em 'basket' na instância ou na chamada do método.")
+            raise ValueError("Informe uma cesta de títulos elegíveis em 'basket' na instância ou na chamada do método.")
 
         if isinstance(src, pd.DataFrame):
             df_b = CMEClient.normalize_basket_dataframe(src, self.contract_code, self.delivery_month)
@@ -1331,7 +1331,7 @@ class USTreasuryFuture:
         delivery_date: Optional[Union[datetime.date, str]] = None,
     ) -> pd.DataFrame:
         """
-        Analisa toda a cesta entregável em Cython, calculando Fator de Conversão,
+        Analisa toda a cesta de títulos elegíveis em Cython, calculando Fator de Conversão,
         Invoice Price, Gross Basis, Carry, Net Basis, Implied Repo Rate e indicando o CTD.
         """
         base_dt = _to_date(base_date)
@@ -1407,7 +1407,7 @@ class USTreasuryFuture:
         delivery_date: Optional[Union[datetime.date, str]] = None,
     ) -> float:
         """
-        Calcula o preço futuro justo por não arbitragem sobre a cesta entregável:
+        Calcula o preço futuro justo por não arbitragem sobre a cesta de títulos elegíveis:
         mínimo dos preços futuros teóricos ajustados pelo carry líquido, menos o valor da opção de entrega.
         """
         base_dt = _to_date(base_date)

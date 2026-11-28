@@ -119,7 +119,7 @@ class CMEClient:
     ) -> pd.DataFrame:
         """Normaliza colunas de cesta CME/Bloomberg e calcula o Fator de Conversão ausente."""
         if raw_df is None or raw_df.empty:
-            raise ValueError("A cesta entregável fornecida está vazia.")
+            raise ValueError("A cesta de títulos elegíveis fornecida está vazia.")
 
         spec = CMEClient.get_contract_spec(contract_code)
         deliv_dt = _to_date(delivery_month).replace(day=1)
@@ -191,7 +191,7 @@ class CMEClient:
         force: bool = False,
     ) -> pd.DataFrame:
         """
-        Carrega a cesta entregável de um futuro de US Treasury a partir de DataFrame/lista
+        Carrega a cesta de títulos elegíveis de um futuro de US Treasury a partir de DataFrame/lista
         fornecida pelo usuário, arquivo CSV local, cache em `dados/cme/` ou consulta opcional à CME.
         """
         code = str(contract_code).strip().upper()
