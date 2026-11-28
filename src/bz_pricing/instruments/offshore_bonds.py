@@ -1,25 +1,20 @@
 import calendar
 import datetime
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 
-from bz_pricing.core.calendars import get_calendar
+from bz_pricing.core.calendars import coerce_date as _to_date, get_calendar
 from bz_pricing.core.credit_core import risky_bond_pv as _cy_risky_bond_pv
 from bz_pricing.core.curves import Curve
-
-
-def _to_date(d: Union[datetime.date, str]) -> datetime.date:
-    if isinstance(d, datetime.datetime):
-        return d.date()
-    if isinstance(d, datetime.date):
-        return d
-    if isinstance(d, pd.Timestamp):
-        return d.date()
-    return pd.to_datetime(str(d).strip(), dayfirst="/" in str(d)).date()
+from bz_pricing.core.discount import (
+    Compounding,
+    df_from_zero_rate,
+    evaluate_cashflows_flat_rate,
+)
 
 
 def _is_end_of_month(d: datetime.date) -> bool:
@@ -90,12 +85,12 @@ def _year_fraction_bond(
 
 
 def _modified_following(cal: Any, dt: datetime.date) -> datetime.date:
-    adj = cal.following(dt)
+    adj = _to_date(cal.following(dt))
     if adj.month != dt.month:
         # Volta para o último dia útil anterior dentro do mesmo mês
         prev_fn = getattr(cal, "preceding", None)
         if prev_fn is not None:
-            return prev_fn(dt)
+            return _to_date(prev_fn(dt))
         cur = dt - datetime.timedelta(days=1)
         while not cal.isbizday(cur):
             cur -= datetime.timedelta(days=1)
@@ -134,7 +129,7 @@ def _generate_schedule_dates(
     out: List[datetime.date] = [dates[0]]
     for d in dates[1:]:
         if adj_norm == "following":
-            adj = cal.following(d)
+            adj = _to_date(cal.following(d))
         else:
             adj = _modified_following(cal, d)
         if adj > out[-1]:
@@ -150,6 +145,10 @@ class _ShiftedCurve(Curve):
         self._base = base_curve
         self._shift = float(shift)
         self._default_basis = float(default_basis)
+
+    @property
+    def has_convention(self):
+        return bool(getattr(self._base, "has_convention", False) or self.day_count_basis is not None)
 
     @property
     def interpolator(self):
@@ -188,9 +187,14 @@ class _ShiftedCurve(Curve):
     def get_rate(self, t: float, t_sec: float = 0.0) -> float:
         return float(self._base.get_rate(t, t_sec)) + self._shift
 
-    def discount_factor(self, t: float) -> float:
+    def discount_factor(self, t: float, t_sec: float = 0.0) -> float:
         if t <= 0.0:
             return 1.0
+        interp = self.interpolator
+        if interp is not None and interp.__class__.__name__ == "FlatForward252LinearInterpolator":
+            r_sh = self.get_rate(float(t), float(t_sec))
+            dc_use = float(t_sec) if float(t_sec) > 0.0 else float(t)
+            return 1.0 / max(1e-12, 1.0 + r_sh * (dc_use / 360.0))
         basis = self.day_count_basis or self._default_basis
         tau = float(t) / float(basis)
         _, df_base = _curve_zero_rate_and_df(self._base, float(t), tau)
@@ -220,13 +224,27 @@ def _resolve_discount_factor(
 
     comp = str(rate_compounding).strip().lower()
     if isinstance(rate_or_curve, Curve):
-        if hasattr(rate_or_curve, "discount_factor"):
-            return _curve_zero_rate_and_df(rate_or_curve, dc_days, tau)
+        has_conv = getattr(rate_or_curve, "has_convention", False) or isinstance(rate_or_curve, _ShiftedCurve)
         interp = getattr(rate_or_curve, "interpolator", None)
         basis_meta = getattr(rate_or_curve, "day_count_basis", None)
         if basis_meta is None and interp is not None:
             basis_meta = getattr(interp, "day_count_basis", None)
-        if basis_meta is not None and abs(float(basis_meta) - 252.0) > 1e-6:
+        comp_meta = getattr(rate_or_curve, "compounding", None)
+        if comp_meta is None and interp is not None:
+            comp_meta = getattr(interp, "compounding", None)
+        is_non_b3 = (
+            isinstance(rate_or_curve, _ShiftedCurve)
+            or (basis_meta is not None and abs(float(basis_meta) - 252.0) > 1e-6)
+            or (
+                comp_meta is not None
+                and str(comp_meta).strip().lower() not in ("exponential", "exponential_b3", "exp_252", "b3")
+            )
+        )
+        if has_conv and is_non_b3:
+            if interp is not None and interp.__class__.__name__ == "FlatForward252LinearInterpolator":
+                du_q = max(1, int(cal.bizdays(base_dt, target_dt)))
+                r_val = float(rate_or_curve.get_rate(float(du_q), dc_days))
+                return r_val, float(rate_or_curve.discount_factor(float(du_q), dc_days))
             return _curve_zero_rate_and_df(rate_or_curve, dc_days, tau)
 
         t_query = float(max(1, du_days)) if is_bus252 else float(max(1.0, dc_days))
@@ -239,25 +257,23 @@ def _resolve_discount_factor(
     else:
         comp_eff = comp
 
-    if comp_eff in ("continuous", "cont"):
-        df = math.exp(-r_val * tau)
-    elif comp_eff in ("simple", "simple_linear", "linear"):
-        df = 1.0 / max(1e-12, 1.0 + r_val * tau)
-    elif comp_eff in ("exponential_252", "exponential", "exponential_b3", "exp_252", "b3"):
-        df = math.pow(1.0 + max(-0.99, r_val), -tau)
-    else:
+    if comp_eff not in (
+        "continuous", "cont", "simple", "simple_linear", "linear",
+        "exponential_252", "exponential", "exponential_b3", "exp_252", "b3",
+    ):
         raise ValueError(
             f"rate_compounding inválido: '{rate_compounding}'. "
             "Use 'auto', 'exponential_252', 'continuous' ou 'simple'."
         )
-    return r_val, float(df)
+    df = float(df_from_zero_rate(r_val, tau, 1.0, comp_eff, 1))
+    return r_val, df
 
 
 def _curve_zero_rate_and_df(curve: Curve, dc: float, tau_fallback: float) -> Tuple[float, float]:
     """Avalia a curva zero offshore (SimpleCurve, ParametricCurve ou FlatCurve) no prazo dc."""
     if dc <= 0.0:
         return 0.0, 1.0
-    if hasattr(curve, "discount_factor"):
+    if getattr(curve, "has_convention", False) or isinstance(curve, _ShiftedCurve):
         df = float(curve.discount_factor(float(dc)))
         r = float(curve.get_rate(float(dc), float(dc)))
         return r, df
@@ -268,20 +284,10 @@ def _curve_zero_rate_and_df(curve: Curve, dc: float, tau_fallback: float) -> Tup
         comp = str(interp.compounding).strip().lower()
         freq = int(getattr(interp, "freq", 1))
         r = float(curve.get_rate(float(dc), float(dc)))
-        tau = float(dc) / basis
-        if comp in ("continuous", "cont"):
-            df = math.exp(-r * tau)
-        elif comp in ("simple", "simple_linear", "linear"):
-            df = 1.0 / max(1e-12, 1.0 + r * tau)
-        elif comp in ("exponential", "exponential_b3", "exp_252", "b3"):
-            df = (1.0 + max(-0.99, r)) ** (-tau)
-        else:
-            k = float(max(1, freq))
-            df = (1.0 + max(-0.99, r) / k) ** (-k * tau)
-        return r, df
+        return r, float(df_from_zero_rate(r, float(dc), basis, comp, freq))
 
     r = float(curve.get_rate(float(dc), float(dc)))
-    return r, math.exp(-r * max(0.0, tau_fallback))
+    return r, float(df_from_zero_rate(r, max(0.0, tau_fallback), 1.0, "continuous", 1))
 
 
 def _coerce_cpi_series(cpi_history: Any) -> pd.Series:
@@ -305,7 +311,7 @@ def _interpolate_ust_par_curve(curve_or_points: Any, target_years: float, target
         return float(curve_or_points)
     if hasattr(curve_or_points, "get_rate"):
         # Curva zerada ou par em dias corridos
-        if hasattr(curve_or_points, "discount_factor") or (
+        if getattr(curve_or_points, "has_convention", False) or (
             getattr(curve_or_points, "interpolator", None) is not None
             and hasattr(curve_or_points.interpolator, "day_count_basis")
         ):
@@ -350,7 +356,7 @@ class USTreasuryBill:
         self.calendar = get_calendar(calendar_name, holidays=holidays)
 
     def settlement_date(self, trade_date: Union[datetime.date, str], settlement_days: int = 1) -> datetime.date:
-        return self.calendar.offset(_to_date(trade_date), int(settlement_days))
+        return _to_date(self.calendar.offset(_to_date(trade_date), int(settlement_days)))
 
     def dc(self, base_date: Union[datetime.date, str]) -> int:
         return max(0, int((self.maturity_date - _to_date(base_date)).days))
@@ -478,9 +484,13 @@ class USTreasuryNoteBond:
         calendar_name: str = "US",
         end_of_month: Optional[bool] = None,
         holidays: Any = None,
+        yield_convention: str = "street",
     ):
         if int(freq) not in (1, 2, 4, 12):
             raise ValueError("freq deve ser 1, 2, 4 ou 12.")
+        yc_norm = str(yield_convention).strip().lower()
+        if yc_norm not in ("street", "treasury"):
+            raise ValueError("yield_convention deve ser 'street' ou 'treasury'.")
         self.maturity_date = _to_date(maturity_date)
         self.issue_date = _to_date(issue_date) if issue_date is not None else None
         self.coupon_rate = float(coupon_rate)
@@ -489,9 +499,10 @@ class USTreasuryNoteBond:
         self.day_count = _normalize_day_count(day_count)
         self.calendar = get_calendar(calendar_name, holidays=holidays)
         self.end_of_month = bool(end_of_month) if end_of_month is not None else _is_end_of_month(self.maturity_date)
+        self.yield_convention = yc_norm
 
     def settlement_date(self, trade_date: Union[datetime.date, str], settlement_days: int = 1) -> datetime.date:
-        return self.calendar.offset(_to_date(trade_date), int(settlement_days))
+        return _to_date(self.calendar.offset(_to_date(trade_date), int(settlement_days)))
 
     def _full_nominal_schedule(self, base_date: datetime.date) -> List[datetime.date]:
         """Gera a sequência regressiva de datas contratuais cobrindo [prev_cpn, ..., maturity]."""
@@ -522,7 +533,7 @@ class USTreasuryNoteBond:
         return future
 
     def payment_date(self, nominal_date: datetime.date) -> datetime.date:
-        return self.calendar.following(nominal_date)
+        return _to_date(self.calendar.following(nominal_date))
 
     def fractional_period(self, base_date: Union[datetime.date, str]) -> float:
         base_dt = _to_date(base_date)
@@ -571,22 +582,77 @@ class USTreasuryNoteBond:
             amounts.append(amt)
         return future, taus, amounts
 
-    def dirty_price(self, base_date: Union[datetime.date, str], ytm: float) -> float:
-        base_dt = _to_date(base_date)
-        if base_dt >= self.maturity_date:
-            return self.face_value
-        _, taus, amounts = self._cashflow_times_and_amounts(base_dt)
-        y = float(ytm)
-        f = float(self.freq)
-        if 1.0 + y / f <= 0.0:
-            raise ValueError("Rendimento inválido: 1 + ytm/freq deve ser positivo.")
-        total = 0.0
-        for tau_k, amt in zip(taus, amounts):
-            total += amt / math.pow(1.0 + y / f, f * tau_k)
-        return float(total)
+    def _resolve_yield_convention(self, yield_convention: Optional[str]) -> str:
+        yc = self.yield_convention if yield_convention is None else str(yield_convention).strip().lower()
+        if yc not in ("street", "treasury"):
+            raise ValueError("yield_convention deve ser 'street' ou 'treasury'.")
+        return yc
 
-    def clean_price(self, base_date: Union[datetime.date, str], ytm: float) -> float:
-        return self.dirty_price(base_date, ytm) - self.accrued_interest(base_date)
+    def _eval_ytm_metrics(
+        self,
+        base_dt: datetime.date,
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> Tuple[float, float, float, float, float]:
+        if base_dt >= self.maturity_date:
+            return float(self.face_value), 0.0, 0.0, 0.0, 0.0
+        _, taus, amounts = self._cashflow_times_and_amounts(base_dt)
+        if not taus:
+            return float(self.face_value), 0.0, 0.0, 0.0, 0.0
+        yc = self._resolve_yield_convention(yield_convention)
+        w = self.fractional_period(base_dt)
+        if yc == "treasury" and 0.0 < w < 1.0 - 1e-12:
+            # 31 CFR Part 356 Appendix B: desconto simples no período fracionário inicial e composto nos períodos inteiros
+            f = float(self.freq)
+            x = float(ytm) / f
+            d0 = 1.0 / (1.0 + w * x)
+            base_c = 1.0 + x
+            s0 = 0.0
+            s1 = 0.0
+            s2 = 0.0
+            for k, amt in enumerate(amounts):
+                a_f = float(amt)
+                s0 += a_f * math.pow(base_c, -k)
+                if k > 0:
+                    s1 += float(k) * a_f * math.pow(base_c, -(k + 1))
+                    s2 += float(k * (k + 1)) * a_f * math.pow(base_c, -(k + 2))
+            pv = d0 * s0
+            dp_dy = -(w * (d0 * d0) * s0 + d0 * s1) / f
+            d2p_dy2 = (2.0 * (w * w) * (d0 ** 3) * s0 + 2.0 * w * (d0 * d0) * s1 + d0 * s2) / (f * f)
+            mod_dur = -dp_dy / pv if pv != 0.0 else 0.0
+            mac_dur = mod_dur * base_c
+            dv01 = pv * mod_dur * 1e-4
+            conv = d2p_dy2 / pv if pv != 0.0 else 0.0
+            return float(pv), float(mac_dur), float(mod_dur), float(dv01), float(conv)
+
+        pv, _, mac_dur, mod_dur, dv01, conv = evaluate_cashflows_flat_rate(
+            np.asarray(taus, dtype=np.float64),
+            np.asarray(amounts, dtype=np.float64),
+            float(ytm),
+            day_count_basis=1.0,
+            compounding=Compounding.COMPOUND_ANNUAL,
+            freq=self.freq,
+            df_trunc_decimals=-1,
+            flow_precision_decimals=-1,
+            pv_precision_decimals=-1,
+        )
+        return float(pv), float(mac_dur), float(mod_dur), float(dv01), float(conv)
+
+    def dirty_price(
+        self,
+        base_date: Union[datetime.date, str],
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> float:
+        return self._eval_ytm_metrics(_to_date(base_date), ytm, yield_convention=yield_convention)[0]
+
+    def clean_price(
+        self,
+        base_date: Union[datetime.date, str],
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> float:
+        return self.dirty_price(base_date, ytm, yield_convention=yield_convention) - self.accrued_interest(base_date)
 
     def present_value(
         self,
@@ -614,13 +680,18 @@ class USTreasuryNoteBond:
         rows = []
         is_crv = isinstance(yield_or_curve, Curve)
         f = float(self.freq)
+        w = self.fractional_period(base_dt) if not is_crv else 1.0
+        use_tsy = (not is_crv) and (self.yield_convention == "treasury") and (0.0 < w < 1.0 - 1e-12)
         for idx, (d_nom, tau_k, amt) in enumerate(zip(future, taus, amounts)):
             dc_k = (d_nom - base_dt).days
             if is_crv:
                 r_k, df_k = _curve_zero_rate_and_df(yield_or_curve, float(dc_k), tau_k)
             else:
                 r_k = float(yield_or_curve)
-                df_k = math.pow(1.0 + r_k / f, -f * tau_k)
+                if use_tsy:
+                    df_k = math.pow(1.0 + r_k / f, -idx) / (1.0 + w * (r_k / f))
+                else:
+                    df_k = math.pow(1.0 + r_k / f, -f * tau_k)
             pv_k = amt * df_k
             rows.append({
                 "data_nominal": d_nom,
@@ -635,7 +706,13 @@ class USTreasuryNoteBond:
             })
         return pd.DataFrame(rows)
 
-    def ytm_from_dirty_price(self, base_date: Union[datetime.date, str], target_dirty_price: float, xtol: float = 1e-12) -> float:
+    def ytm_from_dirty_price(
+        self,
+        base_date: Union[datetime.date, str],
+        target_dirty_price: float,
+        xtol: float = 1e-12,
+        yield_convention: Optional[str] = None,
+    ) -> float:
         base_dt = _to_date(base_date)
         if base_dt >= self.maturity_date:
             return 0.0
@@ -644,61 +721,63 @@ class USTreasuryNoteBond:
             raise ValueError("target_dirty_price deve ser estritamente positivo.")
 
         def _obj(y: float) -> float:
-            return self.dirty_price(base_dt, y) - target
+            return self.dirty_price(base_dt, y, yield_convention=yield_convention) - target
 
         return float(brentq(_obj, -0.50, 2.0, xtol=xtol))
 
-    def ytm_from_clean_price(self, base_date: Union[datetime.date, str], target_clean_price: float, xtol: float = 1e-12) -> float:
+    def ytm_from_clean_price(
+        self,
+        base_date: Union[datetime.date, str],
+        target_clean_price: float,
+        xtol: float = 1e-12,
+        yield_convention: Optional[str] = None,
+    ) -> float:
         dirty = float(target_clean_price) + self.accrued_interest(base_date)
-        return self.ytm_from_dirty_price(base_date, dirty, xtol=xtol)
+        return self.ytm_from_dirty_price(base_date, dirty, xtol=xtol, yield_convention=yield_convention)
 
-    def macaulay_duration(self, base_date: Union[datetime.date, str], ytm: float) -> float:
-        base_dt = _to_date(base_date)
-        if base_dt >= self.maturity_date:
-            return 0.0
-        _, taus, amounts = self._cashflow_times_and_amounts(base_dt)
-        y = float(ytm)
-        f = float(self.freq)
-        p_dirty = 0.0
-        weighted = 0.0
-        for tau_k, amt in zip(taus, amounts):
-            pv_k = amt / math.pow(1.0 + y / f, f * tau_k)
-            p_dirty += pv_k
-            weighted += tau_k * pv_k
-        return weighted / p_dirty if p_dirty > 0.0 else 0.0
+    def macaulay_duration(
+        self,
+        base_date: Union[datetime.date, str],
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> float:
+        return self._eval_ytm_metrics(_to_date(base_date), ytm, yield_convention=yield_convention)[1]
 
-    def modified_duration(self, base_date: Union[datetime.date, str], ytm: float) -> float:
-        d_mac = self.macaulay_duration(base_date, ytm)
-        return d_mac / (1.0 + float(ytm) / float(self.freq))
+    def modified_duration(
+        self,
+        base_date: Union[datetime.date, str],
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> float:
+        return self._eval_ytm_metrics(_to_date(base_date), ytm, yield_convention=yield_convention)[2]
 
-    def dv01(self, base_date: Union[datetime.date, str], ytm: float) -> float:
-        base_dt = _to_date(base_date)
-        if base_dt >= self.maturity_date:
-            return 0.0
-        return self.dirty_price(base_dt, ytm) * self.modified_duration(base_dt, ytm) * 1e-4
+    def dv01(
+        self,
+        base_date: Union[datetime.date, str],
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> float:
+        return self._eval_ytm_metrics(_to_date(base_date), ytm, yield_convention=yield_convention)[3]
 
-    def convexity(self, base_date: Union[datetime.date, str], ytm: float) -> float:
-        base_dt = _to_date(base_date)
-        if base_dt >= self.maturity_date:
-            return 0.0
-        _, taus, amounts = self._cashflow_times_and_amounts(base_dt)
-        y = float(ytm)
-        f = float(self.freq)
-        base_fac = 1.0 + y / f
-        p_dirty = 0.0
-        acc = 0.0
-        for tau_k, amt in zip(taus, amounts):
-            pv_k = amt / math.pow(base_fac, f * tau_k)
-            p_dirty += pv_k
-            acc += tau_k * (tau_k + 1.0 / f) * pv_k
-        return acc / (p_dirty * base_fac * base_fac) if p_dirty > 0.0 else 0.0
+    def convexity(
+        self,
+        base_date: Union[datetime.date, str],
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> float:
+        return self._eval_ytm_metrics(_to_date(base_date), ytm, yield_convention=yield_convention)[4]
 
-    def risk_metrics(self, base_date: Union[datetime.date, str], ytm: float) -> Dict[str, float]:
+    def risk_metrics(
+        self,
+        base_date: Union[datetime.date, str],
+        ytm: float,
+        yield_convention: Optional[str] = None,
+    ) -> Dict[str, float]:
         ai = self.accrued_interest(base_date)
-        dirty = self.dirty_price(base_date, ytm)
+        dirty, d_mac, d_mod, dv01_val, conv_val = self._eval_ytm_metrics(
+            _to_date(base_date), ytm, yield_convention=yield_convention
+        )
         clean = dirty - ai
-        d_mac = self.macaulay_duration(base_date, ytm)
-        d_mod = self.modified_duration(base_date, ytm)
         return {
             "clean_price": float(clean),
             "accrued_interest": float(ai),
@@ -706,8 +785,8 @@ class USTreasuryNoteBond:
             "ytm": float(ytm),
             "macaulay_duration": float(d_mac),
             "modified_duration": float(d_mod),
-            "dv01": float(dirty * d_mod * 1e-4),
-            "convexity": float(self.convexity(base_date, ytm)),
+            "dv01": float(dv01_val),
+            "convexity": float(conv_val),
         }
 
 
@@ -729,6 +808,7 @@ class TIPS(USTreasuryNoteBond):
         round_ref_cpi: bool = True,
         round_index_ratio: bool = True,
         holidays: Any = None,
+        yield_convention: str = "street",
     ):
         super().__init__(
             maturity_date=maturity_date,
@@ -740,6 +820,7 @@ class TIPS(USTreasuryNoteBond):
             calendar_name=calendar_name,
             end_of_month=end_of_month,
             holidays=holidays,
+            yield_convention=yield_convention,
         )
         if float(issue_cpi) <= 0.0:
             raise ValueError("issue_cpi deve ser estritamente positivo.")
@@ -813,9 +894,10 @@ class TIPS(USTreasuryNoteBond):
         index_ratio: Optional[float] = None,
         ref_cpi: Optional[float] = None,
         cpi_history: Any = None,
+        yield_convention: Optional[str] = None,
     ) -> float:
         ir = self._resolve_ir(base_date, index_ratio=index_ratio, ref_cpi=ref_cpi, cpi_history=cpi_history)
-        return self.clean_price(base_date, real_ytm) * ir
+        return self.clean_price(base_date, real_ytm, yield_convention=yield_convention) * ir
 
     def adjusted_dirty_price(
         self,
@@ -824,9 +906,10 @@ class TIPS(USTreasuryNoteBond):
         index_ratio: Optional[float] = None,
         ref_cpi: Optional[float] = None,
         cpi_history: Any = None,
+        yield_convention: Optional[str] = None,
     ) -> float:
         ir = self._resolve_ir(base_date, index_ratio=index_ratio, ref_cpi=ref_cpi, cpi_history=cpi_history)
-        return self.dirty_price(base_date, real_ytm) * ir
+        return self.dirty_price(base_date, real_ytm, yield_convention=yield_convention) * ir
 
     def deflation_floor_principal(
         self,
@@ -850,8 +933,9 @@ class TIPS(USTreasuryNoteBond):
         base_date: Union[datetime.date, str],
         real_clean_price: float,
         xtol: float = 1e-12,
+        yield_convention: Optional[str] = None,
     ) -> float:
-        return self.ytm_from_clean_price(base_date, real_clean_price, xtol=xtol)
+        return self.ytm_from_clean_price(base_date, real_clean_price, xtol=xtol, yield_convention=yield_convention)
 
     def risk_metrics(
         self,
@@ -860,9 +944,10 @@ class TIPS(USTreasuryNoteBond):
         index_ratio: Optional[float] = None,
         ref_cpi: Optional[float] = None,
         cpi_history: Any = None,
+        yield_convention: Optional[str] = None,
     ) -> Dict[str, float]:
         ir = self._resolve_ir(base_date, index_ratio=index_ratio, ref_cpi=ref_cpi, cpi_history=cpi_history)
-        real_m = super().risk_metrics(base_date, real_ytm)
+        real_m = super().risk_metrics(base_date, real_ytm, yield_convention=yield_convention)
         return {
             "index_ratio": float(ir),
             "real_clean_price": real_m["clean_price"],
@@ -995,8 +1080,7 @@ class OffshoreBond(USTreasuryNoteBond):
 
         if hazard_curve is not None:
             recovery_rate = float(hazard_curve.recovery_rate)
-            # Avalia probabilidade de sobrevivência pelo tempo efetivo tau em base 252 equivalente do objeto
-            q_arr = np.array([hazard_curve.survival_prob(int(round(t * 252.0))) for t in taus], dtype=np.float64)
+            q_arr = np.array([hazard_curve.survival_prob_time(float(t)) for t in taus], dtype=np.float64)
         else:
             lam = 0.0 if hazard_rate is None else max(0.0, float(hazard_rate))
             q_arr = np.exp(-lam * taus)

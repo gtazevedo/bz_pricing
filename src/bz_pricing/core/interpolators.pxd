@@ -9,15 +9,15 @@ cdef enum ExtrapolationType:
 cdef class Interpolator:
     cdef int _extrap_left
     cdef int _extrap_right
-    cdef double interpolate(self, double t, double *t_nodes, double *y_nodes, int n_nodes, double t_sec=*, double *t_sec_nodes=*) except *
+    cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=*, const double *t_sec_nodes=*) except *
 
 
 cdef class LogLinearDiscountInterpolator(Interpolator):
     cdef double _day_count_basis
     cdef int _compounding
     cdef int _freq
-    cdef tuple _eval_ln_df_and_fwd(self, double t, double *t_nodes, double *y_nodes, int n_nodes)
-    cpdef double forward_rate(self, double t, double[:] t_nodes, double[:] y_nodes) except *
+    cdef tuple _eval_ln_df_and_fwd(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes)
+    cpdef double forward_rate(self, double t, const double[:] t_nodes, const double[:] y_nodes) except *
 
 
 cdef class LogCubicDiscountInterpolator(Interpolator):
@@ -33,9 +33,9 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
     cdef double *_h
     cdef double *_d
     cdef double *_slopes
-    cdef void _ensure_cache(self, double *t_nodes, double *y_nodes, int n_nodes) except *
-    cdef tuple _eval_ln_df_and_fwd(self, double t, double *t_nodes, double *y_nodes, int n_nodes)
-    cpdef double forward_rate(self, double t, double[:] t_nodes, double[:] y_nodes) except *
+    cdef void _ensure_cache(self, const double *t_nodes, const double *y_nodes, int n_nodes) except *
+    cdef tuple _eval_ln_df_and_fwd(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes)
+    cpdef double forward_rate(self, double t, const double[:] t_nodes, const double[:] y_nodes) except *
 
 
 cdef class MonotoneConvexInterpolator(Interpolator):
@@ -51,6 +51,6 @@ cdef class MonotoneConvexInterpolator(Interpolator):
     cdef double *_zcum
     cdef double *_fd
     cdef double *_fnodes
-    cdef void _ensure_cache(self, double *t_nodes, double *y_nodes, int n_nodes) except *
-    cdef tuple _eval_ln_df_and_fwd(self, double t, double *t_nodes, double *y_nodes, int n_nodes)
-    cpdef double forward_rate(self, double t, double[:] t_nodes, double[:] y_nodes) except *
+    cdef void _ensure_cache(self, const double *t_nodes, const double *y_nodes, int n_nodes) except *
+    cdef tuple _eval_ln_df_and_fwd(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes)
+    cpdef double forward_rate(self, double t, const double[:] t_nodes, const double[:] y_nodes) except *

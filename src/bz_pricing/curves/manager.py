@@ -3,20 +3,42 @@ import warnings
 from dateutil.relativedelta import relativedelta
 import pandas as pd
 import numpy as np
-from bcb import sgs
 
 from bz_pricing.curves.builder import B3CurveBuilder
 from bz_pricing.data.loaders import B3DataLoader
 from bz_pricing.data.scrapers import B3Scraper
-from bz_pricing.core.curves import BloombergConvenienceYieldCurve, Curve, FlatCurve, SimpleCurve
+from bz_pricing.core.calendars import coerce_date
+from bz_pricing.core.curves import BloombergConvenienceYieldCurve, Curve, SimpleCurve
 from bz_pricing.curves.configs import CURVE_CONFIGS
 from bz_pricing.curves.exceptions import DataUnavailableError
+
+
+def _sgs_get(codes: dict, start: str, end: str) -> pd.DataFrame:
+    """Consulta séries do BCB SGS com importação tardia da dependência opcional."""
+    from bcb import sgs
+    return sgs.get(codes, start=start, end=end)
+
 
 def _first_not_none(*args):
     for a in args:
         if a is not None:
             return a
     return None
+
+
+def _resolve_base_date_and_data(base_date, data, kwargs):
+    """Normaliza parâmetros posicionais/nomeados `(base_date, data)` mantendo fallback para hoje."""
+    if isinstance(base_date, (pd.DataFrame, pd.Series, dict, list, tuple)) and data is None:
+        data = base_date
+        base_date = kwargs.pop("date", None) or kwargs.pop("base_date", None)
+    if isinstance(base_date, str):
+        try:
+            base_date = coerce_date(base_date)
+        except Exception:
+            pass
+    if base_date is None:
+        base_date = datetime.date.today()
+    return base_date, data
 
 class CurveManager:
     """
@@ -84,19 +106,7 @@ class CurveManager:
         if allow_download is None:
             allow_download = self.allow_download
 
-        # Suporte a get_curve('DOL', base_data) onde o 2º argumento posicional é o dado externo
-        if isinstance(base_date, (pd.DataFrame, pd.Series, dict, list, tuple)) and data is None:
-            data = base_date
-            base_date = kwargs.pop('date', None) or kwargs.pop('base_date', None)
-
-        if isinstance(base_date, str):
-            try:
-                base_date = pd.to_datetime(base_date, dayfirst=True if '/' in base_date else False).date()
-            except Exception:
-                pass
-                
-        if base_date is None:
-            base_date = datetime.date.today()
+        base_date, data = _resolve_base_date_and_data(base_date, data, kwargs)
 
         if curve_name not in CURVE_CONFIGS:
             raise ValueError(f"Configuração da curva '{curve_name}' não encontrada no configs.py")
@@ -903,7 +913,7 @@ class CurveManager:
         end_date_str = max(past_days).strftime("%Y-%m-%d")
         
         try:
-            df_tbf = sgs.get({'TBF': 253}, start=start_date_str, end=end_date_str)
+            df_tbf = _sgs_get({'TBF': 253}, start=start_date_str, end=end_date_str)
         except Exception:
             df_tbf = pd.DataFrame()
         fatores = []
@@ -1301,19 +1311,8 @@ class CurveManager:
 
         if data is None and futures_data is not None:
             data = futures_data
-            
-        if isinstance(base_date, (pd.DataFrame, pd.Series, dict, list, tuple)) and data is None:
-            data = base_date
-            base_date = kwargs.pop('date', None) or kwargs.pop('base_date', None)
-            
-        if isinstance(base_date, str):
-            try:
-                base_date = pd.to_datetime(base_date, dayfirst=True if '/' in base_date else False).date()
-            except Exception:
-                pass
-                
-        if base_date is None:
-            base_date = datetime.date.today()
+
+        base_date, data = _resolve_base_date_and_data(base_date, data, kwargs)
 
         df = self._resolve_dataset_input("futures_data", ticker, base_date, allow_download, data)
 
@@ -1416,7 +1415,7 @@ class CurveManager:
         start_str = (base_date - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
         end_str = base_date.strftime("%Y-%m-%d")
         try:
-            df_bcb = sgs.get({'VAL': series_id}, start=start_str, end=end_str)
+            df_bcb = _sgs_get({'VAL': series_id}, start=start_str, end=end_str)
             if not df_bcb.empty:
                 val = df_bcb['VAL'].dropna()
                 if not val.empty:
@@ -1458,8 +1457,9 @@ class CurveManager:
                     if not val.empty and float(val.iloc[-1]) > 0:
                         return float(val.iloc[-1])
             else:
+                from bz_pricing.data._paths import resolve_ssl_verify
                 url = f"https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaDia(moeda=@moeda,dataCotacao=@dataCotacao)?@moeda='{currency.upper()}'&@dataCotacao='{date_str}'&$format=json"
-                r = requests.get(url, timeout=5, verify=False)
+                r = requests.get(url, timeout=5, verify=resolve_ssl_verify(getattr(self.scraper, "verify_ssl", None)))
                 if r.status_code == 200:
                     data = r.json()
                     values = data.get('value', [])

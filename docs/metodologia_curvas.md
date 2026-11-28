@@ -145,7 +145,7 @@ Na construção a partir de tabelas referenciais de *swaps*, o método `_extract
 
 ### 4.3 Bootstrapping Institucional de OIS e Treasuries (`SOFR_OIS`, `ESTR_OIS`, `SONIA_OIS`, `UST_PAR`)
 
-No módulo [`offshore.py`](../src/bz_pricing/curves/offshore.py), os construtores `bootstrap_ois_curve` e `bootstrap_treasury_curve` permitem selecionar entre os padrões `monotone_convex` (Tesouro dos EUA), `log_linear` (CME e LCH), `log_cubic` e os modelos paramétricos `nelson_siegel` e `svensson` (Federal Reserve Board e Banco Central Europeu). Para instrumentos cujas datas intermediárias de cupom recaem entre os vértices informados de mercado, o algoritmo executa uma solução sequencial seguida de polimento em múltiplas passagens (`_polish_sparse_schedules`) que garante o reproçamento exato de todos os títulos ao par ($\text{PV} = 1{,}0$) com tolerância numérica inferior a $10^{-11}$.
+No módulo [`offshore.py`](../src/bz_pricing/curves/offshore.py), os construtores `bootstrap_ois_curve` e `bootstrap_treasury_curve` permitem selecionar entre os padrões `monotone_convex` (Tesouro dos EUA), `log_linear` (CME e LCH), `log_cubic` e os modelos paramétricos `nelson_siegel` e `svensson` (Federal Reserve Board e Banco Central Europeu). Para instrumentos cujas datas intermediárias de cupom recaem entre os vértices informados de mercado, o algoritmo executa uma solução sequencial seguida de polimento em múltiplas passagens (`_polish_sparse_schedules`) que garante a reprecificação exata de todos os títulos ao par ($\text{PV} = 1{,}0$) com tolerância numérica inferior a $10^{-11}$.
 
 ---
 

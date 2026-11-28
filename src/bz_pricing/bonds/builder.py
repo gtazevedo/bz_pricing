@@ -32,13 +32,7 @@ class TPFBuilder:
         Constrói o título usando as datas determinísticas de pagamento e projeta
         os valores futuros (para NTN-B usa VNA na data-base quando `real_discount=True`
         para desconto pela curva real, ou VNA projetado em cada pagamento quando `real_discount=False`).
-        Pode cruzar com o CSV do Tesouro Transparente caso haja fluxos listados.
         """
-        try:
-            df_cupons = self.loader.load_tesouro_transparente_cupons()
-        except FileNotFoundError:
-            df_cupons = pd.DataFrame()
-
         current_date = pd.to_datetime(base_date).date()
         end_date = pd.to_datetime(vencimento).date()
         

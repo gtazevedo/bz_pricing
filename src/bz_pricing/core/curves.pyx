@@ -1,24 +1,91 @@
 # cython: language_level=3
 # cython: boundscheck=False
 # cython: wraparound=False
+# cython: cdivision=True
 
 from bz_pricing.core.interpolators cimport Interpolator
 import numpy as np
-from libc.math cimport round, pow, trunc, exp, log, fabs, floor, fmax
-from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, COMPOUND_ANNUAL, CONTINUOUS
+cimport numpy as np
+from libc.math cimport round, pow, exp, log, fabs, floor, fmax
+from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, CONTINUOUS
+from bz_pricing.core.discount cimport (
+    apply_precision_c,
+    coerce_compounding,
+    compounding_name,
+    discount_factor_c,
+    ln_df_to_rate_c,
+    resolve_day_count_basis,
+)
 
 cdef class Curve:
     """
-    Interface base para todas as curvas do b3quant.
-    O método get_rate resolve a taxa no tempo t (geralmente DU).
-    t_sec (geralmente DC) pode ser providenciado caso o modelo matemático exija ambos.
+    Interface base para todas as curvas do pacote bz_pricing.
+    O método get_rate resolve a taxa no tempo t (DU ou DC conforme a convenção da curva).
+    t_sec pode ser informado quando o modelo exigir prazo secundário em dias corridos.
     """
+    def __cinit__(self):
+        self._round_decimals = -1
+        self._is_trunc = False
+        self._day_count_basis = 252.0
+        self._compounding = EXPONENTIAL_B3
+        self._freq = 1
+        self._has_convention = False
+
     def __init__(self, int round_decimals=-1, str round_mode='round'):
         self._round_decimals = round_decimals
         self._is_trunc = (round_mode == 'trunc')
 
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         raise NotImplementedError("Método base get_rate")
+
+    cpdef double discount_factor(self, double t, double t_sec=0.0) except *:
+        """Calcula o fator de desconto P/F da curva no prazo t segundo sua convenção nativa."""
+        if t <= 0.0:
+            return 1.0
+        cdef double rate = self.get_rate(t, t_sec)
+        cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
+        cdef double t_eff = t_sec if (t_sec > 0.0 and self._compounding == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6) else t
+        return discount_factor_c(rate, t_eff / basis, self._compounding, self._freq, -1)
+
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        """Avalia taxas zero em lote sobre um buffer contíguo sem boxing Python por vértice."""
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef Py_ssize_t i
+        cdef bint has_sec = t_sec_arr is not None
+        cdef double ts = 0.0
+        for i in range(n):
+            ts = t_sec_arr[i] if has_sec else 0.0
+            out[i] = self.get_rate(t_arr[i], ts)
+        return out
+
+    cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        """Calcula fatores de desconto P/F em lote sobre um array de prazos."""
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef Py_ssize_t i
+        cdef bint has_sec = t_sec_arr is not None
+        cdef double ts = 0.0
+        for i in range(n):
+            ts = t_sec_arr[i] if has_sec else 0.0
+            out[i] = self.discount_factor(t_arr[i], ts)
+        return out
+
+    @property
+    def has_convention(self):
+        return bool(self._has_convention)
+
+    @property
+    def day_count_basis(self):
+        return self._day_count_basis if self._has_convention else None
+
+    @property
+    def compounding(self):
+        return compounding_name(self._compounding) if self._has_convention else None
+
+    @property
+    def freq(self):
+        return self._freq
 
     @property
     def round_decimals(self):
@@ -33,19 +100,49 @@ cdef class FlatCurve(Curve):
     Estrutura Tipo 1: Flat
     Retorna uma taxa constante cravada para todos os vértices.
     """
-    def __init__(self, double rate, int round_decimals=-1, str round_mode='round'):
+    def __init__(
+        self,
+        double rate,
+        int round_decimals=-1,
+        str round_mode='round',
+        object day_count=None,
+        object compounding=None,
+        int freq=1,
+    ):
         self._rate = rate
         self._round_decimals = round_decimals
         self._is_trunc = (round_mode == 'trunc')
+        if day_count is not None or compounding is not None:
+            self._day_count_basis = resolve_day_count_basis(day_count) if day_count is not None else 365.0
+            if compounding is not None:
+                self._compounding = coerce_compounding(compounding)
+            elif fabs(self._day_count_basis - 252.0) < 1e-6:
+                self._compounding = EXPONENTIAL_B3
+            else:
+                self._compounding = CONTINUOUS
+            self._freq = freq if freq > 0 else 1
+            self._has_convention = True
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
-        cdef double rate = self._rate
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(self._rate, self._round_decimals, self._is_trunc)
+
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef double rate = self.get_rate(1.0, 0.0)
+        return np.full(n, rate, dtype=np.float64)
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._rate),
+                int(self._round_decimals),
+                self.round_mode,
+                self.day_count_basis,
+                self.compounding,
+                int(self._freq),
+            ),
+        )
 
 cdef class AdditiveCurve(Curve):
     """
@@ -63,13 +160,13 @@ cdef class AdditiveCurve(Curve):
         for c in self._curves:
             total += c.get_rate(t, t_sec)
         
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                total = trunc(total * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                total = round(total * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return total
+        return apply_precision_c(total, self._round_decimals, self._is_trunc)
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (list(self._curves), int(self._round_decimals), self.round_mode),
+        )
 
 cdef class MultiplicativeCurve(Curve):
     """
@@ -84,14 +181,13 @@ cdef class MultiplicativeCurve(Curve):
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double rate = self._scalar * self._curve.get_rate(t, t_sec)
-        
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (self._curve, float(self._scalar), int(self._round_decimals), self.round_mode),
+        )
 
 cdef class SimpleCurve(Curve):
     """
@@ -99,7 +195,7 @@ cdef class SimpleCurve(Curve):
     Aplica um objeto Interpolator (Injeção de Dependência) em toda a curva, 
     utilizando a grade de nós fornecida.
     """
-    def __init__(self, double[:] t_nodes, double[:] y_nodes, Interpolator interpolator, double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
+    def __init__(self, const double[:] t_nodes, const double[:] y_nodes, Interpolator interpolator, const double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
         if t_nodes.shape[0] != y_nodes.shape[0]:
             raise ValueError("t_nodes e y_nodes devem ter o mesmo tamanho")
         if t_sec_nodes is not None and t_sec_nodes.shape[0] != t_nodes.shape[0]:
@@ -112,21 +208,60 @@ cdef class SimpleCurve(Curve):
         self._interpolator = interpolator
         self._round_decimals = round_decimals
         self._is_trunc = (round_mode == 'trunc')
+
+        cdef object b_attr = getattr(interpolator, "day_count_basis", None)
+        cdef object c_attr = getattr(interpolator, "compounding", None)
+        cdef str interp_name
+        if b_attr is not None and c_attr is not None:
+            self._day_count_basis = float(b_attr)
+            self._compounding = coerce_compounding(c_attr)
+            self._freq = max(1, int(getattr(interpolator, "freq", 1)))
+            self._has_convention = True
+        else:
+            interp_name = interpolator.__class__.__name__
+            if interp_name in ("Linear360Interpolator", "FlatForward252LinearInterpolator", "Interpolation360Interpolator"):
+                self._day_count_basis = 360.0
+                self._compounding = SIMPLE_LINEAR
+                self._freq = 1
+                self._has_convention = True
+            elif interp_name in (
+                "FlatForward252Interpolator",
+                "FlatForward252LogInterpolator",
+                "Exponential252Interpolator",
+            ):
+                self._day_count_basis = 252.0
+                self._compounding = EXPONENTIAL_B3
+                self._freq = 1
+                self._has_convention = True
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
-        cdef double * t_sec_ptr = NULL
+        cdef const double * t_sec_ptr = NULL
         if self._t_sec_nodes is not None:
             t_sec_ptr = &self._t_sec_nodes[0]
             
         cdef double rate = self._interpolator.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
-        
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0 or self._n_nodes == 0:
+            return out
+        cdef const double * t_ptr = &self._t_nodes[0]
+        cdef const double * y_ptr = &self._y_nodes[0]
+        cdef const double * t_sec_ptr = &self._t_sec_nodes[0] if self._t_sec_nodes is not None else NULL
+        cdef Interpolator interp = self._interpolator
+        cdef int n_nodes = self._n_nodes
+        cdef bint has_sec = t_sec_arr is not None
+        cdef int rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef Py_ssize_t i
+        cdef double ts, rate
+        for i in range(n):
+            ts = t_sec_arr[i] if has_sec else 0.0
+            rate = interp.interpolate(t_arr[i], t_ptr, y_ptr, n_nodes, ts, t_sec_ptr)
+            out[i] = apply_precision_c(rate, rd, is_tr)
+        return out
 
     @property
     def t_nodes(self):
@@ -149,13 +284,27 @@ cdef class SimpleCurve(Curve):
     def interpolator(self):
         return self._interpolator
 
+    def __reduce__(self):
+        t_sec = None if self._t_sec_nodes is None else np.array(self._t_sec_nodes, dtype=np.float64)
+        return (
+            type(self),
+            (
+                np.array(self._t_nodes, dtype=np.float64),
+                np.array(self._y_nodes, dtype=np.float64),
+                self._interpolator,
+                t_sec,
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
+
 
 cdef class ComplexCurve(Curve):
     """
     Estrutura Tipo 5: Construção Complexa
     Aplica um Interpolator DIFERENTE para cada tranche/seção de vértices da curva.
     """
-    def __init__(self, double[:] t_nodes, double[:] y_nodes, list interpolators, double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
+    def __init__(self, const double[:] t_nodes, const double[:] y_nodes, list interpolators, const double[:] t_sec_nodes=None, int round_decimals=-1, str round_mode='round'):
         if t_nodes.shape[0] != y_nodes.shape[0]:
             raise ValueError("t_nodes e y_nodes devem ter o mesmo tamanho")
         
@@ -170,7 +319,7 @@ cdef class ComplexCurve(Curve):
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef int i, lo, hi, mid
         cdef Interpolator interp
-        cdef double * t_sec_ptr = NULL
+        cdef const double * t_sec_ptr = NULL
         cdef double rate
         
         if self._n_nodes <= 1:
@@ -199,13 +348,7 @@ cdef class ComplexCurve(Curve):
                 interp = <Interpolator>self._interpolators[i]
             rate = interp.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
         
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     @property
     def t_nodes(self):
@@ -220,6 +363,20 @@ cdef class ComplexCurve(Curve):
         if self._t_sec_nodes is None:
             return None
         return np.asarray(self._t_sec_nodes)
+
+    def __reduce__(self):
+        t_sec = None if self._t_sec_nodes is None else np.array(self._t_sec_nodes, dtype=np.float64)
+        return (
+            type(self),
+            (
+                np.array(self._t_nodes, dtype=np.float64),
+                np.array(self._y_nodes, dtype=np.float64),
+                list(self._interpolators),
+                t_sec,
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
 
 cdef class InflationCurve(Curve):
     """
@@ -238,14 +395,13 @@ cdef class InflationCurve(Curve):
         cdef double dap_rate = self._real_curve.get_rate(t, t_sec)
         
         cdef double rate = ((1.0 + pre_rate) / (1.0 + dap_rate)) - 1.0
-        
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (self._nominal_curve, self._real_curve, int(self._round_decimals), self.round_mode),
+        )
 
 cdef class ConvenienceYieldCurve(Curve):
     """
@@ -286,11 +442,7 @@ cdef class ConvenienceYieldCurve(Curve):
                     continue
                 pre_n = pre_curve.get_rate(du_n)
                 cy_n = pow((spot_price * pow(1.0 + pre_n, du_n / 252.0)) / fut_n, 252.0 / du_n) - 1.0
-                if self._round_decimals >= 0:
-                    if self._is_trunc:
-                        cy_n = trunc(cy_n * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-                    else:
-                        cy_n = round(cy_n * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
+                cy_n = apply_precision_c(cy_n, self._round_decimals, self._is_trunc)
                 v_t.append(du_n)
                 v_y.append(cy_n)
 
@@ -320,13 +472,7 @@ cdef class ConvenienceYieldCurve(Curve):
             else:
                 rate = pow((self._spot_price * pow(1.0 + pre_rate, t / 252.0)) / fut_price, 252.0 / t) - 1.0
 
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     @property
     def t_nodes(self):
@@ -339,6 +485,18 @@ cdef class ConvenienceYieldCurve(Curve):
         if self._interp_curve is not None:
             return self._interp_curve.y_nodes
         return np.array([], dtype=np.float64)
+
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._spot_price),
+                self._futures_curve,
+                self._pre_curve,
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
 
 cdef class SpreadCurve(Curve):
     """
@@ -355,17 +513,16 @@ cdef class SpreadCurve(Curve):
         cdef double r_a = self._curve_a.get_rate(t, t_sec)
         cdef double r_b = self._curve_b.get_rate(t, t_sec)
         cdef double rate = r_a - r_b
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-
-        return rate
+    def __reduce__(self):
+        return (
+            type(self),
+            (self._curve_a, self._curve_b, int(self._round_decimals), self.round_mode),
+        )
 
 
-cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double tolerance=0.001):
+cpdef list extract_linear360_knot_indices(const double[:] dcs, const double[:] rates, double tolerance=0.001):
     """
     Identifica os índices dos nós base de interpolação Linear 360,
     detectando mudanças de inclinação na taxa linear acumulada.
@@ -409,7 +566,7 @@ cpdef list extract_linear360_knot_indices(double[:] dcs, double[:] rates, double
 
 
 
-cpdef tuple apply_cython_smoothing(double[:] t_nodes, double[:] y_nodes, double smoothing):
+cpdef tuple apply_cython_smoothing(const double[:] t_nodes, const double[:] y_nodes, double smoothing):
     """
     Realiza o tratamento otimizado de suavização de curvas.
     Filtra vértices únicos e gera o grid diário em C,
@@ -461,21 +618,6 @@ cpdef tuple apply_cython_smoothing(double[:] t_nodes, double[:] y_nodes, double 
     return (np.asarray(new_t), np.asarray(new_y), np.asarray(new_dc))
 
 
-cdef inline int _coerce_curve_compounding(object compounding) except -1:
-    if isinstance(compounding, int):
-        return <int>compounding
-    cdef str c = str(compounding).strip().lower()
-    if c in ("continuous", "cont"):
-        return CONTINUOUS
-    if c in ("simple", "simple_linear", "linear"):
-        return SIMPLE_LINEAR
-    if c in ("exponential", "exponential_b3", "exp_252", "b3"):
-        return EXPONENTIAL_B3
-    if c in ("compounded", "compound", "compound_annual", "annual", "semiannual"):
-        return COMPOUND_ANNUAL
-    raise ValueError(f"Regime de capitalização inválido: {compounding}")
-
-
 cdef inline double _eval_svensson_zero_cont(
     double tau,
     double beta0,
@@ -515,22 +657,15 @@ cdef inline double _eval_svensson_fwd_cont(
 
 
 cdef inline double _cont_to_target_rate(double z_cont, double tau, int compounding, int freq) noexcept nogil:
-    cdef double ln_df = -z_cont * tau
-    cdef double k
     if compounding == CONTINUOUS or tau <= 1e-12:
         return z_cont
-    if compounding == SIMPLE_LINEAR:
-        return (exp(-ln_df) - 1.0) / tau
-    if compounding == EXPONENTIAL_B3:
-        return exp(z_cont) - 1.0
-    k = <double>(freq if freq > 0 else 1)
-    return k * (exp(z_cont / k) - 1.0)
+    return ln_df_to_rate_c(-z_cont * tau, tau, compounding, freq)
 
 
 def _target_to_cont_rates(t_arr, y_arr, day_count_basis, compounding, freq):
     taus = np.maximum(1e-8, np.asarray(t_arr, dtype=np.float64) / float(day_count_basis))
     ys = np.asarray(y_arr, dtype=np.float64)
-    c_int = _coerce_curve_compounding(compounding)
+    c_int = coerce_compounding(compounding)
     if c_int == CONTINUOUS:
         return taus, ys
     if c_int == SIMPLE_LINEAR:
@@ -577,25 +712,21 @@ cdef class NelsonSiegelCurve(Curve):
         self._beta2 = beta2
         self._lambda1 = lambda1
         self._day_count_basis = day_count_basis
-        self._compounding = _coerce_curve_compounding(compounding)
+        self._compounding = coerce_compounding(compounding)
         self._freq = max(1, freq)
+        self._has_convention = True
 
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double tau = (t if t > 1e-8 else 1e-8) / self._day_count_basis
         cdef double z_c = _eval_svensson_zero_cont(tau, self._beta0, self._beta1, self._beta2, 0.0, self._lambda1, 1.0)
         cdef double rate = _cont_to_target_rate(z_c, tau, self._compounding, self._freq)
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double instantaneous_forward(self, double t) except *:
         cdef double tau = (t if t > 0.0 else 0.0) / self._day_count_basis
         return _eval_svensson_fwd_cont(tau, self._beta0, self._beta1, self._beta2, 0.0, self._lambda1, 1.0)
 
-    cpdef double discount_factor(self, double t) except *:
+    cpdef double discount_factor(self, double t, double t_sec=0.0) except *:
         if t <= 0.0:
             return 1.0
         cdef double tau = t / self._day_count_basis
@@ -640,23 +771,21 @@ cdef class NelsonSiegelCurve(Curve):
             "lambda1": self._lambda1,
         }
 
-    @property
-    def day_count_basis(self):
-        return self._day_count_basis
-
-    @property
-    def compounding(self):
-        if self._compounding == EXPONENTIAL_B3:
-            return "exponential"
-        if self._compounding == SIMPLE_LINEAR:
-            return "simple"
-        if self._compounding == COMPOUND_ANNUAL:
-            return "compound"
-        return "continuous"
-
-    @property
-    def freq(self):
-        return self._freq
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._beta0),
+                float(self._beta1),
+                float(self._beta2),
+                float(self._lambda1),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                int(self._freq),
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
 
 
 cdef class SvenssonCurve(Curve):
@@ -686,8 +815,9 @@ cdef class SvenssonCurve(Curve):
         self._lambda1 = lambda1
         self._lambda2 = lambda2
         self._day_count_basis = day_count_basis
-        self._compounding = _coerce_curve_compounding(compounding)
+        self._compounding = coerce_compounding(compounding)
         self._freq = max(1, freq)
+        self._has_convention = True
 
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double tau = (t if t > 1e-8 else 1e-8) / self._day_count_basis
@@ -695,12 +825,7 @@ cdef class SvenssonCurve(Curve):
             tau, self._beta0, self._beta1, self._beta2, self._beta3, self._lambda1, self._lambda2
         )
         cdef double rate = _cont_to_target_rate(z_c, tau, self._compounding, self._freq)
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double instantaneous_forward(self, double t) except *:
         cdef double tau = (t if t > 0.0 else 0.0) / self._day_count_basis
@@ -708,7 +833,7 @@ cdef class SvenssonCurve(Curve):
             tau, self._beta0, self._beta1, self._beta2, self._beta3, self._lambda1, self._lambda2
         )
 
-    cpdef double discount_factor(self, double t) except *:
+    cpdef double discount_factor(self, double t, double t_sec=0.0) except *:
         if t <= 0.0:
             return 1.0
         cdef double tau = t / self._day_count_basis
@@ -763,23 +888,23 @@ cdef class SvenssonCurve(Curve):
             "lambda2": self._lambda2,
         }
 
-    @property
-    def day_count_basis(self):
-        return self._day_count_basis
-
-    @property
-    def compounding(self):
-        if self._compounding == EXPONENTIAL_B3:
-            return "exponential"
-        if self._compounding == SIMPLE_LINEAR:
-            return "simple"
-        if self._compounding == COMPOUND_ANNUAL:
-            return "compound"
-        return "continuous"
-
-    @property
-    def freq(self):
-        return self._freq
+    def __reduce__(self):
+        return (
+            type(self),
+            (
+                float(self._beta0),
+                float(self._beta1),
+                float(self._beta2),
+                float(self._beta3),
+                float(self._lambda1),
+                float(self._lambda2),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                int(self._freq),
+                int(self._round_decimals),
+                self.round_mode,
+            ),
+        )
 
 
 cdef double _cum_season_exact_c(
@@ -810,7 +935,7 @@ cdef double _cum_season_exact_c(
     return acc
 
 
-cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, double start_bin_frac=0.0):
+cpdef double cum_seasonality_exact(const double[:] weights, double t_a, double t_b, double start_bin_frac=0.0):
     """Integração analítica exata por faixas sazonais mensais (12) ou semanais (52)."""
     cdef int n_bins = <int>weights.shape[0]
     if n_bins <= 0:
@@ -822,10 +947,12 @@ cpdef double cum_seasonality_exact(double[:] weights, double t_a, double t_b, do
 cdef int _infer_pre_compounding(Curve pre_curve, int default_comp, object pre_compounding) except -1:
     cdef str pc_str = str(pre_compounding).strip().lower() if pre_compounding is not None else "auto"
     cdef str interp_name
+    cdef object comp_attr
     if pc_str != "auto":
-        return _coerce_curve_compounding(pre_compounding)
-    if hasattr(pre_curve, "compounding"):
-        return _coerce_curve_compounding(pre_curve.compounding)
+        return coerce_compounding(pre_compounding)
+    comp_attr = getattr(pre_curve, "compounding", None)
+    if comp_attr is not None:
+        return coerce_compounding(comp_attr)
     if isinstance(pre_curve, SimpleCurve):
         interp_name = pre_curve.interpolator.__class__.__name__
         if interp_name in (
@@ -893,7 +1020,9 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         self._is_index = is_index
         self._start_bin_frac = start_bin_frac
         self._day_count_basis = day_count_basis
-        self._compounding = _coerce_curve_compounding(compounding)
+        self._compounding = coerce_compounding(compounding)
+        self._freq = 1
+        self._has_convention = True
         self._pre_compounding = _infer_pre_compounding(pre_curve, self._compounding, pre_compounding)
 
         t_arr = np.asarray(t_nodes, dtype=np.float64).ravel()
@@ -1026,6 +1155,8 @@ cdef class BloombergConvenienceYieldCurve(Curve):
                 else:
                     y_cum_h = y_end * tau_end + float(augment_yield) * (tau_h - tau_end)
                 self._long_fwd_yield = y_cum_h / tau_h
+            elif tau_end >= 1.0 - 1e-9:
+                self._long_fwd_yield = y_end
             elif self._n_nodes >= 2:
                 tau_start = self._t_nodes[0] / self._day_count_basis
                 self._long_fwd_yield = (y_end * tau_end - self._y_cont_nodes[0] * tau_start) / (tau_end - tau_start)
@@ -1138,12 +1269,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         cdef double r_c = self._get_pre_cont(t_eff, t_sec, tau_eff)
         cdef double y_c = (r_c * tau_eff - log(fmax(1e-12, fwd) / self._spot_price)) / tau_eff
         cdef double rate = _cont_to_target_rate(y_c, tau_eff, self._compounding, 1)
-        if self._round_decimals >= 0:
-            if self._is_trunc:
-                rate = trunc(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-            else:
-                rate = round(rate * pow(10.0, self._round_decimals)) / pow(10.0, self._round_decimals)
-        return rate
+        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double cash_dividend_pv(self, double t, double t_sec=0.0) except *:
         """Valor presente acumulado de dividendos + carrego líquido até a maturidade `t`."""
@@ -1368,7 +1494,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             raise ValueError("df_options deve conter colunas de strike e tipo de opção.")
         has_ba = ("bid" in df.columns) and ("ask" in df.columns)
         if p_col is None and has_ba:
-            df["_mid_calc"] = 0.5 * (pd.to_numeric(df["bid"], errors="coerce") + pd.to_numeric(df["ask"], errors="coerce"))
+            df = df.assign(_mid_calc=0.5 * (pd.to_numeric(df["bid"], errors="coerce") + pd.to_numeric(df["ask"], errors="coerce")))
             p_col = "_mid_calc"
         if p_col is None:
             raise ValueError("df_options deve conter coluna de preço médio ou par bid/ask.")
@@ -1396,7 +1522,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             return float((dt_v - base_dt).days)
 
         t_by_row = np.array([_resolve_t_curve(v) for v in df[exp_key_col]], dtype=np.float64)
-        df["_t_curve"] = t_by_row
+        df = df.assign(_t_curve=t_by_row)
         df = df[df["_t_curve"] > 0.0].copy()
 
         # Prepara sazonalidade caso datas e valores sejam informados
@@ -1405,7 +1531,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             dc_tmp = DividendCurveBBG(is_index=bool(is_index))
             s_weights = dc_tmp.fit_seasonality(seasonality_dates, seasonality_amounts)
 
-        pre_comp_int = _infer_pre_compounding(pre_curve, _coerce_curve_compounding(compounding), pre_compounding)
+        pre_comp_int = _infer_pre_compounding(pre_curve, coerce_compounding(compounding), pre_compounding)
 
         def _r_cont_at(t_v):
             return _curve_pre_cont(pre_curve, pre_comp_int, float(t_v), 0.0, float(t_v) / day_count_basis)
@@ -1442,9 +1568,11 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             if g_work.empty:
                 continue
 
-            g_work["_k"] = pd.to_numeric(g_work[k_col], errors="coerce")
-            g_work["_p"] = pd.to_numeric(g_work[p_col], errors="coerce")
-            g_work["_is_c"] = g_work[tp_col].astype(str).str.lower().str.startswith("c")
+            g_work = g_work.assign(
+                _k=pd.to_numeric(g_work[k_col], errors="coerce"),
+                _p=pd.to_numeric(g_work[p_col], errors="coerce"),
+                _is_c=g_work[tp_col].astype(str).str.lower().str.startswith("c"),
+            )
 
             calls_g = g_work[g_work["_is_c"]].groupby("_k", as_index=True).first()
             puts_g = g_work[~g_work["_is_c"]].groupby("_k", as_index=True).first()
@@ -1640,13 +1768,76 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         return self._start_bin_frac
 
     @property
-    def day_count_basis(self):
-        return self._day_count_basis
-
-    @property
     def long_fwd_yield(self):
         return self._long_fwd_yield
 
     @property
     def diagnostics(self):
         return self._diagnostics
+
+    def __reduce__(self):
+        return (
+            _rebuild_bbg_cy_curve,
+            (
+                float(self._spot_price),
+                self._pre_curve,
+                np.array(self._t_nodes, dtype=np.float64),
+                np.array(self._fwd_nodes, dtype=np.float64),
+                bool(self._is_index),
+                np.array(self._season_weights, dtype=np.float64),
+                float(self._start_bin_frac),
+                float(self._day_count_basis),
+                compounding_name(self._compounding),
+                compounding_name(self._pre_compounding),
+                np.array(self._ex_div_times, dtype=np.float64) if self._n_ex > 0 else None,
+                np.array(self._ex_div_weights, dtype=np.float64) if self._n_ex > 0 else None,
+                np.array(self._decl_div_times, dtype=np.float64) if self._n_decl > 0 else None,
+                np.array(self._decl_div_amounts, dtype=np.float64) if self._n_decl > 0 else None,
+                float(self._long_fwd_yield),
+                int(self._round_decimals),
+                self.round_mode,
+                dict(self._diagnostics) if self._diagnostics is not None else None,
+            ),
+        )
+
+
+def _rebuild_bbg_cy_curve(
+    double spot_price,
+    Curve pre_curve,
+    object t_nodes,
+    object fwd_nodes,
+    bint is_index,
+    object seasonality_weights,
+    double start_bin_frac,
+    double day_count_basis,
+    object compounding,
+    object pre_compounding,
+    object ex_div_times,
+    object ex_div_weights,
+    object declared_div_times,
+    object declared_div_amounts,
+    double long_fwd_yield,
+    int round_decimals,
+    str round_mode,
+    object diagnostics,
+):
+    return BloombergConvenienceYieldCurve(
+        spot_price=spot_price,
+        pre_curve=pre_curve,
+        t_nodes=t_nodes,
+        fwd_nodes=fwd_nodes,
+        is_index=is_index,
+        seasonality_weights=seasonality_weights,
+        start_bin_frac=start_bin_frac,
+        day_count_basis=day_count_basis,
+        compounding=compounding,
+        pre_compounding=pre_compounding,
+        ex_div_times=ex_div_times,
+        ex_div_weights=ex_div_weights,
+        declared_div_times=declared_div_times,
+        declared_div_amounts=declared_div_amounts,
+        long_fwd_yield=long_fwd_yield,
+        round_decimals=round_decimals,
+        round_mode=round_mode,
+        diagnostics=diagnostics,
+    )

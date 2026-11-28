@@ -5,6 +5,17 @@ from .offshore_bonds import (
     TIPS,
     OffshoreBond,
 )
+from .callable_bonds import (
+    CallableBond,
+    CallablePutableBond,
+    PutableBond,
+)
+from .cds import (
+    CDS,
+    CDX,
+    generate_imm_cds_schedule,
+    resolve_imm_maturity,
+)
 from .credit import (
     HazardRateCurve,
     Debenture,
@@ -27,8 +38,25 @@ from .derivatives import (
     NDFContract,
     OISSwap,
     SOFRFuture,
+    USTreasuryFuture,
     CrossCurrencySwap,
     price_di1_portfolio,
+)
+from .portfolio import (
+    CashflowSpec,
+    CompiledFixedIncomePortfolio,
+    CompiledPortfolio,
+    PortfolioPricer,
+)
+from .scenarios import (
+    MarketShock,
+    ScenarioSet,
+    compute_var_metrics,
+    corr_to_cov,
+    cov_to_corr,
+    denoise_corr,
+    denoise_covariance,
+    find_max_eval,
 )
 from .options import (
     EquityOption,
@@ -58,6 +86,13 @@ __all__ = [
     "USTreasuryNoteBond",
     "TIPS",
     "OffshoreBond",
+    "CallableBond",
+    "PutableBond",
+    "CallablePutableBond",
+    "CDS",
+    "CDX",
+    "generate_imm_cds_schedule",
+    "resolve_imm_maturity",
     "HazardRateCurve",
     "Debenture",
     "CertificadoRecebiveis",
@@ -77,8 +112,21 @@ __all__ = [
     "NDFContract",
     "OISSwap",
     "SOFRFuture",
+    "USTreasuryFuture",
     "CrossCurrencySwap",
     "price_di1_portfolio",
+    "CashflowSpec",
+    "CompiledFixedIncomePortfolio",
+    "CompiledPortfolio",
+    "PortfolioPricer",
+    "MarketShock",
+    "ScenarioSet",
+    "compute_var_metrics",
+    "cov_to_corr",
+    "corr_to_cov",
+    "find_max_eval",
+    "denoise_corr",
+    "denoise_covariance",
     "EquityOption",
     "FXOption",
     "IDIOption",

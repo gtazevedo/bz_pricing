@@ -12,9 +12,6 @@ from bz_pricing.core.options_core import (
     black76_price_greeks as _cy_black76,
     bloomberg_mixture_prices_and_jac as _cy_bbg_mix_prices_jac,
     bloomberg_mixture_prices_vec as _cy_bbg_mix_prices_vec,
-    bsm_price_greeks as _cy_bsm,
-    crr_american_discrete_div_price_greeks as _cy_crr_discrete,
-    crr_american_price as _cy_crr_american,
     implied_vol_american_crr as _cy_iv_american_crr,
     implied_vol_black76 as _cy_iv_black76,
     longest_monotonic_subsequence as _cy_lms,
@@ -38,8 +35,23 @@ def _filter_quotes_single_expiry(
     min_price: float,
     max_spread_short: float,
     max_spread_long: float,
+    exchange_col: Optional[str] = None,
+    liquidity_col: Optional[str] = None,
 ) -> pd.DataFrame:
     work = df_sub.copy()
+    if exchange_col and exchange_col in work.columns and work[exchange_col].nunique() > 1:
+        if liquidity_col and liquidity_col in work.columns:
+            best_exch = (
+                pd.to_numeric(work[liquidity_col], errors="coerce")
+                .fillna(0.0)
+                .groupby(work[exchange_col])
+                .sum()
+                .idxmax()
+            )
+        else:
+            best_exch = work[exchange_col].value_counts().idxmax()
+        work = work[work[exchange_col] == best_exch].copy()
+
     if "age_days" in work.columns:
         work = work[pd.to_numeric(work["age_days"], errors="coerce").fillna(0) <= int(max_age_days)]
 
@@ -56,19 +68,26 @@ def _filter_quotes_single_expiry(
                 mean_s = float(spreads.mean())
                 std_s = float(spreads.std(ddof=0)) if len(spreads) > 1 else 0.0
                 if std_s > 0.0:
-                    work = work[spreads <= mean_s + 3.0 * std_s]
+                    work = work[(spreads - mean_s).abs() <= 3.0 * std_s]
                 if spot is not None and spot > 0.0 and maturity_years is not None:
                     cap_mult = float(max_spread_short) if float(maturity_years) <= 1.0 else float(max_spread_long)
                     work = work[(work["ask"] - work["bid"]) <= cap_mult * float(spot)]
 
-    p_col = next((c for c in ("mid", "price", "RefPric", "LastPric") if c in work.columns), None)
+    p_col = next((c for c in ("mid", "price", "RefPric", "LastPric", "_mid_calc") if c in work.columns), None)
+    temp_mid_col = False
+    if p_col is None and has_ba and not work.empty:
+        work["_mid_ba_filter"] = 0.5 * (work["bid"] + work["ask"])
+        p_col = "_mid_ba_filter"
+        temp_mid_col = True
     if p_col is not None:
         work[p_col] = pd.to_numeric(work[p_col], errors="coerce")
         work = work[work[p_col] >= min_price]
 
-    k_col = next((c for c in ("strike", "ExrcPric", "K") if c in work.columns), None)
-    t_col = next((c for c in ("option_type", "type", "OptnTp") if c in work.columns), None)
+    k_col = next((c for c in ("strike", "ExrcPric", "Strike", "K") if c in work.columns), None)
+    t_col = next((c for c in ("option_type", "type", "OptnTp", "Type") if c in work.columns), None)
     if k_col is None or t_col is None or p_col is None or work.empty:
+        if temp_mid_col and "_mid_ba_filter" in work.columns:
+            work = work.drop(columns=["_mid_ba_filter"])
         return work
 
     kept_parts: List[pd.DataFrame] = []
@@ -80,8 +99,12 @@ def _filter_quotes_single_expiry(
             kept_parts.append(sub.iloc[keep_idx])
 
     if not kept_parts:
-        return work.iloc[0:0].copy()
-    return pd.concat(kept_parts, ignore_index=True)
+        out = work.iloc[0:0].copy()
+    else:
+        out = pd.concat(kept_parts, ignore_index=True)
+    if temp_mid_col and "_mid_ba_filter" in out.columns:
+        out = out.drop(columns=["_mid_ba_filter"])
+    return out
 
 
 def filter_option_quotes_bbg(
@@ -93,26 +116,31 @@ def filter_option_quotes_bbg(
     expiry_col: Optional[str] = None,
     max_spread_short: float = 0.0009,
     max_spread_long: float = 0.021,
+    exchange_col: Optional[str] = None,
+    liquidity_col: Optional[str] = None,
 ) -> pd.DataFrame:
     """
     Aplica a filtragem de cotações por vencimento para extração de forwards e dividendos
-    implícitos: remove preços defasados, ofertas abaixo do piso mínimo, spreads bid/ask
-    aberrantes (razão > 3x, > média + 3 desvios ou acima do teto proporcional ao spot)
-    e pontos fora da maior subsequência monótona de calls e puts por strike.
+    implícitos: seleção da bolsa mais líquida, remoção de preços defasados e pisos mínimos,
+    corte de spreads aberrantes (razão > 3x, desvio > 3 sigmas ou acima do teto proporcional ao spot)
+    e restrição à maior subsequência monótona de calls e puts por strike.
     """
     if df is None or df.empty:
         return pd.DataFrame()
     exp_c = expiry_col if (expiry_col and expiry_col in df.columns) else next(
         (c for c in ("XprtnDt", "expiry", "maturity") if c in df.columns), None
     )
-    k_col = next((c for c in ("strike", "ExrcPric", "K") if c in df.columns), None)
-    t_col = next((c for c in ("option_type", "type", "OptnTp") if c in df.columns), None)
+    k_col = next((c for c in ("strike", "ExrcPric", "Strike", "K") if c in df.columns), None)
+    t_col = next((c for c in ("option_type", "type", "OptnTp", "Type") if c in df.columns), None)
 
     if exp_c is None or df[exp_c].nunique() <= 1:
         t_use = float(next(iter(maturity_years.values()))) if isinstance(maturity_years, dict) and maturity_years else (
             None if isinstance(maturity_years, dict) else maturity_years
         )
-        out = _filter_quotes_single_expiry(df, spot, t_use, max_age_days, min_price, max_spread_short, max_spread_long)
+        out = _filter_quotes_single_expiry(
+            df, spot, t_use, max_age_days, min_price, max_spread_short, max_spread_long,
+            exchange_col=exchange_col, liquidity_col=liquidity_col,
+        )
         if k_col and t_col and not out.empty:
             out = out.sort_values([k_col, t_col])
         return out.reset_index(drop=True)
@@ -123,7 +151,10 @@ def filter_option_quotes_bbg(
             t_use = maturity_years.get(exp_k, maturity_years.get(str(exp_k), None))
         else:
             t_use = maturity_years
-        part = _filter_quotes_single_expiry(grp, spot, t_use, max_age_days, min_price, max_spread_short, max_spread_long)
+        part = _filter_quotes_single_expiry(
+            grp, spot, t_use, max_age_days, min_price, max_spread_short, max_spread_long,
+            exchange_col=exchange_col, liquidity_col=liquidity_col,
+        )
         if not part.empty:
             parts.append(part)
     if not parts:
@@ -282,8 +313,9 @@ def deamericanize_and_infer_forward_bbg(
             in_bracket = bool(k_arr[sel[0]] <= fwd_new <= k_arr[sel[1]])
 
         fwd_cur = fwd_new
+        in_range = bool(k_arr[0] <= fwd_new <= k_arr[-1])
         if not is_am:
-            if in_bracket or it >= 2:
+            if (in_bracket and rel_diff < float(tol)) or ((not in_range) and rel_diff < float(tol)):
                 break
         elif in_bracket and rel_diff < float(tol):
             break
@@ -391,17 +423,26 @@ def reconcile_multi_maturity_dividends_bbg(
 
 class KalmanDividendFilter:
     """
-    Filtro de Kalman para suavização intradiária de dividendos implícitos com piso
-    de ganho de 0,03, aceleração para 0,5 em violações de bandas bid/ask e descarte após 7 dias.
+    Filtro de Kalman para suavização intradiária de dividendos implícitos com passo de
+    amostragem de 5 minutos, piso de ganho de 0,03, aceleração para 0,5 em violações bid/ask
+    e descarte após 7 dias sem observação.
     """
 
-    def __init__(self, alpha_over_sigma: float = 1.0, min_gain: float = 0.03, violation_gain: float = 0.5, stale_days: float = 7.0):
+    def __init__(
+        self,
+        alpha_over_sigma: float = 1.0,
+        min_gain: float = 0.03,
+        violation_gain: float = 0.5,
+        stale_days: float = 7.0,
+        dt_minutes: float = 5.0,
+    ):
         self.ratio = float(alpha_over_sigma)
         self.sigma = 1.0
         self.alpha = float(alpha_over_sigma)
         self.min_gain = float(min_gain)
         self.violation_gain = float(violation_gain)
         self.stale_days = float(stale_days)
+        self.dt_unit = max(1e-12, float(dt_minutes) / (365.0 * 24.0 * 60.0))
         self.state: Optional[float] = None
         self.variance: Optional[float] = None
 
@@ -409,10 +450,16 @@ class KalmanDividendFilter:
         self.state = None
         self.variance = None
 
-    def apply_ex_dividend(self, ex_dividend_amount: float) -> None:
-        """Subtraí o dividendo ex-data em caixa do nível suavizado para ações."""
+    def apply_ex_dividend(
+        self,
+        ex_dividend_amount: float,
+        r_cont: float = 0.0,
+        maturity_years: float = 0.0,
+    ) -> None:
+        """Subtrai o dividendo ex-data em caixa capitalizado ao vencimento da série."""
         if self.state is not None:
-            self.state -= float(ex_dividend_amount)
+            fv_div = float(ex_dividend_amount) * math.exp(float(r_cont) * float(maturity_years))
+            self.state -= fv_div
 
     def apply_ex_dividend_index(self, spot: float, ex_dividend_points: float, maturity_years: float) -> None:
         """Converte o ajuste ex-dividendo agregado de constituintes em rendimento equivalente."""
@@ -429,13 +476,14 @@ class KalmanDividendFilter:
         dt_steps: float = 1.0,
         elapsed_days: Optional[float] = None,
     ) -> Dict[str, object]:
-        if elapsed_days is not None and float(elapsed_days) > self.stale_days:
+        if elapsed_days is not None and float(elapsed_days) >= self.stale_days:
             self.reset()
 
+        dt_eff = max(1e-12, float(dt_steps) * self.dt_unit)
         if raw_dividend is None or (isinstance(raw_dividend, float) and not math.isfinite(raw_dividend)):
             if self.state is None or self.variance is None:
                 return {"dividend": float("nan"), "variance": float("nan"), "gain": 0.0, "violation": False, "missing": True}
-            self.variance = self.variance + (self.sigma * self.sigma) * max(0.0, float(dt_steps))
+            self.variance = self.variance + (self.sigma * self.sigma) * max(0.0, float(dt_steps) * self.dt_unit)
             return {
                 "dividend": float(self.state),
                 "variance": float(self.variance),
@@ -450,7 +498,7 @@ class KalmanDividendFilter:
             self.variance = self.alpha * self.alpha
             return {"dividend": float(self.state), "variance": float(self.variance), "gain": 1.0, "violation": False, "missing": False}
 
-        p_minus = self.variance + (self.sigma * self.sigma) * max(1e-6, float(dt_steps))
+        p_minus = self.variance + (self.sigma * self.sigma) * dt_eff
         inside_bounds = True
         if d_bid is not None and d_ask is not None:
             inside_bounds = (float(d_bid) < self.state < float(d_ask))
@@ -496,10 +544,12 @@ class DividendCurveBBG:
         full_years_only: bool = False,
         sample_start: Optional[object] = None,
         sample_end: Optional[object] = None,
+        max_history_years: Optional[float] = 10.0,
     ) -> np.ndarray:
         """
         Calcula pesos sazonais médios por mês (ações) ou por semana do ano (índices),
-        suportando combinação de previsões com série histórica para cobrir ao menos 1 ano.
+        suportando combinação de previsões com série histórica para cobrir ao menos 1 ano
+        e janela máxima de 10 anos quando apenas dados históricos estiverem disponíveis.
         """
         dt_parts: List[pd.Series] = []
         amt_parts: List[np.ndarray] = []
@@ -514,8 +564,14 @@ class DividendCurveBBG:
                 dt_parts.append(pd.Series(pd.to_datetime(historical_dates)))
                 amt_parts.append(np.asarray(historical_amounts, dtype=np.float64))
         elif historical_dates is not None and historical_amounts is not None and len(historical_dates) > 0:
-            dt_parts.append(pd.Series(pd.to_datetime(historical_dates)))
-            amt_parts.append(np.asarray(historical_amounts, dtype=np.float64))
+            hd = pd.to_datetime(historical_dates)
+            ha = np.asarray(historical_amounts, dtype=np.float64)
+            if max_history_years is not None and len(hd) > 0:
+                cutoff_dt = hd.max() - pd.Timedelta(days=float(max_history_years) * 365.25)
+                h_mask = hd >= cutoff_dt
+                hd, ha = hd[h_mask], ha[h_mask]
+            dt_parts.append(pd.Series(hd))
+            amt_parts.append(ha)
         elif dates is not None and amounts is not None and len(dates) > 0:
             dt_parts.append(pd.Series(pd.to_datetime(dates)))
             amt_parts.append(np.asarray(amounts, dtype=np.float64))
@@ -681,6 +737,8 @@ class DividendCurveBBG:
             else:
                 cum_h = y_n * t_end + float(augment_yield) * (t_h - t_end)
             fwd_yield = cum_h / t_h
+        elif t_end >= 1.0 - 1e-9:
+            fwd_yield = y_n
         elif len(t_arr) >= 2:
             dt_span = max(1e-8, t_end - float(t_arr[0]))
             fwd_yield = (y_n * t_end - float(y_arr[0]) * float(t_arr[0])) / dt_span
@@ -703,8 +761,12 @@ class DividendCurveBBG:
         augment_horizon: float = 1.0,
     ) -> Dict[str, object]:
         """Converte o rendimento extrapolado em fluxos discretos em caixa até 10 anos e yield contínuo depois."""
+        t_arr = np.asarray(times, dtype=np.float64)
+        ord_r = np.argsort(t_arr)
+        t_sorted = t_arr[ord_r]
+        r_arr = np.full_like(t_sorted, float(r_cont)) if np.isscalar(r_cont) else np.asarray(r_cont, dtype=np.float64)[ord_r]
+
         t_list = sorted([float(x) for x in target_div_times if 0.0 < float(x) <= float(cash_cutoff_years) + 1e-12])
-        r_tail = float(r_cont) if np.isscalar(r_cont) else float(r_cont[-1])
         pv_prev = 0.0
         cash_items: List[Dict[str, float]] = []
         for t_j in t_list:
@@ -714,7 +776,8 @@ class DividendCurveBBG:
             )
             pv_j = float(spot) * (1.0 - math.exp(-y_j * t_j))
             d_pv_j = pv_j - pv_prev
-            d_cash_j = d_pv_j * math.exp(r_tail * t_j)
+            r_j = float(np.interp(t_j, t_sorted, r_arr))
+            d_cash_j = d_pv_j * math.exp(r_j * t_j)
             cash_items.append({"t_years": t_j, "cash_dividend": float(d_cash_j), "pv": float(d_pv_j)})
             pv_prev = pv_j
 
@@ -806,7 +869,17 @@ class DividendCurveBBG:
 
         if n == 0 or is_index:
             q_val = r - math.log(max(1e-12, fT) / f0) / t_mat
-            return {"q": float(q_val), "d_global": 0.0, "d_hat": 0.0, "times": t_arr, "d_cash": np.zeros(n), "y_prop": np.zeros(n)}
+            return {
+                "q": float(q_val),
+                "d_global": 0.0,
+                "d_hat": 0.0,
+                "times": t_arr,
+                "d_cash": np.zeros(n, dtype=np.float64),
+                "y_prop": np.zeros(n, dtype=np.float64),
+                "w_d": np.zeros(n, dtype=np.float64),
+                "w_y": np.zeros(n, dtype=np.float64),
+                "w_q": np.ones(n, dtype=np.float64),
+            }
 
         w_d = np.zeros(n, dtype=np.float64)
         w_y = np.zeros(n, dtype=np.float64)
@@ -893,6 +966,7 @@ def filter_surface_quotes_bbg(
     discrete_dividends: Optional[Union[Sequence[Tuple[float, float]], Dict[float, float]]] = None,
     prop_dividends: Optional[Sequence[Tuple[float, float]]] = None,
     crr_steps: int = 120,
+    day_count_basis: float = 252.0,
 ) -> pd.DataFrame:
     """
     Executa os critérios de seleção bid/ask vs settlement e os sete filtros de limpeza
@@ -951,10 +1025,11 @@ def filter_surface_quotes_bbg(
         ek = _norm_exp(exp_key)
         if ek not in fwd_map:
             continue
+        basis_f = max(1.0, float(day_count_basis))
         fwd = fwd_map[ek]
         r_c = r_map.get(ek, 0.0)
-        t_val = t_map[ek] if ek in t_map else (float(du_map[ek]) / 252.0 if ek in du_map else 0.0)
-        if t_val * 252.0 < 1.0:
+        t_val = t_map[ek] if ek in t_map else (float(du_map[ek]) / basis_f if ek in du_map else 0.0)
+        if t_val * basis_f < 1.0:
             continue
 
         sub = grp.copy()
@@ -1741,7 +1816,15 @@ class BloombergMixtureSurface:
         sl_t = LognormalMixtureSlice(p_t, xi_t, sig_t, forward=float(fwd_t), T=t)
         vol = float(sl_t.implied_vol(strike, r_cont=0.0, use_wing_extrap=True, apply_hazard_damping=False))
         if du in self.short_atm_anchor:
-            vol_atm_base = float(sl_t.implied_vol(fwd_t, r_cont=0.0, use_wing_extrap=False, apply_hazard_damping=False))
+            if sl1.Q_default > 1e-12:
+                p_surv_atm = math.exp(-sl1.lambda_hazard * T1)
+                p_atm = sl1.p * (p_surv_atm / max(1e-12, sl1.P_survival))
+            else:
+                p_atm = sl1.p.copy()
+            sl_atm = LognormalMixtureSlice(
+                p_atm, LognormalMixtureSlice._reconstruct_xis(p_atm, eta_t), sig_t, forward=float(fwd_t), T=t
+            )
+            vol_atm_base = float(sl_atm.implied_vol(fwd_t, r_cont=0.0, use_wing_extrap=False, apply_hazard_damping=False))
             vol = max(1e-6, vol + (self.short_atm_anchor[du] - vol_atm_base))
         return vol
 
@@ -1779,7 +1862,7 @@ class BloombergMixtureSurface:
         sl_final = sl_t
         if abs(_atm_err(1.0)) > 1e-5:
             try:
-                beta_opt = float(brentq(_atm_err, 0.25, 4.0, xtol=1e-6))
+                beta_opt = float(brentq(_atm_err, 0.05, 10.0, xtol=1e-6))
             except Exception:
                 # Estágio 2: reescala cada Sigma_l por target_atm / base_atm antes de resolver lambda
                 matched = False
@@ -1793,7 +1876,7 @@ class BloombergMixtureSurface:
                         cand = LognormalMixtureSlice(p_try, xi_try, sig_scaled, forward=float(fwd_t), T=t)
                         return float(cand._raw_implied_vol(fwd_t, r_cont=0.0)) - target_atm
                     try:
-                        lam_opt = float(brentq(_lam_err, 0.0, 2.0, xtol=1e-6))
+                        lam_opt = float(brentq(_lam_err, 0.0, 5.0, xtol=1e-6))
                         p_surv_new = math.exp(-lam_opt * t)
                         p_try = sl_t.p * (p_surv_new / max(1e-12, sl_t.P_survival))
                         sl_final = LognormalMixtureSlice(
@@ -1804,21 +1887,21 @@ class BloombergMixtureSurface:
                     except Exception:
                         pass
                 if not matched:
-                    # Estágio 3: reduz distâncias eta_l entre médias até o limite lognormal se necessário
+                    # Estágio 3: zera intensidade de default e reduz eta_l entre médias até convergir ao limite lognormal
+                    p_stage3 = sl_t.p / max(1e-12, sl_t.P_survival)
                     def _eta_err(scale_eta: float) -> float:
-                        xi_try = LognormalMixtureSlice._reconstruct_xis(p_t, eta_t * scale_eta)
-                        cand = LognormalMixtureSlice(p_t, xi_try, sig_scaled, forward=float(fwd_t), T=t)
+                        xi_try = LognormalMixtureSlice._reconstruct_xis(p_stage3, eta_t * scale_eta)
+                        cand = LognormalMixtureSlice(p_stage3, xi_try, sig_scaled, forward=float(fwd_t), T=t)
                         return float(cand._raw_implied_vol(fwd_t, r_cont=0.0)) - target_atm
                     try:
                         s_eta = float(brentq(_eta_err, 0.0, 2.0, xtol=1e-6))
                         sl_final = LognormalMixtureSlice(
-                            p_t, LognormalMixtureSlice._reconstruct_xis(p_t, eta_t * s_eta), sig_scaled, forward=float(fwd_t), T=t
+                            p_stage3, LognormalMixtureSlice._reconstruct_xis(p_stage3, eta_t * s_eta), sig_scaled, forward=float(fwd_t), T=t
                         )
                         beta_opt = 1.0
                     except Exception:
-                        p_pure = sl_t.p / max(1e-12, sl_t.P_survival)
                         sig_pure = np.full(sl_t.N, target_atm * math.sqrt(t), dtype=np.float64)
-                        sl_final = LognormalMixtureSlice(p_pure, np.ones(sl_t.N, dtype=np.float64), sig_pure, forward=float(fwd_t), T=t)
+                        sl_final = LognormalMixtureSlice(p_stage3, np.ones(sl_t.N, dtype=np.float64), sig_pure, forward=float(fwd_t), T=t)
                         beta_opt = 1.0
 
         return float(sl_final.implied_vol(strike, r_cont=0.0, beta_sigma=beta_opt, use_wing_extrap=True))
@@ -1963,9 +2046,8 @@ class BloombergMixtureSurface:
         basis = float(day_count_basis)
         sorted_dus = sorted(int(k) for k in slices_data.keys())
 
-        # Localiza vencimento com liquidez ATM para ajuste de vencimentos sem cotações em [0.90, 1.10]*F
-        atm_anchor_du = None
-        atm_shift_anchor = 0.0
+        # Mapeia o diferencial ATM em todos os vencimentos líquidos para escolher a âncora mais próxima
+        atm_shifts_by_du: Dict[int, float] = {}
         if reference_surface is not None:
             for du_k in sorted_dus:
                 d = slices_data[du_k]
@@ -1980,9 +2062,7 @@ class BloombergMixtureSurface:
                     iv_mkt_atm = float(_cy_iv_black76(p_atm, fwd_d, k_atm, float(d.get("r_cont", 0.0)), du_k / basis, ic_atm))
                     iv_ref_atm = float(reference_surface.get_vol(du_k, strike=k_atm, forward=fwd_d))
                     if math.isfinite(iv_mkt_atm) and math.isfinite(iv_ref_atm):
-                        atm_anchor_du = du_k
-                        atm_shift_anchor = iv_mkt_atm - iv_ref_atm
-                        break
+                        atm_shifts_by_du[du_k] = iv_mkt_atm - iv_ref_atm
 
         fitted: Dict[int, LognormalMixtureSlice] = {}
         prev_sig = None
@@ -2027,11 +2107,16 @@ class BloombergMixtureSurface:
             if reference_surface is not None:
                 extra_k, extra_p, extra_t = [], [], []
                 has_atm = bool(np.any((ks_use >= 0.90 * fwd_k) & (ks_use <= 1.10 * fwd_k)))
-                if not has_atm and atm_anchor_du is not None:
+                nearest_shift = (
+                    atm_shifts_by_du[min(atm_shifts_by_du.keys(), key=lambda anchor_d: abs(anchor_d - du_k))]
+                    if atm_shifts_by_du
+                    else 0.0
+                )
+                if not has_atm and atm_shifts_by_du:
                     for m_atm in (0.95, 1.00, 1.05):
                         k_syn = m_atm * fwd_k
                         v_ref = float(reference_surface.get_vol(du_k, strike=k_syn, forward=fwd_k))
-                        v_syn = max(1e-3, v_ref + atm_shift_anchor)
+                        v_syn = max(1e-3, v_ref + nearest_shift)
                         ic_syn = k_syn >= fwd_k
                         extra_k.append(k_syn)
                         extra_p.append(float(_cy_black76(fwd_k, k_syn, r_k, t_k, v_syn, ic_syn)[0]))
@@ -2043,8 +2128,8 @@ class BloombergMixtureSurface:
                     k_edge_l, k_edge_h = float(np.min(ks_use)), float(np.max(ks_use))
                     iv_l = float(_cy_iv_black76(float(ps_use[np.argmin(ks_use)]), fwd_k, k_edge_l, r_k, t_k, ts_use[int(np.argmin(ks_use))].lower().startswith("c")))
                     iv_h = float(_cy_iv_black76(float(ps_use[np.argmax(ks_use)]), fwd_k, k_edge_h, r_k, t_k, ts_use[int(np.argmax(ks_use))].lower().startswith("c")))
-                    shift_l = (iv_l - float(reference_surface.get_vol(du_k, strike=k_edge_l, forward=fwd_k))) if math.isfinite(iv_l) else atm_shift_anchor
-                    shift_h = (iv_h - float(reference_surface.get_vol(du_k, strike=k_edge_h, forward=fwd_k))) if math.isfinite(iv_h) else atm_shift_anchor
+                    shift_l = (iv_l - float(reference_surface.get_vol(du_k, strike=k_edge_l, forward=fwd_k))) if math.isfinite(iv_l) else nearest_shift
+                    shift_h = (iv_h - float(reference_surface.get_vol(du_k, strike=k_edge_h, forward=fwd_k))) if math.isfinite(iv_h) else nearest_shift
                     for m_w in (0.65, 0.75, 1.25, 1.35):
                         if m_w < m_lo - 0.02 or m_w > m_hi + 0.02:
                             k_w = m_w * fwd_k

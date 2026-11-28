@@ -5,12 +5,14 @@ from typing import Any, Dict, List, Optional, Union
 import numpy as np
 import pandas as pd
 
-from bz_pricing.core.calendars import get_calendar
+from bz_pricing.core.calendars import coerce_date as _to_date, get_calendar
 from bz_pricing.core.curves import Curve
 from bz_pricing.core.derivatives_core import (
+    cme_conversion_factor,
     dv01_dap,
     dv01_ddi,
     dv01_di1,
+    evaluate_ust_basket_batch,
     fair_dol,
     fair_ind,
     future_daily_settlement,
@@ -20,22 +22,20 @@ from bz_pricing.core.derivatives_core import (
     pu_ddi,
     pu_di1,
     rate_from_pu_di1,
+    sofr_convexity_adjustment_hw,
+    sr1_arithmetic_convexity_adj,
     swap_pre_di_mtm,
 )
+from bz_pricing.data.cme import CMEClient, whole_months_between
 from bz_pricing.data.loaders import B3DataLoader
 from bz_pricing.instruments.offshore_bonds import (
+    USTreasuryNoteBond,
     _ShiftedCurve,
     _generate_schedule_dates,
     _normalize_day_count,
     _resolve_discount_factor,
     _year_fraction_bond,
 )
-
-
-def _to_date(d: Union[datetime.date, str]) -> datetime.date:
-    if isinstance(d, datetime.date) and not isinstance(d, datetime.datetime):
-        return d
-    return pd.to_datetime(d, dayfirst="/" in str(d)).date()
 
 
 def _resolve_rate(rate_or_curve: Union[float, Curve], du: int, dc: int = 0) -> float:
@@ -662,12 +662,107 @@ class SOFRFuture:
         self.calendar = get_calendar(calendar_name, holidays=holidays)
         self.rate_compounding = str(rate_compounding).strip().lower()
 
+    def accrued_factor_from_fixings(
+        self,
+        base_date: Union[datetime.date, str],
+        fixings: Any,
+        rate_is_percent: bool = False,
+    ) -> float:
+        """
+        Acumula fixings diários realizados de SOFR entre `start_date` e `base_date`
+        para produzir o `accrued_factor` compatível com contratos em curso (`SR3` ou `SR1`).
+        """
+        base_dt = _to_date(base_date)
+        end_cap = min(base_dt, self.end_date)
+        if end_cap <= self.start_date:
+            return 1.0
+
+        if isinstance(fixings, pd.Series):
+            s = fixings.dropna().copy()
+            s.index = pd.to_datetime(s.index).date
+            pairs = sorted(s.items(), key=lambda x: x[0])
+        elif isinstance(fixings, dict):
+            pairs = sorted(((_to_date(k), float(v)) for k, v in fixings.items()), key=lambda x: x[0])
+        elif isinstance(fixings, pd.DataFrame):
+            d_col = next((c for c in ("effectiveDate", "date", "data", "dt") if c in fixings.columns), fixings.columns[0])
+            r_col = next((c for c in ("percentRate", "rate", "taxa", "valor", "value") if c in fixings.columns), fixings.columns[-1])
+            df_tmp = fixings[[d_col, r_col]].dropna().copy()
+            pairs = sorted(
+                ((_to_date(d), float(r)) for d, r in zip(df_tmp[d_col], df_tmp[r_col])),
+                key=lambda x: x[0],
+            )
+        else:
+            pairs = sorted(((_to_date(d), float(r)) for d, r in fixings), key=lambda x: x[0])
+
+        scale = 0.01 if rate_is_percent else 1.0
+        obs = [(d, float(r) * scale) for d, r in pairs if d < end_cap]
+        if not obs:
+            return 1.0
+
+        # Seleciona fixings dentro da janela [start_date, end_cap) usando o ultimo fixing anterior como carrying se start_date for feriado/fim de semana
+        before_or_start = [x for x in obs if x[0] <= self.start_date]
+        in_win = [x for x in obs if x[0] > self.start_date]
+        seq: List[tuple] = []
+        if before_or_start:
+            seq.append((self.start_date, before_or_start[-1][1]))
+        seq.extend(in_win)
+        if not seq:
+            return 1.0
+
+        acc_comp = 1.0
+        acc_arith = 0.0
+        for idx, (d_i, r_i) in enumerate(seq):
+            d_next = min(seq[idx + 1][0], end_cap) if idx + 1 < len(seq) else end_cap
+            w_days = max(0, (d_next - d_i).days)
+            if w_days <= 0:
+                continue
+            if self.contract_type == "SR1":
+                acc_arith += r_i * (float(w_days) / 360.0)
+            else:
+                acc_comp *= 1.0 + r_i * (float(w_days) / 360.0)
+
+        return float(math.exp(acc_arith)) if self.contract_type == "SR1" else float(acc_comp)
+
+    def convexity_adjustment(
+        self,
+        base_date: Union[datetime.date, str],
+        sigma_n: float,
+        mean_reversion: float = 0.0,
+        rate_ref: float = 0.0,
+        from_futures_rate: bool = False,
+    ) -> float:
+        """
+        Calcula o ajuste de convexidade Hull-White 1-Fator (ou Ho-Lee para `mean_reversion=0`)
+        adequado ao tipo do contrato (`SR3` composto in-arrears ou `SR1` média aritmética).
+        """
+        base_dt = _to_date(base_date)
+        t1 = max(0.0, float((self.start_date - base_dt).days) / 365.0)
+        t2 = max(t1, float((self.end_date - base_dt).days) / 365.0)
+        if t2 <= t1 or float(sigma_n) <= 0.0:
+            return 0.0
+        if self.contract_type == "SR1":
+            return float(sr1_arithmetic_convexity_adj(t1, t2, float(sigma_n), float(mean_reversion)))
+        return float(
+            sofr_convexity_adjustment_hw(
+                t1,
+                t2,
+                float(sigma_n),
+                float(mean_reversion),
+                float(rate_ref),
+                True,
+                bool(from_futures_rate),
+            )
+        )
+
     def fair_rate(
         self,
         base_date: Union[datetime.date, str],
         sofr_curve: Union[float, Curve],
         accrued_factor: float = 1.0,
         convexity_adj: float = 0.0,
+        sigma_n: Optional[float] = None,
+        mean_reversion: float = 0.0,
+        vol_surface: Any = None,
     ) -> float:
         base_dt = _to_date(base_date)
         tau = float((self.end_date - self.start_date).days) / 360.0
@@ -688,7 +783,22 @@ class SOFRFuture:
             base_rate = math.log(max(1e-12, ratio)) / max(1e-12, tau)
         else:
             base_rate = (ratio - 1.0) / max(1e-12, tau)
-        return float(base_rate + float(convexity_adj))
+
+        ca = float(convexity_adj)
+        if ca == 0.0 and (sigma_n is not None or vol_surface is not None):
+            t1 = max(0.0, float((self.start_date - base_dt).days) / 365.0)
+            if sigma_n is not None:
+                sig_val = float(sigma_n)
+            else:
+                sig_val = float(vol_surface.get_vol(t1, strike=base_rate, forward=base_rate))
+            ca = self.convexity_adjustment(
+                base_dt,
+                sig_val,
+                mean_reversion=mean_reversion,
+                rate_ref=base_rate,
+                from_futures_rate=False,
+            )
+        return float(base_rate + ca)
 
     def fair_price(
         self,
@@ -696,8 +806,19 @@ class SOFRFuture:
         sofr_curve: Union[float, Curve],
         accrued_factor: float = 1.0,
         convexity_adj: float = 0.0,
+        sigma_n: Optional[float] = None,
+        mean_reversion: float = 0.0,
+        vol_surface: Any = None,
     ) -> float:
-        r = self.fair_rate(base_date, sofr_curve, accrued_factor=accrued_factor, convexity_adj=convexity_adj)
+        r = self.fair_rate(
+            base_date,
+            sofr_curve,
+            accrued_factor=accrued_factor,
+            convexity_adj=convexity_adj,
+            sigma_n=sigma_n,
+            mean_reversion=mean_reversion,
+            vol_surface=vol_surface,
+        )
         return 100.0 * (1.0 - r)
 
     @staticmethod
@@ -1039,5 +1160,291 @@ class CrossCurrencySwap:
         return self.risk_metrics(
             base_date, fx_spot, pre_curve, foreign_discount_curve, foreign_forward_curve, di_accrued_factor, foreign_accrued_factor
         )["mtm_brl"]
+
+
+class USTreasuryFuture:
+    """
+    Contrato Futuro de US Treasury da CME Group (`ZT`, `Z3N`, `ZF`, `ZN`, `TN`, `ZB`, `UB`)
+    com cálculo oficial de Fator de Conversão, preço de fatura, basis bruto/líquido,
+    carry, taxa de repo implícita e seleção do título Cheapest-to-Deliver (CTD).
+    """
+
+    def __init__(
+        self,
+        ticker: str,
+        contract_code: str = "ZN",
+        delivery_month: Union[datetime.date, str] = "2026-12-01",
+        delivery_date: Optional[Union[datetime.date, str]] = None,
+        basket: Any = None,
+        contract_size: Optional[float] = None,
+        calendar_name: str = "US",
+        holidays: Any = None,
+    ):
+        self.ticker = str(ticker).strip().upper()
+        self.contract_code = str(contract_code).strip().upper()
+        self.spec = CMEClient.get_contract_spec(self.contract_code)
+        self.round_to_quarter = bool(self.spec["round_to_quarter"])
+        self.contract_size = float(contract_size) if contract_size is not None else float(self.spec["contract_size"])
+        self.calendar = get_calendar(calendar_name, holidays=holidays)
+
+        deliv_m = _to_date(delivery_month).replace(day=1)
+        self.delivery_month = deliv_m
+        if delivery_date is not None:
+            self.delivery_date = _to_date(delivery_date)
+        else:
+            # Último dia útil do mês de entrega (regra padrão CME para entrega de notas/bonds)
+            if deliv_m.month == 12:
+                next_m = datetime.date(deliv_m.year + 1, 1, 1)
+            else:
+                next_m = datetime.date(deliv_m.year, deliv_m.month + 1, 1)
+            cur = next_m - datetime.timedelta(days=1)
+            while not self.calendar.isbizday(cur):
+                cur -= datetime.timedelta(days=1)
+            self.delivery_date = cur
+
+        self.basket = basket
+
+    def conversion_factor(
+        self,
+        bond_or_coupon: Union[USTreasuryNoteBond, float],
+        maturity_date: Optional[Union[datetime.date, str]] = None,
+    ) -> float:
+        """Calcula o Fator de Conversão CME para um título elegível na data de entrega do contrato."""
+        if isinstance(bond_or_coupon, USTreasuryNoteBond):
+            cpn = float(bond_or_coupon.coupon_rate)
+            mat_dt = bond_or_coupon.maturity_date
+        else:
+            if maturity_date is None:
+                raise ValueError("Informe 'maturity_date' quando o primeiro argumento for a taxa de cupom.")
+            cpn = float(bond_or_coupon)
+            mat_dt = _to_date(maturity_date)
+        months = whole_months_between(self.delivery_month, mat_dt)
+        return float(cme_conversion_factor(cpn, months, self.round_to_quarter, True))
+
+    def _resolve_basket_items(
+        self,
+        base_dt: datetime.date,
+        delivery_dt: datetime.date,
+        repo_rate: Union[float, Dict[str, float]],
+        basket: Any = None,
+        market_prices: Optional[Dict[str, float]] = None,
+    ) -> List[Dict[str, Any]]:
+        src = basket if basket is not None else self.basket
+        if src is None:
+            raise ValueError("Informe uma cesta de títulos elegíveis em 'basket' na instância ou na chamada do método.")
+
+        if isinstance(src, pd.DataFrame):
+            df_b = CMEClient.normalize_basket_dataframe(src, self.contract_code, self.delivery_month)
+            raw_items = df_b.to_dict("records")
+        elif isinstance(src, (list, tuple)):
+            raw_items = list(src)
+        else:
+            raise TypeError(f"Formato não suportado para basket: {type(src)}")
+
+        mkt_map = {str(k).strip().upper(): float(v) for k, v in market_prices.items()} if market_prices else {}
+        items: List[Dict[str, Any]] = []
+
+        for idx, entry in enumerate(raw_items):
+            if isinstance(entry, USTreasuryNoteBond):
+                bond = entry
+                cusip = getattr(entry, "cusip", f"UST_{idx}")
+                cf = self.conversion_factor(bond)
+                px = None
+                ytm_val = None
+                repo_i = repo_rate.get(cusip, 0.045) if isinstance(repo_rate, dict) else float(repo_rate)
+            elif isinstance(entry, dict):
+                if isinstance(entry.get("bond"), USTreasuryNoteBond):
+                    bond = entry["bond"]
+                else:
+                    bond = USTreasuryNoteBond(
+                        maturity_date=entry["maturity_date"],
+                        coupon_rate=float(entry["coupon_rate"]),
+                        issue_date=entry.get("issue_date"),
+                        face_value=100.0,
+                    )
+                cusip = str(entry.get("cusip", entry.get("ticker", f"UST_{bond.coupon_rate*100:.3f}_{bond.maturity_date}"))).strip()
+                cf = float(entry["conversion_factor"]) if entry.get("conversion_factor") is not None else self.conversion_factor(bond)
+                px = entry.get("clean_price")
+                ytm_val = entry.get("ytm")
+                if entry.get("repo_rate") is not None and pd.notna(entry.get("repo_rate")):
+                    repo_i = float(entry["repo_rate"])
+                elif isinstance(repo_rate, dict):
+                    repo_i = float(repo_rate.get(cusip, repo_rate.get("default", 0.045)))
+                else:
+                    repo_i = float(repo_rate)
+            else:
+                raise TypeError(f"Item de cesta não suportado: {type(entry)}")
+
+            if cusip.upper() in mkt_map:
+                px = mkt_map[cusip.upper()]
+
+            scale_100 = 100.0 / float(bond.face_value)
+            if px is not None and pd.notna(px):
+                clean_100 = float(px) * (scale_100 if float(bond.face_value) != 100.0 and float(px) > 200.0 else 1.0)
+                if ytm_val is None or pd.isna(ytm_val):
+                    ytm_val = bond.ytm_from_clean_price(base_dt, clean_100 / scale_100)
+            elif ytm_val is not None and pd.notna(ytm_val):
+                ytm_val = float(ytm_val)
+                clean_100 = bond.clean_price(base_dt, ytm_val) * scale_100
+            else:
+                raise ValueError(f"Informe 'clean_price' (ou 'market_prices') ou 'ytm' para o título {cusip}.")
+
+            ytm_f = float(ytm_val)
+            ai_settle = bond.accrued_interest(base_dt) * scale_100
+            ai_deliv = bond.accrued_interest(delivery_dt) * scale_100
+            mod_dur = bond.modified_duration(base_dt, ytm_f)
+            bond_dv01_100 = (clean_100 + ai_settle) * mod_dur * 1e-4
+
+            cpn_amt_100 = 100.0 * (bond.coupon_rate / float(bond.freq))
+            interim_fv = 0.0
+            for d_cpn in bond.get_coupon_dates(base_dt):
+                if base_dt < d_cpn <= delivery_dt:
+                    dc_reinv = max(0, (delivery_dt - d_cpn).days)
+                    interim_fv += cpn_amt_100 * (1.0 + repo_i * (dc_reinv / 360.0))
+
+            items.append({
+                "cusip": cusip,
+                "bond": bond,
+                "coupon_rate": bond.coupon_rate,
+                "maturity_date": bond.maturity_date,
+                "conversion_factor": cf,
+                "clean_price": clean_100,
+                "accrued_settle": ai_settle,
+                "dirty_price": clean_100 + ai_settle,
+                "accrued_delivery": ai_deliv,
+                "interim_coupon_fv": interim_fv,
+                "ytm": ytm_f,
+                "modified_duration": mod_dur,
+                "bond_dv01_per_100": bond_dv01_100,
+                "repo_rate": repo_i,
+            })
+
+        return items
+
+    def basket_analysis(
+        self,
+        base_date: Union[datetime.date, str],
+        futures_price: float,
+        repo_rate: Union[float, Dict[str, float]] = 0.045,
+        basket: Any = None,
+        market_prices: Optional[Dict[str, float]] = None,
+        delivery_date: Optional[Union[datetime.date, str]] = None,
+    ) -> pd.DataFrame:
+        """
+        Analisa toda a cesta de títulos elegíveis em Cython, calculando Fator de Conversão,
+        Invoice Price, Gross Basis, Carry, Net Basis, Implied Repo Rate e indicando o CTD.
+        """
+        base_dt = _to_date(base_date)
+        deliv_dt = _to_date(delivery_date) if delivery_date is not None else self.delivery_date
+        dc_deliv = float(max(0, (deliv_dt - base_dt).days))
+        items = self._resolve_basket_items(base_dt, deliv_dt, repo_rate, basket=basket, market_prices=market_prices)
+
+        cp_arr = np.array([it["clean_price"] for it in items], dtype=np.float64)
+        ais_arr = np.array([it["accrued_settle"] for it in items], dtype=np.float64)
+        aid_arr = np.array([it["accrued_delivery"] for it in items], dtype=np.float64)
+        int_arr = np.array([it["interim_coupon_fv"] for it in items], dtype=np.float64)
+        cf_arr = np.array([it["conversion_factor"] for it in items], dtype=np.float64)
+        rp_arr = np.array([it["repo_rate"] for it in items], dtype=np.float64)
+
+        inv_arr, gb_arr, car_arr, nb_arr, irr_arr = evaluate_ust_basket_batch(
+            float(futures_price), cp_arr, ais_arr, aid_arr, int_arr, cf_arr, rp_arr, dc_deliv
+        )
+
+        rows = []
+        for idx, it in enumerate(items):
+            rows.append({
+                "cusip": it["cusip"],
+                "coupon_rate": it["coupon_rate"],
+                "maturity_date": it["maturity_date"],
+                "conversion_factor": it["conversion_factor"],
+                "clean_price": it["clean_price"],
+                "accrued_settle": it["accrued_settle"],
+                "dirty_price": it["dirty_price"],
+                "accrued_delivery": it["accrued_delivery"],
+                "interim_coupon_fv": it["interim_coupon_fv"],
+                "invoice_price": float(inv_arr[idx]),
+                "gross_basis": float(gb_arr[idx]),
+                "carry": float(car_arr[idx]),
+                "net_basis": float(nb_arr[idx]),
+                "implied_repo_rate": float(irr_arr[idx]),
+                "ytm": it["ytm"],
+                "modified_duration": it["modified_duration"],
+                "bond_dv01_per_100": it["bond_dv01_per_100"],
+                "repo_rate": it["repo_rate"],
+                "is_ctd": False,
+            })
+
+        df_out = pd.DataFrame(rows)
+        df_out = df_out.sort_values(["implied_repo_rate", "net_basis"], ascending=[False, True]).reset_index(drop=True)
+        if not df_out.empty:
+            df_out.loc[0, "is_ctd"] = True
+        return df_out
+
+    def cheapest_to_deliver(
+        self,
+        base_date: Union[datetime.date, str],
+        futures_price: float,
+        repo_rate: Union[float, Dict[str, float]] = 0.045,
+        basket: Any = None,
+        market_prices: Optional[Dict[str, float]] = None,
+        delivery_date: Optional[Union[datetime.date, str]] = None,
+    ) -> Dict[str, Any]:
+        """Retorna o título Cheapest-to-Deliver (CTD) da cesta e o DV01 equivalente do contrato futuro."""
+        df_b = self.basket_analysis(
+            base_date, futures_price, repo_rate=repo_rate, basket=basket, market_prices=market_prices, delivery_date=delivery_date
+        )
+        top = df_b.iloc[0].to_dict()
+        top["future_dv01"] = (float(top["bond_dv01_per_100"]) / float(top["conversion_factor"])) * (self.contract_size / 100.0)
+        return top
+
+    def fair_price(
+        self,
+        base_date: Union[datetime.date, str],
+        repo_rate: Union[float, Dict[str, float]] = 0.045,
+        basket: Any = None,
+        market_prices: Optional[Dict[str, float]] = None,
+        delivery_option_value: float = 0.0,
+        delivery_date: Optional[Union[datetime.date, str]] = None,
+    ) -> float:
+        """
+        Calcula o preço futuro justo por não arbitragem sobre a cesta de títulos elegíveis:
+        mínimo dos preços futuros teóricos ajustados pelo carry líquido, menos o valor da opção de entrega.
+        """
+        base_dt = _to_date(base_date)
+        deliv_dt = _to_date(delivery_date) if delivery_date is not None else self.delivery_date
+        tau_repo = max(0, (deliv_dt - base_dt).days) / 360.0
+        items = self._resolve_basket_items(base_dt, deliv_dt, repo_rate, basket=basket, market_prices=market_prices)
+        theo_futures = [
+            (it["dirty_price"] * (1.0 + it["repo_rate"] * tau_repo) - it["interim_coupon_fv"] - it["accrued_delivery"])
+            / it["conversion_factor"]
+            for it in items
+        ]
+        return float(min(theo_futures) - float(delivery_option_value))
+
+    def dv01(
+        self,
+        base_date: Union[datetime.date, str],
+        futures_price: float,
+        repo_rate: Union[float, Dict[str, float]] = 0.045,
+        basket: Any = None,
+        market_prices: Optional[Dict[str, float]] = None,
+        contracts: float = 1.0,
+        delivery_date: Optional[Union[datetime.date, str]] = None,
+    ) -> float:
+        """Retorna o DV01 monetário do contrato futuro via DV01 do CTD dividido pelo Fator de Conversão."""
+        ctd = self.cheapest_to_deliver(
+            base_date, futures_price, repo_rate=repo_rate, basket=basket, market_prices=market_prices, delivery_date=delivery_date
+        )
+        return float(ctd["future_dv01"]) * float(contracts)
+
+    def daily_settlement(
+        self,
+        price_atual: float,
+        price_anterior: float,
+        contracts: float = 1.0,
+        direction: int = 1,
+    ) -> float:
+        sgn = 1.0 if direction >= 0 else -1.0
+        return float(sgn * float(contracts) * (self.contract_size / 100.0) * (float(price_atual) - float(price_anterior)))
 
 

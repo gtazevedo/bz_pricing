@@ -2,13 +2,13 @@ import json
 import os
 import re
 import threading
-import urllib3
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Union
 from urllib.parse import unquote
 
 import pandas as pd
 import requests
 
+from bz_pricing.data._paths import resolve_data_dir, resolve_ssl_verify
 from .cricra import CRICRAClient
 
 
@@ -24,12 +24,16 @@ class ANBIMADataClient:
     BASE_URL = "https://data.anbima.com.br"
     TRANSPARENCIA_URL = "https://data.anbima.com.br/transparencia-e-governanca"
 
-    def __init__(self, data_dir: str = "dados/anbima_data", manuals_dir: str = "dados/manuais_anbima"):
-        self.data_dir = data_dir
-        self.manuals_dir = manuals_dir
-        os.makedirs(self.data_dir, exist_ok=True)
-        os.makedirs(self.manuals_dir, exist_ok=True)
-        self.cricra = CRICRAClient(data_dir=data_dir)
+    def __init__(
+        self,
+        data_dir: Optional[str] = None,
+        manuals_dir: Optional[str] = None,
+        verify_ssl: Union[bool, str, None] = None,
+    ):
+        self.data_dir = resolve_data_dir("anbima_data", data_dir)
+        self.manuals_dir = resolve_data_dir("manuais_anbima", manuals_dir)
+        self.verify_ssl = resolve_ssl_verify(verify_ssl)
+        self.cricra = CRICRAClient(data_dir=self.data_dir)
 
     @staticmethod
     def _run_playwright(worker: Callable[[Any], None], timeout_s: int = 120) -> None:
@@ -136,7 +140,6 @@ class ANBIMADataClient:
         if not doc_urls:
             raise RuntimeError("Nenhum documento metodológico localizado em Transparência e Governança.")
 
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         saved_paths: List[str] = []
 
         for url in sorted(doc_urls):
@@ -146,8 +149,9 @@ class ANBIMADataClient:
                 saved_paths.append(dest)
                 continue
 
-            resp = requests.get(url, timeout=60, verify=False)
+            resp = requests.get(url, timeout=60, verify=self.verify_ssl)
             resp.raise_for_status()
+            os.makedirs(target_dir, exist_ok=True)
             with open(dest, "wb") as f:
                 f.write(resp.content)
             saved_paths.append(dest)
@@ -182,6 +186,7 @@ class ANBIMADataClient:
         if not captured:
             raise FileNotFoundError(f"Nenhum dado encontrado no ANBIMA Data para a debênture {ticker_clean}.")
 
+        os.makedirs(self.data_dir, exist_ok=True)
         with open(cache_file, "w", encoding="utf-8") as f:
             json.dump(captured, f, ensure_ascii=False, indent=2)
         return captured
@@ -229,6 +234,7 @@ class ANBIMADataClient:
         if not payload:
             raise RuntimeError("Nenhum dado aberto de Letras Financeiras retornado pelo ANBIMA Data.")
 
+        os.makedirs(self.data_dir, exist_ok=True)
         with open(cache_file, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
         return payload
@@ -243,11 +249,10 @@ class ANBIMADataClient:
         if not force_download and os.path.exists(cache_file):
             return pd.read_csv(cache_file)
 
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         resp = requests.get(
             "https://www.anbima.com.br/informacoes/est-termo/CZ-down.asp",
             timeout=30,
-            verify=False,
+            verify=self.verify_ssl,
         )
         resp.raise_for_status()
         text = resp.content.decode("latin-1", errors="replace")
@@ -281,6 +286,7 @@ class ANBIMADataClient:
         df = pd.DataFrame(rows)
         if df.empty:
             raise RuntimeError("Tabela ETTJ não localizada na resposta da ANBIMA (CZ-down.asp).")
+        os.makedirs(self.data_dir, exist_ok=True)
         df.to_csv(cache_file, index=False)
         return df
 
@@ -303,6 +309,7 @@ class ANBIMADataClient:
             payload = captured.get("lista")
             if not payload:
                 raise RuntimeError("Não foi possível obter a listagem aberta de debêntures do ANBIMA Data.")
+            os.makedirs(self.data_dir, exist_ok=True)
             with open(cache_file, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
 

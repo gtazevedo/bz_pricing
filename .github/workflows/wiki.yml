@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: wiki-sync
+  cancel-in-progress: false
+
 jobs:
   sync-wiki:
     runs-on: ubuntu-latest
@@ -21,27 +25,47 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Prepare Wiki pages from docs/
+        env:
+          REPO_SLUG: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           mkdir -p wiki_stage
           cp docs/*.md wiki_stage/
           if [ -f wiki_stage/README.md ]; then
             mv wiki_stage/README.md wiki_stage/Home.md
           fi
-          for f in wiki_stage/*.md; do
-            sed -i "s|\.\./src/|https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/src/|g" "$f"
-            sed -i "s|(metodologia_curvas\.md)|(metodologia_curvas)|g" "$f"
-            sed -i "s|(guia_uso_api\.md)|(guia_uso_api)|g" "$f"
-            sed -i "s|(calendarios_convencoes\.md)|(calendarios_convencoes)|g" "$f"
-            sed -i "s|(exemplos_casos_uso\.md)|(exemplos_casos_uso)|g" "$f"
-            sed -i "s|(README\.md)|(Home)|g" "$f"
-          done
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          repo = os.environ["REPO_SLUG"]
+          ref = os.environ["REF_NAME"]
+          blob_base = f"https://github.com/{repo}/blob/{ref}"
+
+          for path in sorted(pathlib.Path("wiki_stage").glob("*.md")):
+              text = path.read_text(encoding="utf-8")
+              text = text.replace("../src/", f"{blob_base}/src/")
+              text = text.replace("../notebooks/", f"{blob_base}/notebooks/")
+              text = re.sub(r"\(README\.md(#[^)]+)?\)", lambda m: f"(Home{m.group(1) or ''})", text)
+              text = re.sub(r"\(([A-Za-z0-9_-]+)\.md(#[^)]+)?\)", lambda m: f"({m.group(1)}{m.group(2) or ''})", text)
+              path.write_text(text, encoding="utf-8")
+          PY
 
       - name: Push to GitHub Wiki
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.wiki.git" wiki_repo
+          set -euo pipefail
+          WIKI_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          if ! git ls-remote "${WIKI_URL}" >/dev/null 2>&1; then
+            echo "::error::O repositório Wiki (${GITHUB_REPOSITORY}.wiki.git) ainda não existe no GitHub. Habilite 'Settings -> Features -> Wikis' e clique uma vez em 'Wiki -> Create the first page' na interface web do GitHub antes de reexecutar este workflow."
+            exit 1
+          fi
+          git clone "${WIKI_URL}" wiki_repo
+          find wiki_repo -maxdepth 1 -type f -name '*.md' -delete
           cp wiki_stage/*.md wiki_repo/
           cd wiki_repo
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add .
-          git diff --staged --quiet || (git commit -m "docs: sync docs/ to GitHub Wiki" && git push)
+          git add -A
+          git diff --staged --quiet || (git commit -m "docs: sync docs/ to GitHub Wiki" && git push origin HEAD:master)

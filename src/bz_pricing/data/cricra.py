@@ -37,24 +37,21 @@ class CRICRAClient:
     }
 
     def __init__(self,
-                 data_dir: str = "dados/cricra",
+                 data_dir: Optional[str] = None,
                  client_id: Optional[str] = None,
                  client_secret: Optional[str] = None,
                  timeout: int = 15):
-        self.data_dir = data_dir
+        from bz_pricing.data._paths import resolve_data_dir
+        self.data_dir = resolve_data_dir("cricra", data_dir)
         self.client_id = client_id or os.environ.get("ANBIMA_CLIENT_ID")
         self.client_secret = client_secret or os.environ.get("ANBIMA_CLIENT_SECRET")
         self.timeout = timeout
         self.session = requests.Session()
-        os.makedirs(self.data_dir, exist_ok=True)
 
     @staticmethod
     def _normalize_date(d: Union[datetime.date, str]) -> datetime.date:
-        if isinstance(d, str):
-            return pd.to_datetime(d, dayfirst=True).date() if "/" in d else pd.to_datetime(d).date()
-        if isinstance(d, datetime.datetime):
-            return d.date()
-        return d
+        from bz_pricing.core.calendars import coerce_date
+        return coerce_date(d)
 
     def _get_access_token(self) -> str:
         if not self.client_id or not self.client_secret:
@@ -101,6 +98,7 @@ class CRICRAClient:
             raise ValueError("Tabela de preços CRI/CRA não localizada na página pública da ANBIMA.")
 
         df = self._standardize_market_df(target_df)
+        os.makedirs(self.data_dir, exist_ok=True)
         df.to_csv(cache_file, index=False)
         return df
 
@@ -157,6 +155,7 @@ class CRICRAClient:
         if not captured:
             raise FileNotFoundError(f"Nenhum dado encontrado no ANBIMA Data para o ativo {ticker_clean}.")
 
+        os.makedirs(self.data_dir, exist_ok=True)
         with open(cache_file, "w", encoding="utf-8") as f:
             json.dump(captured, f, ensure_ascii=False, indent=2)
         return captured
@@ -258,6 +257,7 @@ class CRICRAClient:
         df = pd.DataFrame(records)
         if not df.empty:
             df = self._standardize_market_df(df)
+            os.makedirs(self.data_dir, exist_ok=True)
             df.to_csv(cache_file, index=False)
         return df
 
@@ -329,7 +329,10 @@ class CRICRAClient:
 
         num_cols = ["taxa_compra", "taxa_venda", "taxa_indicativa", "pu_mercado", "perc_pu_par", "duration"]
         for col in num_cols:
-            if col in out.columns and out[col].dtype == object:
+            if col in out.columns and (
+                pd.api.types.is_string_dtype(out[col])
+                or pd.api.types.is_object_dtype(out[col])
+            ):
                 out[col] = (
                     out[col].astype(str)
                     .str.replace(".", "", regex=False)

@@ -2,17 +2,12 @@ import numpy as np
 import pandas as pd
 import datetime
 from dateutil.relativedelta import relativedelta
-import bizdays
-from bz_pricing.core.calendars import get_calendar
+from bz_pricing.core.calendars import coerce_date, get_calendar
 
 from bz_pricing.core.interpolators import (
     Interpolator,
     FlatForward252Interpolator,
     FlatForward252LinearInterpolator,
-    FlatForward252LogInterpolator,
-    Exponential252Interpolator,
-    Linear360Interpolator,
-    Interpolation360Interpolator,
     PriceInterpolator
 )
 from bz_pricing.core.curves import (
@@ -798,10 +793,8 @@ class B3CurveBuilder:
             F_acc = 1.0
             curr_month = datetime.date(base_date.year, base_date.month, 1)
 
-            dt_15_curr = self.cal.following(datetime.date(curr_month.year, curr_month.month, 15))
-            if hasattr(dt_15_curr, 'date'):
-                dt_15_curr = dt_15_curr.date()
-            du_15_curr = self.cal.bizdays(base_date, dt_15_curr)
+            dt_15_curr = coerce_date(self.cal.following(datetime.date(curr_month.year, curr_month.month, 15)))
+            du_15_curr = int(self.cal.bizdays(base_date, dt_15_curr))
 
             prev_month_curr = curr_month - relativedelta(months=1)
             ref_key_curr = (prev_month_curr.year, prev_month_curr.month)
@@ -820,16 +813,12 @@ class B3CurveBuilder:
                     y_knots.append(cp)
 
             for m_idx in range(1, 500):
-                dt_15 = self.cal.following(datetime.date(curr_month.year, curr_month.month, 15))
-                if hasattr(dt_15, 'date'):
-                    dt_15 = dt_15.date()
+                dt_15 = coerce_date(self.cal.following(datetime.date(curr_month.year, curr_month.month, 15)))
                 next_month = curr_month + relativedelta(months=1)
-                dt_01_next = self.cal.following(next_month)
-                if hasattr(dt_01_next, 'date'):
-                    dt_01_next = dt_01_next.date()
+                dt_01_next = coerce_date(self.cal.following(next_month))
 
-                du_15 = self.cal.bizdays(base_date, dt_15)
-                du_01_next = self.cal.bizdays(base_date, dt_01_next)
+                du_15 = int(self.cal.bizdays(base_date, dt_15))
+                du_01_next = int(self.cal.bizdays(base_date, dt_01_next))
                 if du_15 <= 1:
                     curr_month = next_month
                     continue
@@ -865,9 +854,8 @@ class B3CurveBuilder:
         else:
             # Antes da 1ª divulgação mensal do IGP-M (até 10 DU): k_i = 0 => E(IGPM) = 0 => DIM = PRE
             curr_month = datetime.date(base_date.year, base_date.month, 1)
-            dt_15_raw = self.cal.following(datetime.date(curr_month.year, curr_month.month, 15))
-            dt_15_date = dt_15_raw.date() if hasattr(dt_15_raw, 'date') else dt_15_raw
-            du_pre_range = 10 if base_date.day >= 15 else max(1, self.cal.bizdays(base_date, dt_15_date))
+            dt_15_date = coerce_date(self.cal.following(datetime.date(curr_month.year, curr_month.month, 15)))
+            du_pre_range = 10 if base_date.day >= 15 else max(1, int(self.cal.bizdays(base_date, dt_15_date)))
             for du_p in range(1, du_pre_range + 1):
                 t_knots.append(float(du_p))
                 y_knots.append(pre_curve.get_rate(float(du_p)))
@@ -875,15 +863,11 @@ class B3CurveBuilder:
             F_acc = 1.0
             for m_idx in range(1, 500):
                 next_month = curr_month + relativedelta(months=1)
-                dt_end = self.cal.preceding(next_month - datetime.timedelta(days=1))
-                if hasattr(dt_end, 'date'):
-                    dt_end = dt_end.date()
-                dt_15_next = self.cal.following(datetime.date(next_month.year, next_month.month, 15))
-                if hasattr(dt_15_next, 'date'):
-                    dt_15_next = dt_15_next.date()
+                dt_end = coerce_date(self.cal.preceding(next_month - datetime.timedelta(days=1)))
+                dt_15_next = coerce_date(self.cal.following(datetime.date(next_month.year, next_month.month, 15)))
 
-                du_end = self.cal.bizdays(base_date, dt_end)
-                du_15_next = self.cal.bizdays(base_date, dt_15_next)
+                du_end = int(self.cal.bizdays(base_date, dt_end))
+                du_15_next = int(self.cal.bizdays(base_date, dt_15_next))
                 if du_end <= du_pre_range:
                     curr_month = next_month
                     continue
