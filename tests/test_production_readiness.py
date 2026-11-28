@@ -1,17 +1,21 @@
 import concurrent.futures
 import datetime
+import io
 import logging
 import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 import numpy as np
 import pytest
+import requests
 
 import bz_pricing
 from bz_pricing.core.calendars import bizdays_batch, get_calendar
 from bz_pricing.data._paths import resolve_data_dir, resolve_ssl_verify
+from bz_pricing.data.loaders import B3DataLoader
 from bz_pricing.data.scrapers import B3Scraper
 from bz_pricing.instruments.cds import CDS
 from bz_pricing.instruments.derivatives import DI1Future
@@ -128,3 +132,180 @@ def test_var_full_repricing_n_jobs_exact_parity():
     assert np.allclose(v1["pnl_distribution"], v2["pnl_distribution"], atol=1e-12, rtol=1e-12)
     assert abs(v1["var"][0.99] - v2["var"][0.99]) < 1e-12
     assert abs(v1["cvar"][0.99] - v2["cvar"][0.99]) < 1e-12
+
+
+def _make_double_zip_xml(tag: str, ticker: str, extra_xml: str = "") -> bytes:
+    xml_body = (
+        f'<?xml version="1.0" encoding="UTF-8"?>'
+        f"<Root><{tag}><TckrSymb>{ticker}</TckrSymb>{extra_xml}</{tag}></Root>"
+    ).encode("utf-8")
+    inner_buf = io.BytesIO()
+    with zipfile.ZipFile(inner_buf, "w") as iz:
+        iz.writestr("boletim.xml", xml_body)
+    outer_buf = io.BytesIO()
+    with zipfile.ZipFile(outer_buf, "w") as oz:
+        oz.writestr("inner.zip", inner_buf.getvalue())
+    return outer_buf.getvalue()
+
+
+def _make_empty_zip() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w"):
+        pass
+    return buf.getvalue()
+
+
+def _make_cotahist_zip(datpre: str, codneg: str) -> bytes:
+    rec = [" "] * 245
+    rec[0:2] = list("01")
+    rec[2:10] = list(datpre)
+    rec[10:12] = list("02")
+    rec[12:24] = list(f"{codneg:<12}")
+    rec[24:27] = list("010")
+    rec[27:39] = list(f"{'PETROBRAS':<12}")
+    for start, end, val in [
+        (56, 69, "0000000003800"),
+        (69, 82, "0000000003900"),
+        (82, 95, "0000000003750"),
+        (95, 108, "0000000003850"),
+        (108, 121, "0000000003880"),
+        (121, 134, "0000000003870"),
+        (134, 147, "0000000003890"),
+        (147, 152, "00100"),
+        (152, 170, "000000000000010000"),
+        (170, 188, "000000000038500000"),
+        (188, 201, "0000000000000"),
+        (210, 217, "0000001"),
+    ]:
+        rec[start:end] = list(val)
+    rec[202:210] = list("20261230")
+    line = "".join(rec) + "\n"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(f"COTAHIST_D{datpre}.TXT", line.encode("latin-1"))
+    return buf.getvalue()
+
+
+class _FakeResponse:
+    def __init__(self, status_code: int, content: bytes = b""):
+        self.status_code = status_code
+        self.content = content
+        self.text = content.decode("iso-8859-1", errors="ignore")
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
+
+def test_b3_scraper_and_loader_onshore_holiday_and_empty_zip_fallback(tmp_path, monkeypatch):
+    cal_b3 = get_calendar("B3", data_dir=str(tmp_path))
+    scraper = B3Scraper(output_dir=str(tmp_path), calendar=cal_b3)
+    requested_urls = []
+
+    sprd_261119 = _make_double_zip_xml("PricRpt", "DI1F27", "<AdjstdQtTax>13.5</AdjstdQtTax>")
+    sprd_261223 = _make_double_zip_xml("PricRpt", "DI1F27", "<AdjstdQtTax>13.6</AdjstdQtTax>")
+    sprd_261124 = _make_double_zip_xml("PricRpt", "DI1F27", "<AdjstdQtTax>13.7</AdjstdQtTax>")
+    in_261124 = _make_double_zip_xml("Instrm", "DI1F27", "<XprtnDt>2027-01-04</XprtnDt><Asst>DI1</Asst>")
+    empty_zip = _make_empty_zip()
+    anbima_line = "ANBIMA\n20261119@LTN@100000@2026-01-02@2028-01-03@13,5@850,00\n".encode("iso-8859-1")
+    cotahist_19 = _make_cotahist_zip("20261119", "PETR4")
+
+    def fake_get(url, **kwargs):
+        requested_urls.append(url)
+        if "SPRD261119.zip" in url:
+            return _FakeResponse(200, sprd_261119)
+        if "SPRD261223.zip" in url:
+            return _FakeResponse(200, sprd_261223)
+        if "SPRD261125.zip" in url:
+            return _FakeResponse(200, empty_zip)
+        if "SPRD261124.zip" in url:
+            return _FakeResponse(200, sprd_261124)
+        if "IN261125.zip" in url:
+            return _FakeResponse(200, empty_zip)
+        if "IN261124.zip" in url:
+            return _FakeResponse(200, in_261124)
+        if "ms261119.txt" in url:
+            return _FakeResponse(200, anbima_line)
+        if "ms" in url and url.endswith(".txt"):
+            return _FakeResponse(404, b"")
+        if "COTAHIST_D19112026.ZIP" in url:
+            return _FakeResponse(200, cotahist_19)
+        if "COTAHIST_D" in url:
+            return _FakeResponse(404, b"")
+        return _FakeResponse(404, b"")
+
+    monkeypatch.setattr(scraper.session, "get", fake_get)
+
+    # 1. Feriado nacional 20/11 ajustado antes da requisicao HTTP para 19/11
+    out_nov20 = scraper.download_bvbg_187_01(datetime.date(2026, 11, 20))
+    assert os.path.basename(out_nov20) == "BVBG_SPRD_20261119.csv"
+    assert not any("261120" in u for u in requested_urls)
+    assert any("SPRD261119.zip" in u for u in requested_urls)
+
+    # 2. Vespera sem pregao (24/12) pula direto para 23/12
+    requested_urls.clear()
+    out_dec24 = scraper.download_bvbg_187_01(datetime.date(2026, 12, 24))
+    assert os.path.basename(out_dec24) == "BVBG_SPRD_20261223.csv"
+    assert not any("261224" in u for u in requested_urls)
+    assert any("SPRD261223.zip" in u for u in requested_urls)
+
+    # 3. Feriado local nao listado no calendario: ZIP vazio em 25/11 retrocede para 24/11
+    requested_urls.clear()
+    out_local_hol = scraper.download_bvbg_187_01(datetime.date(2026, 11, 25))
+    assert os.path.basename(out_local_hol) == "BVBG_SPRD_20261124.csv"
+    assert requested_urls == [
+        "https://www.b3.com.br/pesquisapregao/download?filelist=SPRD261125.zip",
+        "https://www.b3.com.br/pesquisapregao/download?filelist=SPRD261124.zip",
+    ]
+
+    # 4. adjust_non_bizday=False preserva falha imediata em ZIP vazio
+    with pytest.raises(ValueError, match="ZIP externo"):
+        scraper.download_bvbg_187_01(datetime.date(2026, 11, 25), adjust_non_bizday=False)
+
+    # 5. Timeout de rede propaga imediatamente sem retroceder datas
+    timeout_calls = []
+
+    def timeout_get(url, **kwargs):
+        timeout_calls.append(url)
+        raise requests.ReadTimeout("timeout")
+
+    monkeypatch.setattr(scraper.session, "get", timeout_get)
+    with pytest.raises(requests.ReadTimeout):
+        scraper.download_bvbg_187_01(datetime.date(2026, 11, 26), force=True)
+    assert len(timeout_calls) == 1
+
+    # 6. ANBIMA MS e COTAHIST tambem ajustam feriado 20/11 e fazem fallback em 404
+    monkeypatch.setattr(scraper.session, "get", fake_get)
+    ms_path = scraper.download_anbima_ms(datetime.date(2026, 11, 20))
+    assert os.path.basename(ms_path) == "ANBIMA_MS_20261119.csv"
+    ms_404_fallback = scraper.download_anbima_ms(datetime.date(2026, 11, 23), force=True)
+    assert os.path.basename(ms_404_fallback) == "ANBIMA_MS_20261119.csv"
+
+    cota_path = scraper.download_cotahist(datetime.date(2026, 11, 20))
+    assert os.path.basename(cota_path) == "COTAHIST_D20261119.csv"
+    cota_404_fallback = scraper.download_cotahist(datetime.date(2026, 11, 23), force=True)
+    assert os.path.basename(cota_404_fallback) == "COTAHIST_D20261119.csv"
+
+    # 7. B3DataLoader resolve cache de dia util anterior em 20/11 e usa fallback de feriado local em auto_download
+    ldr_dir = tmp_path / "loader_cache"
+    ldr_dir.mkdir()
+    (ldr_dir / "BVBG_SPRD_20261119.csv").write_text("TckrSymb;AdjstdQtTax\nDI1F27;13.5\n", encoding="utf-8")
+    (ldr_dir / "BVBG_IN_20261119.csv").write_text("TckrSymb;XprtnDt;Asst\nDI1F27;2027-01-04;DI1\n", encoding="utf-8")
+
+    loader = B3DataLoader(data_dir=str(ldr_dir))
+    df_nov20 = loader.load_derivatives(datetime.date(2026, 11, 20), auto_download=False)
+    assert not df_nov20.empty and df_nov20["TckrSymb"].iloc[0] == "DI1F27"
+
+    orig_init = B3Scraper.__init__
+
+    def _patched_init(self, *args, **kwargs):
+        orig_init(self, *args, **kwargs)
+        self.session.get = fake_get
+
+    monkeypatch.setattr(B3Scraper, "__init__", _patched_init)
+    ldr_dl = B3DataLoader(data_dir=str(tmp_path / "loader_dl"))
+    df_local = ldr_dl.load_derivatives(datetime.date(2026, 11, 25), auto_download=True)
+    assert not df_local.empty
+    assert float(df_local["AdjstdQtTax"].iloc[0]) == pytest.approx(13.7)
+    assert os.path.exists(tmp_path / "loader_dl" / "BVBG_SPRD_20261124.csv")
+    assert os.path.exists(tmp_path / "loader_dl" / "BVBG_IN_20261124.csv")

@@ -4,14 +4,42 @@ import logging
 import os
 import threading
 import zipfile
-from typing import Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import pandas as pd
 import requests
 
+from bz_pricing.core.calendars import coerce_date, get_calendar
 from bz_pricing.data._paths import resolve_data_dir, resolve_ssl_verify
 
 logger = logging.getLogger(__name__)
+
+# Vésperas sem pregão na B3 mesmo quando há expediente bancário na grade ANBIMA
+_B3_NON_TRADING_MONTH_DAYS = frozenset({(12, 24), (12, 31)})
+
+
+class _NoBulletinDataError(ValueError):
+    """Sinaliza ausência de boletim ou arquivo vazio para a data solicitada (feriado/sem pregão)."""
+
+
+def resolve_onshore_b3_date(
+    data: Union[datetime.date, datetime.datetime, pd.Timestamp, str],
+    calendar: Optional[Any] = None,
+    data_dir: Optional[str] = None,
+    skip_b3_non_trading: bool = True,
+) -> datetime.date:
+    """
+    Ajusta uma data para o último dia útil onshore com pregão na B3/ANBIMA,
+    retrocedendo em fins de semana, feriados nacionais (incluindo 20/11) e
+    vésperas sem pregão (24/12 e 31/12 quando `skip_b3_non_trading=True`).
+    """
+    d = coerce_date(data)
+    cal = calendar if calendar is not None else get_calendar("B3", data_dir=data_dir)
+    while (not cal.isbizday(d)) or (
+        skip_b3_non_trading and (d.month, d.day) in _B3_NON_TRADING_MONTH_DAYS
+    ):
+        d -= datetime.timedelta(days=1)
+    return d
 
 
 class B3Scraper:
@@ -20,14 +48,88 @@ class B3Scraper:
         output_dir: Optional[str] = None,
         verify_ssl: Union[bool, str, None] = None,
         timeout: int = 30,
+        calendar: Optional[Any] = None,
+        adjust_non_bizday: bool = True,
+        max_fallback_bizdays: int = 5,
     ):
         self.output_dir = resolve_data_dir("b3", output_dir)
         self.verify_ssl = resolve_ssl_verify(verify_ssl)
         self.timeout = int(timeout)
+        self._calendar = calendar
+        self.adjust_non_bizday = bool(adjust_non_bizday)
+        self.max_fallback_bizdays = max(0, int(max_fallback_bizdays))
 
         # Cria a sessão requests para reuso de conexões e controle uniforme de TLS/timeout
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+
+    def _get_onshore_calendar(self) -> Any:
+        if self._calendar is None:
+            self._calendar = get_calendar("B3", data_dir=self.output_dir)
+        return self._calendar
+
+    def _resolve_onshore_date(
+        self,
+        data: Union[datetime.date, datetime.datetime, pd.Timestamp, str],
+        adjust_non_bizday: Optional[bool] = None,
+        skip_b3_non_trading: bool = True,
+    ) -> datetime.date:
+        orig = coerce_date(data)
+        adj = self.adjust_non_bizday if adjust_non_bizday is None else bool(adjust_non_bizday)
+        if not adj:
+            return orig
+        eff = resolve_onshore_b3_date(
+            orig,
+            calendar=self._get_onshore_calendar(),
+            skip_b3_non_trading=skip_b3_non_trading,
+        )
+        if eff != orig:
+            logger.warning("Data %s não possui pregão/dia útil onshore; ajustando para %s.", orig, eff)
+        return eff
+
+    def _download_onshore_with_fallback(
+        self,
+        data: Union[datetime.date, datetime.datetime, pd.Timestamp, str],
+        fetch_fn: Callable[[datetime.date], str],
+        label: str,
+        adjust_non_bizday: Optional[bool] = None,
+        skip_b3_non_trading: bool = True,
+        max_fallback_bizdays: Optional[int] = None,
+    ) -> str:
+        orig = coerce_date(data)
+        adj = self.adjust_non_bizday if adjust_non_bizday is None else bool(adjust_non_bizday)
+        eff = self._resolve_onshore_date(
+            orig,
+            adjust_non_bizday=adj,
+            skip_b3_non_trading=skip_b3_non_trading,
+        )
+        max_fb = self.max_fallback_bizdays if max_fallback_bizdays is None else max(0, int(max_fallback_bizdays))
+        attempts = (max_fb + 1) if adj else 1
+        last_err: Optional[Exception] = None
+        for attempt in range(attempts):
+            try:
+                return fetch_fn(eff)
+            except _NoBulletinDataError as exc:
+                last_err = exc
+                if attempt + 1 >= attempts:
+                    raise ValueError(
+                        f"Boletim {label} indisponível para {orig} (última data testada: {eff}; "
+                        f"possível feriado local ou ausência de pregão): {last_err}"
+                    ) from exc
+                prev = resolve_onshore_b3_date(
+                    eff - datetime.timedelta(days=1),
+                    calendar=self._get_onshore_calendar(),
+                    skip_b3_non_trading=skip_b3_non_trading,
+                )
+                logger.warning(
+                    "Boletim %s vazio/indisponível para %s (possível feriado local ou ausência de pregão); "
+                    "tentando dia útil anterior %s.",
+                    label,
+                    eff,
+                    prev,
+                )
+                eff = prev
+        raise ValueError(f"Boletim {label} indisponível para {orig}: {last_err}")
 
     VALID_PRODUCTS = {
         "ACC": "Ajuste cupom",
@@ -54,7 +156,13 @@ class B3Scraper:
         "TP": "TR x pré",
     }
 
-    def download_taxas_referenciais(self, produto: str, data: datetime.date, force: bool = False) -> str:
+    def download_taxas_referenciais(
+        self,
+        produto: str,
+        data: datetime.date,
+        force: bool = False,
+        adjust_non_bizday: Optional[bool] = None,
+    ) -> str:
         """
         Baixa as Taxas Referenciais (Curvas) da B3 utilizando navegador headless (Playwright)
         para simular a interação com a tela histórica, pois a API JSON ignora as datas solicitadas.
@@ -63,6 +171,7 @@ class B3Scraper:
             validos = ", ".join(self.VALID_PRODUCTS.keys())
             raise ValueError(f"Produto '{produto}' inválido. Produtos disponíveis: {validos}")
 
+        data = self._resolve_onshore_date(data, adjust_non_bizday=adjust_non_bizday, skip_b3_non_trading=True)
         date_str = data.strftime("%Y%m%d")
         output_path = os.path.join(self.output_dir, f"taxas_{produto}_{date_str}.csv")
 
@@ -179,6 +288,8 @@ class B3Scraper:
 
         logger.info("Baixando boletim B3: %s", url)
         response = self.session.get(url, timeout=self.timeout, verify=self.verify_ssl)
+        if response.status_code == 404:
+            raise _NoBulletinDataError(f"Arquivo da B3 não encontrado (HTTP 404): {url}")
         if response.status_code != 200:
             raise ValueError(f"Erro ao baixar arquivo da B3: HTTP {response.status_code}")
 
@@ -187,7 +298,7 @@ class B3Scraper:
             with zipfile.ZipFile(io.BytesIO(response.content)) as outer_z:
                 outer_files = outer_z.namelist()
                 if not outer_files:
-                    raise ValueError("O arquivo ZIP externo está vazio.")
+                    raise _NoBulletinDataError(f"O arquivo ZIP externo está vazio para {prefix}_{date_str}.")
 
                 inner_zip_bytes = outer_z.read(outer_files[0])
                 with zipfile.ZipFile(io.BytesIO(inner_zip_bytes)) as inner_z:
@@ -220,10 +331,12 @@ class B3Scraper:
                             df_xml["_source_file"] = xml_filename
                             dfs.append(df_xml)
         except zipfile.BadZipFile as exc:
-            raise ValueError("O conteúdo retornado não é um ZIP válido (talvez o arquivo não exista para esta data).") from exc
+            raise _NoBulletinDataError(
+                "O conteúdo retornado não é um ZIP válido (talvez o arquivo não exista para esta data)."
+            ) from exc
 
         if not dfs:
-            raise ValueError(f"Nenhum dado encontrado com a tag {target_tag} nos XMLs.")
+            raise _NoBulletinDataError(f"Nenhum dado encontrado com a tag {target_tag} nos XMLs de {prefix}_{date_str}.")
 
         final_df = pd.concat(dfs, ignore_index=True)
         uid_col = "TckrSymb" if "TckrSymb" in final_df.columns else ("Id" if "Id" in final_df.columns else None)
@@ -238,46 +351,80 @@ class B3Scraper:
         logger.info("CSV salvo em %s.", csv_path)
         return csv_path
 
-    def download_bvbg_187_01(self, data: datetime.date, force: bool = False) -> str:
-        """Faz o download do boletim de negociação (SPRD) com os preços de fechamento."""
-        date_str = data.strftime("%y%m%d")
-        url = f"https://www.b3.com.br/pesquisapregao/download?filelist=SPRD{date_str}.zip"
-        return self._download_and_extract_xmls(url, "PricRpt", data.strftime("%Y%m%d"), "BVBG_SPRD", force)
+    def download_bvbg_187_01(
+        self,
+        data: datetime.date,
+        force: bool = False,
+        adjust_non_bizday: Optional[bool] = None,
+    ) -> str:
+        """Faz o download do boletim de negociação (SPRD) com ajuste para feriados e ausência de pregão."""
+        def _fetch(d: datetime.date) -> str:
+            date_str = d.strftime("%y%m%d")
+            url = f"https://www.b3.com.br/pesquisapregao/download?filelist=SPRD{date_str}.zip"
+            return self._download_and_extract_xmls(url, "PricRpt", d.strftime("%Y%m%d"), "BVBG_SPRD", force)
 
-    def download_instruments(self, data: datetime.date, force: bool = False) -> str:
-        """Faz o download do cadastro de instrumentos (IN) com vencimentos, strikes e séries."""
-        date_str = data.strftime("%y%m%d")
-        url = f"https://www.b3.com.br/pesquisapregao/download?filelist=IN{date_str}.zip"
-        return self._download_and_extract_xmls(url, "Instrm", data.strftime("%Y%m%d"), "BVBG_IN", force)
+        return self._download_onshore_with_fallback(
+            data, _fetch, label="BVBG_SPRD", adjust_non_bizday=adjust_non_bizday, skip_b3_non_trading=True
+        )
 
-    def download_anbima_ms(self, data: datetime.date, force: bool = False) -> str:
+    def download_instruments(
+        self,
+        data: datetime.date,
+        force: bool = False,
+        adjust_non_bizday: Optional[bool] = None,
+    ) -> str:
+        """Faz o download do cadastro de instrumentos (IN) com ajuste para feriados e ausência de pregão."""
+        def _fetch(d: datetime.date) -> str:
+            date_str = d.strftime("%y%m%d")
+            url = f"https://www.b3.com.br/pesquisapregao/download?filelist=IN{date_str}.zip"
+            return self._download_and_extract_xmls(url, "Instrm", d.strftime("%Y%m%d"), "BVBG_IN", force)
+
+        return self._download_onshore_with_fallback(
+            data, _fetch, label="BVBG_IN", adjust_non_bizday=adjust_non_bizday, skip_b3_non_trading=True
+        )
+
+    def download_anbima_ms(
+        self,
+        data: datetime.date,
+        force: bool = False,
+        adjust_non_bizday: Optional[bool] = None,
+    ) -> str:
         """Baixa o arquivo do Mercado Secundário da ANBIMA com taxas e PUs indicativos."""
-        date_str = data.strftime("%y%m%d")
-        url = f"https://www.anbima.com.br/informacoes/merc-sec/arqs/ms{date_str}.txt"
-        csv_path = os.path.join(self.output_dir, f"ANBIMA_MS_{data.strftime('%Y%m%d')}.csv")
+        def _fetch(d: datetime.date) -> str:
+            date_str = d.strftime("%y%m%d")
+            url = f"https://www.anbima.com.br/informacoes/merc-sec/arqs/ms{date_str}.txt"
+            csv_path = os.path.join(self.output_dir, f"ANBIMA_MS_{d.strftime('%Y%m%d')}.csv")
 
-        if not force and os.path.exists(csv_path):
-            logger.debug("Arquivo MS ANBIMA já existe em %s.", csv_path)
+            if not force and os.path.exists(csv_path):
+                logger.debug("Arquivo MS ANBIMA já existe em %s.", csv_path)
+                return csv_path
+
+            logger.info("Baixando arquivo MS ANBIMA: %s", url)
+            response = self.session.get(url, timeout=self.timeout, verify=self.verify_ssl)
+            if response.status_code == 404:
+                raise _NoBulletinDataError(f"Arquivo MS da ANBIMA não encontrado (HTTP 404) para {d}.")
+            if response.status_code != 200:
+                raise ValueError(f"Erro ao baixar arquivo MS da ANBIMA para {d}: HTTP {response.status_code}")
+
+            try:
+                content = response.content.decode("iso-8859-1")
+            except UnicodeDecodeError:
+                content = response.text
+
+            valid_lines = [line for line in content.splitlines() if line and "@" in line and not line.startswith("ANBIMA")]
+            if not valid_lines:
+                raise _NoBulletinDataError(f"Arquivo MS da ANBIMA vazio para {d}.")
+            os.makedirs(self.output_dir, exist_ok=True)
+            with open(csv_path, "w", encoding="utf-8") as f:
+                for line in valid_lines:
+                    f.write(line + "\n")
+
+            logger.info("Arquivo MS ANBIMA salvo em %s.", csv_path)
             return csv_path
 
-        logger.info("Baixando arquivo MS ANBIMA: %s", url)
-        response = self.session.get(url, timeout=self.timeout, verify=self.verify_ssl)
-        if response.status_code != 200:
-            raise ValueError(f"Erro ao baixar arquivo MS da ANBIMA para {data}: HTTP {response.status_code}")
-
-        try:
-            content = response.content.decode("iso-8859-1")
-        except UnicodeDecodeError:
-            content = response.text
-
-        valid_lines = [line for line in content.splitlines() if line and "@" in line and not line.startswith("ANBIMA")]
-        os.makedirs(self.output_dir, exist_ok=True)
-        with open(csv_path, "w", encoding="utf-8") as f:
-            for line in valid_lines:
-                f.write(line + "\n")
-
-        logger.info("Arquivo MS ANBIMA salvo em %s.", csv_path)
-        return csv_path
+        return self._download_onshore_with_fallback(
+            data, _fetch, label="ANBIMA_MS", adjust_non_bizday=adjust_non_bizday, skip_b3_non_trading=False
+        )
 
     def download_tesouro_transparente_cupons(self) -> str:
         """Baixa o CSV histórico de pagamentos de cupons do Tesouro Direto."""
@@ -438,53 +585,68 @@ class B3Scraper:
         dates = [datetime.date(2026, i, 28).strftime("%Y-%m-%d") for i in range(1, 13)]
         return pd.DataFrame({"DataReferencia": [f"2026-{i:02d}" for i in range(1, 13)], "DataDivulgacao": dates})
 
-    def download_cotahist(self, data: datetime.date, force: bool = False) -> str:
+    def download_cotahist(
+        self,
+        data: datetime.date,
+        force: bool = False,
+        adjust_non_bizday: Optional[bool] = None,
+    ) -> str:
         """Baixa e extrai o boletim diário COTAHIST da B3 para CSV padronizado."""
-        ymd = data.strftime("%Y%m%d")
-        dmy = data.strftime("%d%m%Y")
-        csv_path = os.path.join(self.output_dir, f"COTAHIST_D{ymd}.csv")
-        if os.path.exists(csv_path) and not force:
+        def _fetch(d: datetime.date) -> str:
+            ymd = d.strftime("%Y%m%d")
+            dmy = d.strftime("%d%m%Y")
+            csv_path = os.path.join(self.output_dir, f"COTAHIST_D{ymd}.csv")
+            if os.path.exists(csv_path) and not force:
+                return csv_path
+
+            url = f"https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{dmy}.ZIP"
+            resp = self.session.get(url, timeout=self.timeout, verify=self.verify_ssl)
+            if resp.status_code == 404:
+                raise _NoBulletinDataError(f"COTAHIST indisponível (HTTP 404) em {url}.")
+            resp.raise_for_status()
+
+            rows = []
+            try:
+                with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+                    txt_names = [n for n in zf.namelist() if n.upper().endswith(".TXT")]
+                    if not txt_names:
+                        raise _NoBulletinDataError(f"Arquivo TXT não encontrado dentro de {url}")
+                    with zf.open(txt_names[0]) as fh:
+                        for raw_line in fh:
+                            line = raw_line.decode("latin-1", errors="ignore")
+                            if not line.startswith("01"):
+                                continue
+                            tp_merc = line[24:27].strip()
+                            if tp_merc not in ("010", "070", "080"):
+                                continue
+                            rows.append({
+                                "DATPRE": line[2:10].strip(),
+                                "CODBDI": line[10:12].strip(),
+                                "CODNEG": line[12:24].strip(),
+                                "TPMERC": int(tp_merc),
+                                "NOMRES": line[27:39].strip(),
+                                "PREABE": int(line[56:69]) / 100.0,
+                                "PREMAX": int(line[69:82]) / 100.0,
+                                "PREMIN": int(line[82:95]) / 100.0,
+                                "PREMED": int(line[95:108]) / 100.0,
+                                "PREULT": int(line[108:121]) / 100.0,
+                                "PREOFC": int(line[121:134]) / 100.0,
+                                "PREOFV": int(line[134:147]) / 100.0,
+                                "TOTNEG": int(line[147:152]),
+                                "QUATOT": int(line[152:170]),
+                                "VOLTOT": int(line[170:188]) / 100.0,
+                                "PREEXE": int(line[188:201]) / 100.0,
+                                "DATVEN": line[202:210].strip(),
+                                "FATCOT": int(line[210:217]),
+                            })
+            except zipfile.BadZipFile as exc:
+                raise _NoBulletinDataError(f"COTAHIST inválido/vazio para {d}: {url}") from exc
+
+            df = pd.DataFrame(rows)
+            os.makedirs(self.output_dir, exist_ok=True)
+            df.to_csv(csv_path, index=False, sep=";")
             return csv_path
 
-        url = f"https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{dmy}.ZIP"
-        resp = self.session.get(url, timeout=self.timeout, verify=self.verify_ssl)
-        resp.raise_for_status()
-
-        rows = []
-        with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
-            txt_names = [n for n in zf.namelist() if n.upper().endswith(".TXT")]
-            if not txt_names:
-                raise FileNotFoundError(f"Arquivo TXT não encontrado dentro de {url}")
-            with zf.open(txt_names[0]) as fh:
-                for raw_line in fh:
-                    line = raw_line.decode("latin-1", errors="ignore")
-                    if not line.startswith("01"):
-                        continue
-                    tp_merc = line[24:27].strip()
-                    if tp_merc not in ("010", "070", "080"):
-                        continue
-                    rows.append({
-                        "DATPRE": line[2:10].strip(),
-                        "CODBDI": line[10:12].strip(),
-                        "CODNEG": line[12:24].strip(),
-                        "TPMERC": int(tp_merc),
-                        "NOMRES": line[27:39].strip(),
-                        "PREABE": int(line[56:69]) / 100.0,
-                        "PREMAX": int(line[69:82]) / 100.0,
-                        "PREMIN": int(line[82:95]) / 100.0,
-                        "PREMED": int(line[95:108]) / 100.0,
-                        "PREULT": int(line[108:121]) / 100.0,
-                        "PREOFC": int(line[121:134]) / 100.0,
-                        "PREOFV": int(line[134:147]) / 100.0,
-                        "TOTNEG": int(line[147:152]),
-                        "QUATOT": int(line[152:170]),
-                        "VOLTOT": int(line[170:188]) / 100.0,
-                        "PREEXE": int(line[188:201]) / 100.0,
-                        "DATVEN": line[202:210].strip(),
-                        "FATCOT": int(line[210:217]),
-                    })
-
-        df = pd.DataFrame(rows)
-        os.makedirs(self.output_dir, exist_ok=True)
-        df.to_csv(csv_path, index=False, sep=";")
-        return csv_path
+        return self._download_onshore_with_fallback(
+            data, _fetch, label="COTAHIST", adjust_non_bizday=adjust_non_bizday, skip_b3_non_trading=True
+        )

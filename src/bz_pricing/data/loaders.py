@@ -1,9 +1,13 @@
-import os
-import pandas as pd
 import datetime
-from typing import Optional
+import os
+import re
+from typing import Callable, Optional, Tuple
 
+import pandas as pd
+
+from bz_pricing.core.calendars import coerce_date
 from bz_pricing.data._paths import resolve_data_dir
+from bz_pricing.data.scrapers import B3Scraper, resolve_onshore_b3_date
 
 class B3DataLoader:
     """
@@ -11,6 +15,48 @@ class B3DataLoader:
     """
     def __init__(self, data_dir: Optional[str] = None):
         self.data_dir = resolve_data_dir("b3", data_dir)
+
+    def _resolve_csv_path(
+        self,
+        filename_fmt: str,
+        data: datetime.date,
+        auto_download: bool,
+        download_fn: Callable[[B3Scraper, datetime.date], str],
+        adjust_non_bizday: bool = True,
+        skip_b3_non_trading: bool = True,
+        suppress_download_errors: bool = True,
+    ) -> Tuple[str, datetime.date]:
+        """Resolve o caminho CSV local/baixado respeitando feriados onshore e fallback do scraper."""
+        orig = coerce_date(data)
+        exact_path = os.path.join(self.data_dir, filename_fmt.format(ymd=orig.strftime("%Y%m%d")))
+        if os.path.exists(exact_path):
+            return (exact_path, orig)
+
+        eff = (
+            resolve_onshore_b3_date(orig, data_dir=self.data_dir, skip_b3_non_trading=skip_b3_non_trading)
+            if adjust_non_bizday
+            else orig
+        )
+        eff_path = os.path.join(self.data_dir, filename_fmt.format(ymd=eff.strftime("%Y%m%d")))
+        if os.path.exists(eff_path):
+            return (eff_path, eff)
+
+        if auto_download:
+            scraper = B3Scraper(output_dir=self.data_dir, adjust_non_bizday=adjust_non_bizday)
+            dl_path = None
+            if suppress_download_errors:
+                try:
+                    dl_path = download_fn(scraper, eff)
+                except Exception:
+                    dl_path = None
+            else:
+                dl_path = download_fn(scraper, eff)
+            if dl_path and os.path.exists(dl_path):
+                m = re.search(r"(\d{8})", os.path.basename(dl_path))
+                resolved_dt = datetime.datetime.strptime(m.group(1), "%Y%m%d").date() if m else eff
+                return (dl_path, resolved_dt)
+
+        return (eff_path, eff)
         
     def load_derivatives(self, data: datetime.date, auto_download: bool = True) -> pd.DataFrame:
         """
@@ -19,22 +65,12 @@ class B3DataLoader:
         para a tabela de preços. Se os arquivos não existirem e auto_download=True,
         tenta baixá-los automaticamente da B3 via scraper.
         """
-        date_str = data.strftime("%Y%m%d")
-        
-        path_sprd = os.path.join(self.data_dir, f"BVBG_SPRD_{date_str}.csv")
-        path_in = os.path.join(self.data_dir, f"BVBG_IN_{date_str}.csv")
-        
-        if not os.path.exists(path_sprd) or not os.path.exists(path_in):
-            if auto_download:
-                try:
-                    from bz_pricing.data.scrapers import B3Scraper
-                    scraper = B3Scraper(output_dir=self.data_dir)
-                    if not os.path.exists(path_sprd):
-                        scraper.download_bvbg_187_01(data)
-                    if not os.path.exists(path_in):
-                        scraper.download_instruments(data)
-                except Exception:
-                    pass
+        path_sprd, eff_dt = self._resolve_csv_path(
+            "BVBG_SPRD_{ymd}.csv", data, auto_download, lambda sc, d: sc.download_bvbg_187_01(d)
+        )
+        path_in, _ = self._resolve_csv_path(
+            "BVBG_IN_{ymd}.csv", eff_dt, auto_download, lambda sc, d: sc.download_instruments(d)
+        )
 
         if not os.path.exists(path_sprd):
             raise FileNotFoundError(f"Arquivo de negociação não encontrado: {path_sprd}")
@@ -109,16 +145,13 @@ class B3DataLoader:
         Lê o arquivo do Mercado Secundário (MS) da ANBIMA e formata as colunas essenciais.
         Se não existir e auto_download=True, tenta baixá-lo automaticamente via scraper.
         """
-        date_str = data.strftime("%Y%m%d")
-        path_csv = os.path.join(self.data_dir, f"ANBIMA_MS_{date_str}.csv")
-        
-        if not os.path.exists(path_csv) and auto_download:
-            try:
-                from bz_pricing.data.scrapers import B3Scraper
-                scraper = B3Scraper(output_dir=self.data_dir)
-                scraper.download_anbima_ms(data)
-            except Exception:
-                pass
+        path_csv, _ = self._resolve_csv_path(
+            "ANBIMA_MS_{ymd}.csv",
+            data,
+            auto_download,
+            lambda sc, d: sc.download_anbima_ms(d),
+            skip_b3_non_trading=False,
+        )
 
         if not os.path.exists(path_csv):
             raise FileNotFoundError(f"Arquivo MS ANBIMA não encontrado: {path_csv}. Execute scraper.download_anbima_ms(data) primeiro.")
@@ -142,15 +175,12 @@ class B3DataLoader:
         já baixado no diretório de dados. Se não existir e auto_download=True, tenta
         baixá-lo via scraper.
         """
-        date_str = data.strftime("%Y%m%d")
-        path_csv = os.path.join(self.data_dir, f"taxas_{produto}_{date_str}.csv")
-        if not os.path.exists(path_csv) and auto_download:
-            try:
-                from bz_pricing.data.scrapers import B3Scraper
-                scraper = B3Scraper(output_dir=self.data_dir)
-                scraper.download_taxas_referenciais(produto, data)
-            except Exception:
-                pass
+        path_csv, _ = self._resolve_csv_path(
+            f"taxas_{produto}_{{ymd}}.csv",
+            data,
+            auto_download,
+            lambda sc, d: sc.download_taxas_referenciais(produto, d),
+        )
 
         if not os.path.exists(path_csv):
             raise FileNotFoundError(f"Arquivo de taxas referenciais não encontrado: {path_csv}")
@@ -212,16 +242,9 @@ class B3DataLoader:
         Carrega o cadastro de séries de opções do arquivo BVBG_IN para a data especificada,
         normalizando tipo (call/put), estilo (european/american), strike e vencimento.
         """
-        date_str = data.strftime("%Y%m%d")
-        path_in = os.path.join(self.data_dir, f"BVBG_IN_{date_str}.csv")
-
-        if not os.path.exists(path_in) and auto_download:
-            try:
-                from bz_pricing.data.scrapers import B3Scraper
-                scraper = B3Scraper(output_dir=self.data_dir)
-                scraper.download_instruments(data)
-            except Exception:
-                pass
+        path_in, _ = self._resolve_csv_path(
+            "BVBG_IN_{ymd}.csv", data, auto_download, lambda sc, d: sc.download_instruments(d)
+        )
 
         if not os.path.exists(path_in):
             raise FileNotFoundError(f"Arquivo de cadastro não encontrado: {path_in}")
@@ -275,21 +298,14 @@ class B3DataLoader:
         Consolida as séries de opções do cadastro (BVBG_IN) com os preços e liquidez
         do boletim de negociação (BVBG_SPRD) para uma data de referência.
         """
-        date_str = data.strftime("%Y%m%d")
-        path_sprd = os.path.join(self.data_dir, f"BVBG_SPRD_{date_str}.csv")
-
-        if not os.path.exists(path_sprd) and auto_download:
-            try:
-                from bz_pricing.data.scrapers import B3Scraper
-                scraper = B3Scraper(output_dir=self.data_dir)
-                scraper.download_bvbg_187_01(data)
-            except Exception:
-                pass
+        path_sprd, eff_dt = self._resolve_csv_path(
+            "BVBG_SPRD_{ymd}.csv", data, auto_download, lambda sc, d: sc.download_bvbg_187_01(d)
+        )
 
         if not os.path.exists(path_sprd):
             raise FileNotFoundError(f"Arquivo de negociação não encontrado: {path_sprd}")
 
-        df_catalog = self.load_options_catalog(data, asst=asst, auto_download=auto_download)
+        df_catalog = self.load_options_catalog(eff_dt, asst=asst, auto_download=auto_download)
         if df_catalog.empty:
             return df_catalog
 
@@ -321,12 +337,13 @@ class B3DataLoader:
 
     def load_cotahist(self, data: datetime.date, auto_download: bool = True) -> pd.DataFrame:
         """Carrega o arquivo COTAHIST diário da B3 (vista e opções de ações/ETFs)."""
-        ymd = data.strftime("%Y%m%d")
-        csv_path = os.path.join(self.data_dir, f"COTAHIST_D{ymd}.csv")
-        if not os.path.exists(csv_path) and auto_download:
-            from bz_pricing.data.scrapers import B3Scraper
-            scraper = B3Scraper(output_dir=self.data_dir)
-            scraper.download_cotahist(data)
+        csv_path, _ = self._resolve_csv_path(
+            "COTAHIST_D{ymd}.csv",
+            data,
+            auto_download,
+            lambda sc, d: sc.download_cotahist(d),
+            suppress_download_errors=False,
+        )
         if not os.path.exists(csv_path):
             raise FileNotFoundError(f"Arquivo COTAHIST não encontrado: {csv_path}")
         return pd.read_csv(csv_path, sep=";", low_memory=False)
