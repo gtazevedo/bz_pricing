@@ -45,7 +45,7 @@ Para compilar as extensões nativas em C/Cython no ambiente virtual do projeto:
 
 ```bash
 poetry install
-poetry run python setup.py build_ext --inplace
+poetry run python build.py build_ext --inplace
 ```
 
 Para executar a suíte de testes automatizados:
