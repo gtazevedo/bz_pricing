@@ -47,6 +47,9 @@ _EXPORTS: Dict[str, Tuple[str, str]] = {
     "USTreasuryNoteBond": ("bz_pricing.instruments.offshore_bonds", "USTreasuryNoteBond"),
     "TIPS": ("bz_pricing.instruments.offshore_bonds", "TIPS"),
     "OffshoreBond": ("bz_pricing.instruments.offshore_bonds", "OffshoreBond"),
+    "CallableBond": ("bz_pricing.instruments.callable_bonds", "CallableBond"),
+    "PutableBond": ("bz_pricing.instruments.callable_bonds", "PutableBond"),
+    "CallablePutableBond": ("bz_pricing.instruments.callable_bonds", "CallablePutableBond"),
     "CDS": ("bz_pricing.instruments.cds", "CDS"),
     "CDX": ("bz_pricing.instruments.cds", "CDX"),
     # Derivativos lineares e futuros
@@ -136,6 +139,7 @@ if TYPE_CHECKING:
     from bz_pricing.data.cme import CMEClient
     from bz_pricing.data.loaders import B3DataLoader
     from bz_pricing.data.scrapers import B3Scraper
+    from bz_pricing.instruments.callable_bonds import CallableBond, CallablePutableBond, PutableBond
     from bz_pricing.instruments.cds import CDS, CDX
     from bz_pricing.instruments.credit import CRA, CRI, Debenture, FIDC, HazardRateCurve, LetraFinanceira
     from bz_pricing.instruments.derivatives import (

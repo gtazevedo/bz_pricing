@@ -8,6 +8,7 @@ import pandas as pd
 from bz_pricing.core.calendars import bizdays_batch, get_calendar
 from bz_pricing.core.credit_core import cds_flat_hazard_from_spread as _cy_cds_flat_hazard
 from bz_pricing.core.curves import Curve
+from bz_pricing.instruments.callable_bonds import CallableBond
 from bz_pricing.instruments.cds import (
     CDS,
     _cds_timing_params,
@@ -20,7 +21,6 @@ from bz_pricing.instruments.derivatives import DI1Future, SOFRFuture
 from bz_pricing.instruments.offshore_bonds import _resolve_discount_factor, _year_fraction_bond
 from bz_pricing.instruments.options import (
     CapFloor,
-    DI1Option,
     FXOption,
     IDIOption,
     Swaption,
@@ -581,4 +581,57 @@ def compile_cds_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.d
         "hz_lambdas": np.concatenate(hz_l_chunks) if hz_l_chunks else np.empty(0, dtype=np.float64),
         "curve_keys": curve_keys,
         "credit_keys": credit_keys,
+    }
+
+
+def compile_callable_bonds_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, Any]:
+    """Compila títulos com call e/ou put embutidas em grades alinhadas para avaliação `nogil` em árvore HW1F."""
+    compiled_items: List[Dict[str, Any]] = []
+    indices: List[int] = []
+    qty_list: List[float] = []
+    curve_keys: List[str] = []
+    credit_keys: List[str] = []
+    vol_keys: List[str] = []
+
+    for pos_idx, pos in items:
+        bond: CallableBond = pos["instrument"]
+        rate_or_curve = pos.get(
+            "discount_curve",
+            pos.get("discount_rate", pos.get("curve", pos.get("rate_or_curve", 0.0))),
+        )
+        grid_steps = int(pos.get("grid_steps", 120))
+        inp = bond.prepare_tree_inputs(base_dt, rate_or_curve, grid_steps=grid_steps)
+        qty_val = float(pos.get("quantity", 1.0))
+        tk = str(pos.get("ticker", bond.ticker))
+        ck = str(pos.get("curve_key", "default"))
+        cr_k = str(pos.get("credit_key", pos.get("issuer", tk)))
+        vk = str(pos.get("vol_key", tk))
+        compiled_items.append({
+            "idx": pos_idx,
+            "qty": qty_val,
+            "empty": bool(inp["empty"]),
+            "t_grid": inp["t_grid"],
+            "dfs_grid": inp["dfs_grid"],
+            "cf_grid": inp["cf_grid"],
+            "call_active": inp["call_active"],
+            "call_dirty": inp["call_dirty"],
+            "put_active": inp["put_active"],
+            "put_dirty": inp["put_dirty"],
+            "mean_reversion": float(pos.get("mean_reversion", 0.03)),
+            "sigma": float(pos.get("sigma", pos.get("vol", 0.01))),
+            "oas": float(pos.get("oas", pos.get("spread", 0.0))),
+        })
+        indices.append(pos_idx)
+        qty_list.append(qty_val)
+        curve_keys.append(ck)
+        credit_keys.append(cr_k)
+        vol_keys.append(vk)
+
+    return {
+        "indices": np.asarray(indices, dtype=np.int32),
+        "qty": np.asarray(qty_list, dtype=np.float64),
+        "items": compiled_items,
+        "curve_keys": curve_keys,
+        "credit_keys": credit_keys,
+        "vol_keys": vol_keys,
     }

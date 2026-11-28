@@ -3,15 +3,20 @@ import warnings
 from dateutil.relativedelta import relativedelta
 import pandas as pd
 import numpy as np
-from bcb import sgs
 
 from bz_pricing.curves.builder import B3CurveBuilder
 from bz_pricing.data.loaders import B3DataLoader
 from bz_pricing.data.scrapers import B3Scraper
 from bz_pricing.core.calendars import coerce_date
-from bz_pricing.core.curves import BloombergConvenienceYieldCurve, Curve, FlatCurve, SimpleCurve
+from bz_pricing.core.curves import BloombergConvenienceYieldCurve, Curve, SimpleCurve
 from bz_pricing.curves.configs import CURVE_CONFIGS
 from bz_pricing.curves.exceptions import DataUnavailableError
+
+
+def _sgs_get(codes: dict, start: str, end: str) -> pd.DataFrame:
+    """Consulta séries do BCB SGS com importação tardia da dependência opcional."""
+    from bcb import sgs
+    return sgs.get(codes, start=start, end=end)
 
 
 def _first_not_none(*args):
@@ -908,7 +913,7 @@ class CurveManager:
         end_date_str = max(past_days).strftime("%Y-%m-%d")
         
         try:
-            df_tbf = sgs.get({'TBF': 253}, start=start_date_str, end=end_date_str)
+            df_tbf = _sgs_get({'TBF': 253}, start=start_date_str, end=end_date_str)
         except Exception:
             df_tbf = pd.DataFrame()
         fatores = []
@@ -1410,7 +1415,7 @@ class CurveManager:
         start_str = (base_date - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
         end_str = base_date.strftime("%Y-%m-%d")
         try:
-            df_bcb = sgs.get({'VAL': series_id}, start=start_str, end=end_str)
+            df_bcb = _sgs_get({'VAL': series_id}, start=start_str, end=end_str)
             if not df_bcb.empty:
                 val = df_bcb['VAL'].dropna()
                 if not val.empty:

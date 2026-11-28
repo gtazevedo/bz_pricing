@@ -4,7 +4,6 @@ import os
 import numpy as np
 import pandas as pd
 import pytest
-import QuantLib as ql
 
 from bz_pricing import (
     CMEClient,
@@ -28,6 +27,7 @@ from bz_pricing.curves.exceptions import DataUnavailableError
 
 @pytest.mark.parametrize("a", [1e-7, 0.03, 0.10])
 def test_sofr_convexity_adjustment_hw_vs_quantlib(a: float):
+    ql = pytest.importorskip("QuantLib")
     futures_rate = 0.05
     futures_price = 100.0 * (1.0 - futures_rate)
     t1, t2 = 2.0, 2.25

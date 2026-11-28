@@ -5,6 +5,11 @@ from .offshore_bonds import (
     TIPS,
     OffshoreBond,
 )
+from .callable_bonds import (
+    CallableBond,
+    CallablePutableBond,
+    PutableBond,
+)
 from .cds import (
     CDS,
     CDX,
@@ -81,6 +86,9 @@ __all__ = [
     "USTreasuryNoteBond",
     "TIPS",
     "OffshoreBond",
+    "CallableBond",
+    "PutableBond",
+    "CallablePutableBond",
     "CDS",
     "CDX",
     "generate_imm_cds_schedule",

@@ -20,6 +20,7 @@ from bz_pricing.core.portfolio_core import (
     price_cashflow_portfolio_csr,
     price_cashflow_scenarios_csr,
 )
+from bz_pricing.core.short_rate_core import hw1f_bond_risk_metrics, hw1f_bond_scenarios_batch
 from bz_pricing.instruments._portfolio_adapters import (
     BUILTIN_CASHFLOW_ADAPTERS,
     CashflowSpec,
@@ -29,6 +30,7 @@ from bz_pricing.instruments._portfolio_adapters import (
     extract_curve_rates,
 )
 from bz_pricing.instruments._portfolio_compilers import (
+    compile_callable_bonds_soa,
     compile_capfloors_soa,
     compile_cds_soa,
     compile_di1_soa,
@@ -37,6 +39,7 @@ from bz_pricing.instruments._portfolio_compilers import (
     compile_vanilla_options_soa,
     compute_tabular_times,
 )
+from bz_pricing.instruments.callable_bonds import CallableBond
 from bz_pricing.instruments.cds import CDS
 from bz_pricing.instruments.credit import Debenture
 from bz_pricing.instruments.derivatives import DI1Future, SOFRFuture, USTreasuryFuture
@@ -587,6 +590,7 @@ class CompiledPortfolio:
         bsm_soa: Optional[Dict[str, Any]] = None,
         b76_soa: Optional[Dict[str, Any]] = None,
         cds_soa: Optional[Dict[str, Any]] = None,
+        callable_soa: Optional[Dict[str, Any]] = None,
         options_items: Optional[List[Tuple[int, Dict[str, Any]]]] = None,
         ust_futures_items: Optional[List[Tuple[int, Dict[str, Any]]]] = None,
         custom_batches: Optional[List[Tuple[Callable[..., pd.DataFrame], List[Tuple[int, Dict[str, Any]]]]]] = None,
@@ -606,6 +610,7 @@ class CompiledPortfolio:
         self.bsm_soa = bsm_soa
         self.b76_soa = b76_soa
         self.cds_soa = cds_soa
+        self.callable_soa = callable_soa
         self.options_items = list(options_items or [])
         self.ust_futures_items = list(ust_futures_items or [])
         self.custom_batches = list(custom_batches or [])
@@ -784,6 +789,45 @@ class CompiledPortfolio:
         dv01_all[idx] = irdv_c * qty
         if cs01_all is not None:
             cs01_all[idx] = cs01_c * qty
+
+    def _fill_callable_bonds(
+        self,
+        shock: MarketShock,
+        pu_all: np.ndarray,
+        pv_all: np.ndarray,
+        dv01_all: np.ndarray,
+        cs01_all: Optional[np.ndarray] = None,
+    ) -> None:
+        if self.callable_soa is None:
+            return
+        cb_blk = self.callable_soa
+        items = cb_blk["items"]
+        r_sh = self._vec_rate_shift(cb_blk["curve_keys"], shock)
+        sp_sh = self._vec_spread_shift(cb_blk["credit_keys"], shock)
+        dy_m = 1e-3
+        for j, item in enumerate(items):
+            idx = item["idx"]
+            if item["empty"]:
+                continue
+            vk = cb_blk["vol_keys"][j]
+            v_add = float(shock.vol_shift) + float(shock.vol_shifts.get(vk, 0.0) if shock.vol_shifts else 0.0)
+            sig_eff = max(1e-8, item["sigma"] * (1.0 + float(shock.vol_rel_shift)) + v_add)
+            oas_eff = item["oas"] + float(r_sh[j]) + float(sp_sh[j])
+            dfs_up = np.ascontiguousarray(item["dfs_grid"] * np.exp(-dy_m * item["t_grid"]), dtype=np.float64)
+            dfs_dn = np.ascontiguousarray(item["dfs_grid"] * np.exp(dy_m * item["t_grid"]), dtype=np.float64)
+            dirty, _, _, _, eff_dv01, _, oas_dv01, _, _ = hw1f_bond_risk_metrics(
+                item["t_grid"], item["dfs_grid"], dfs_up, dfs_dn, item["cf_grid"],
+                item["call_active"], item["call_dirty"],
+                item["put_active"], item["put_dirty"],
+                item["mean_reversion"], sig_eff, oas_eff,
+                dy_m, 1e-4, 1e-4,
+            )
+            qty = item["qty"]
+            pu_all[idx] = dirty
+            pv_all[idx] = dirty * qty
+            dv01_all[idx] = eff_dv01 * qty
+            if cs01_all is not None:
+                cs01_all[idx] = oas_dv01 * qty
 
     def _fill_futures(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
         if self.di1_soa is not None:
@@ -982,6 +1026,7 @@ class CompiledPortfolio:
         sh = self._coerce_shock(rate_shift, shock)
         self._fill_fixed_income(sh, pu_all, pv_all, dv01_all)
         self._fill_cds(sh, pu_all, pv_all, dv01_all, cs01_all=cs01_out)
+        self._fill_callable_bonds(sh, pu_all, pv_all, dv01_all, cs01_all=cs01_out)
         self._fill_futures(sh, pu_all, pv_all, dv01_all)
         self._fill_options(sh, pu_all, pv_all, dv01_all)
         self._fill_swaptions(sh, pu_all, pv_all, dv01_all)
@@ -1056,6 +1101,33 @@ class CompiledPortfolio:
                 r_mat, sp_mat, np.ascontiguousarray(rec_mat, dtype=np.float64),
             )
             pv_mat[s0:s1, cs["indices"]] = cd_mat
+
+        if self.callable_soa is not None:
+            cb_blk = self.callable_soa
+            r_mat = self._mat_rate_shift(cb_blk["curve_keys"], scen, s0, s1)
+            sp_mat = self._mat_spread_shift(cb_blk["credit_keys"], scen, s0, s1)
+            v_rel = scen.vol_rel_shift[s0:s1]
+            v_sh = scen.vol_shift[s0:s1]
+            for j, item in enumerate(cb_blk["items"]):
+                idx = item["idx"]
+                if item["empty"]:
+                    pv_mat[s0:s1, idx] = 0.0
+                    continue
+                vk = cb_blk["vol_keys"][j]
+                v_spec = scen.vol_shifts[vk][s0:s1] if (scen.vol_shifts and vk in scen.vol_shifts) else 0.0
+                v_tot = item["sigma"] * v_rel + v_sh + v_spec
+                if item["sigma"] + np.min(v_tot) < 1e-8:
+                    v_tot = np.maximum(1e-8 - item["sigma"], v_tot)
+                px_vec = hw1f_bond_scenarios_batch(
+                    item["t_grid"], item["dfs_grid"], item["cf_grid"],
+                    item["call_active"], item["call_dirty"],
+                    item["put_active"], item["put_dirty"],
+                    item["mean_reversion"], item["sigma"], item["oas"],
+                    np.ascontiguousarray(r_mat[:, j], dtype=np.float64),
+                    np.ascontiguousarray(sp_mat[:, j], dtype=np.float64),
+                    np.ascontiguousarray(v_tot, dtype=np.float64),
+                )
+                pv_mat[s0:s1, idx] = px_vec * item["qty"]
 
         if self.di1_soa is not None:
             d = self.di1_soa
@@ -1627,7 +1699,7 @@ class PortfolioPricer:
         """
         base_dt = _to_date(base_date)
         fi_positions, fi_indices = [], []
-        di1_items, sofr_items, swaption_items, capfloor_items, cds_items = [], [], [], [], []
+        di1_items, sofr_items, swaption_items, capfloor_items, cds_items, callable_items = [], [], [], [], [], []
         bsm_items, b76_items, exotic_items, ust_fut_items, duck_items = [], [], [], [], []
         batch_groups: Dict[Callable[..., pd.DataFrame], List[Tuple[int, Dict[str, Any]]]] = {}
         tickers_all, classes_all, qtys_all = [], [], []
@@ -1653,7 +1725,9 @@ class PortfolioPricer:
                     batch_groups.setdefault(batch_fn, []).append((ix, pos))
                     continue
 
-            if cls._supports_csr(inst, pos):
+            if isinstance(inst, CallableBond):
+                callable_items.append((ix, pos))
+            elif cls._supports_csr(inst, pos):
                 fi_indices.append(ix)
                 fi_positions.append(pos)
             elif isinstance(inst, CDS):
@@ -1696,6 +1770,7 @@ class PortfolioPricer:
             bsm_soa=bsm_soa,
             b76_soa=b76_soa,
             cds_soa=compile_cds_soa(cds_items, base_dt) if cds_items else None,
+            callable_soa=compile_callable_bonds_soa(callable_items, base_dt) if callable_items else None,
             options_items=exotic_items,
             ust_futures_items=ust_fut_items,
             custom_batches=list(batch_groups.items()),

@@ -5,7 +5,6 @@ import time
 import numpy as np
 import pandas as pd
 import pytest
-import QuantLib as ql
 
 from bz_pricing import (
     CDS,
@@ -43,7 +42,7 @@ from bz_pricing.volatility import (
 from bz_pricing.volatility.surface import SVISlice, VolatilitySurface
 
 
-def _quantlib_isda_reference(base_dt: datetime.date, mat_dt: datetime.date, coupon: float, hazard: float, r_rate: float, recovery: float, notional: float, buy_prot: bool = True):
+def _quantlib_isda_reference(ql, base_dt: datetime.date, mat_dt: datetime.date, coupon: float, hazard: float, r_rate: float, recovery: float, notional: float, buy_prot: bool = True):
     ql_today = ql.Date(base_dt.day, base_dt.month, base_dt.year)
     ql.Settings.instance().evaluationDate = ql_today
     ql_mat = ql.Date(mat_dt.day, mat_dt.month, mat_dt.year)
@@ -82,13 +81,14 @@ def _quantlib_isda_reference(base_dt: datetime.date, mat_dt: datetime.date, coup
 
 
 def test_cds_golden_quantlib_isda_and_bootstrap():
+    ql = pytest.importorskip("QuantLib")
     base_dt = datetime.date(2024, 6, 15)
     # 1. Contratos padrão IMM 5Y IG (100 bps) e HY (500 bps) contra QuantLib IsdaCdsEngine
     for coupon, hazard, label in [(0.01, 0.02, "IG_5Y"), (0.05, 0.125, "HY_5Y")]:
         cds = CDS.from_tenor(label, base_dt, tenor_years=5.0, running_coupon=coupon, notional=10_000_000.0)
         hz = HazardRateCurve([365], [hazard], recovery_rate=0.40, day_count="ACT/365")
         rm = cds.risk_metrics(base_dt, 0.045, hz)
-        ref = _quantlib_isda_reference(base_dt, cds.maturity_date, coupon, hazard, 0.045, 0.40, 10_000_000.0)
+        ref = _quantlib_isda_reference(ql, base_dt, cds.maturity_date, coupon, hazard, 0.045, 0.40, 10_000_000.0)
 
         assert abs(rm["protection_leg_pv"] - ref["default_leg"]) / ref["default_leg"] < 1e-4
         assert abs(rm["accrued_premium"] - ref["accrued"]) / max(1.0, ref["accrued"]) < 1e-6
