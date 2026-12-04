@@ -30,6 +30,7 @@ cdef class SimpleCurve(Curve):
     cdef const double[::1] _t_sec_nodes
     cdef int _n_nodes
     cdef Interpolator _interpolator
+    cdef bint _requires_t_sec
     
 cdef class ComplexCurve(Curve):
     cdef const double[::1] _t_nodes

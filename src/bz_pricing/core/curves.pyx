@@ -13,6 +13,7 @@ from bz_pricing.core.discount cimport (
     coerce_compounding,
     compounding_name,
     discount_factor_c,
+    discount_factor_inline_c,
     ln_df_to_rate_c,
     resolve_day_count_basis,
 )
@@ -274,6 +275,8 @@ cdef class SimpleCurve(Curve):
         self._interpolator = interpolator
         self._round_decimals = round_decimals
         self._is_trunc = (round_mode == 'trunc')
+        cdef str cls_name = interpolator.__class__.__name__
+        self._requires_t_sec = cls_name in ("FlatForward252LinearInterpolator", "Interpolation360Interpolator")
 
         cdef object b_attr = getattr(interpolator, "day_count_basis", None)
         cdef object c_attr = getattr(interpolator, "compounding", None)
@@ -313,18 +316,27 @@ cdef class SimpleCurve(Curve):
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0 or self._n_nodes == 0:
             return out
-        if self._t_sec_nodes is None:
-            from bz_pricing.core.interpolators import FlatForward252LinearInterpolator, Interpolation360Interpolator
-            if isinstance(self._interpolator, (FlatForward252LinearInterpolator, Interpolation360Interpolator)):
-                raise ValueError("t_sec_nodes (DC) é obrigatório para interpolação ACT/360 secundária")
-        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
-        cdef bint has_sec = (t_sec_arr is not None)
-        cdef const double[::1] t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64) if has_sec else None
+        if self._requires_t_sec and self._t_sec_nodes is None:
+            raise ValueError("t_sec_nodes (DC) é obrigatório para interpolação ACT/360 secundária")
+        cdef const double[::1] t_c
+        cdef const double * q_ptr
+        if t_arr.strides[0] == sizeof(double) or n == 1:
+            q_ptr = &t_arr[0]
+        else:
+            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+            q_ptr = &t_c[0]
+        cdef bint has_sec = (t_sec_arr is not None and t_sec_arr.shape[0] > 0)
+        cdef const double[::1] t_sec_c
+        cdef const double * q_sec_ptr = NULL
+        if has_sec:
+            if t_sec_arr.strides[0] == sizeof(double) or t_sec_arr.shape[0] == 1:
+                q_sec_ptr = &t_sec_arr[0]
+            else:
+                t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64)
+                q_sec_ptr = &t_sec_c[0]
         cdef const double * t_ptr = &self._t_nodes[0]
         cdef const double * y_ptr = &self._y_nodes[0]
         cdef const double * t_sec_ptr = &self._t_sec_nodes[0] if self._t_sec_nodes is not None else NULL
-        cdef const double * q_ptr = &t_c[0]
-        cdef const double * q_sec_ptr = &t_sec_c[0] if has_sec else NULL
         cdef double[::1] out_v = out
         cdef double * out_ptr = &out_v[0]
         cdef Interpolator interp = self._interpolator
@@ -340,11 +352,26 @@ cdef class SimpleCurve(Curve):
         cdef Py_ssize_t n = rates_arr.shape[0]
         if n == 0:
             return rates_arr
-        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
-        cdef bint has_sec = (t_sec_arr is not None)
-        cdef const double[::1] t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64) if has_sec else None
+        cdef const double[::1] t_c
+        cdef const double * q_ptr
+        if t_arr.strides[0] == sizeof(double) or n == 1:
+            q_ptr = &t_arr[0]
+        else:
+            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+            q_ptr = &t_c[0]
+        cdef bint has_sec = (t_sec_arr is not None and t_sec_arr.shape[0] > 0)
+        cdef const double[::1] t_sec_c
+        cdef const double * q_sec_ptr = NULL
+        if has_sec:
+            if t_sec_arr.strides[0] == sizeof(double) or t_sec_arr.shape[0] == 1:
+                q_sec_ptr = &t_sec_arr[0]
+            else:
+                t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64)
+                q_sec_ptr = &t_sec_c[0]
         cdef double[::1] out_v = rates_arr
+        cdef double * out_ptr = &out_v[0]
         cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
+        cdef double inv_basis = 1.0 / basis
         cdef int comp = self._compounding
         cdef int freq = self._freq
         cdef bint use_sec = (comp == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6)
@@ -352,13 +379,13 @@ cdef class SimpleCurve(Curve):
         cdef double tv, ts, t_eff
         with nogil:
             for i in range(n):
-                tv = t_c[i]
+                tv = q_ptr[i]
                 if tv <= 0.0:
-                    out_v[i] = 1.0
+                    out_ptr[i] = 1.0
                 else:
-                    ts = t_sec_c[i] if has_sec else 0.0
+                    ts = q_sec_ptr[i] if has_sec else 0.0
                     t_eff = ts if (ts > 0.0 and use_sec) else tv
-                    out_v[i] = discount_factor_c(out_v[i], t_eff / basis, comp, freq, -1)
+                    out_ptr[i] = discount_factor_inline_c(out_ptr[i], t_eff * inv_basis, comp, freq, -1)
         return rates_arr
 
     @property

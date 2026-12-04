@@ -166,12 +166,7 @@ cpdef double resolve_day_count_basis(object convention) except -1.0:
 
 cdef double apply_precision_c(double val, int decimals, bint is_trunc) noexcept nogil:
     """Aplica truncamento ou arredondamento decimal quando decimals >= 0."""
-    if decimals < 0:
-        return val
-    cdef double scale = pow(10.0, decimals)
-    if is_trunc:
-        return trunc(val * scale) / scale
-    return round(val * scale) / scale
+    return apply_precision_inline_c(val, decimals, is_trunc)
 
 
 cdef double compounding_factor_c(
@@ -182,23 +177,7 @@ cdef double compounding_factor_c(
     int trunc_decimals,
 ) noexcept nogil:
     """Calcula o fator de capitalização bruto para a fração de ano tau no regime especificado."""
-    if tau <= 0.0:
-        return 1.0
-    cdef double f, k, base
-    if compounding == EXPONENTIAL_B3:
-        base = 1.0 + rate
-        f = pow(base if base > 1e-12 else 1e-12, tau)
-    elif compounding == SIMPLE_LINEAR:
-        f = 1.0 + rate * tau
-    elif compounding == CONTINUOUS:
-        f = exp(rate * tau)
-    else:
-        k = <double>(freq if freq > 0 else 1)
-        base = 1.0 + rate / k
-        f = pow(base if base > 1e-12 else 1e-12, k * tau)
-    if trunc_decimals >= 0:
-        f = apply_precision_c(f, trunc_decimals, True)
-    return f
+    return compounding_factor_inline_c(rate, tau, compounding, freq, trunc_decimals)
 
 
 cdef double discount_factor_c(
@@ -209,49 +188,17 @@ cdef double discount_factor_c(
     int trunc_decimals,
 ) noexcept nogil:
     """Calcula o fator de desconto P/F = 1 / F(r, tau) para a fração de ano tau."""
-    if tau <= 0.0:
-        return 1.0
-    if trunc_decimals < 0 and compounding == CONTINUOUS:
-        return exp(-rate * tau)
-    cdef double f = compounding_factor_c(rate, tau, compounding, freq, trunc_decimals)
-    return 1.0 / (f if f > 1e-15 else 1e-15)
+    return discount_factor_inline_c(rate, tau, compounding, freq, trunc_decimals)
 
 
 cdef double rate_to_ln_df_c(double rate, double tau, int compounding, int freq) noexcept nogil:
     """Converte a taxa anualizada para o logaritmo natural do fator de desconto."""
-    if tau <= 0.0:
-        return 0.0
-    cdef double k
-    if compounding == CONTINUOUS:
-        return -rate * tau
-    if compounding == SIMPLE_LINEAR:
-        if 1.0 + rate * tau <= 1e-12:
-            return -rate * tau
-        return -log(1.0 + rate * tau)
-    if compounding == EXPONENTIAL_B3:
-        if 1.0 + rate <= 1e-12:
-            return -rate * tau
-        return -tau * log(1.0 + rate)
-    k = <double>(freq if freq > 0 else 1)
-    if 1.0 + rate / k <= 1e-12:
-        return -rate * tau
-    return -(k * tau) * log(1.0 + rate / k)
+    return rate_to_ln_df_inline_c(rate, tau, compounding, freq)
 
 
 cdef double ln_df_to_rate_c(double ln_df, double tau, int compounding, int freq) noexcept nogil:
     """Converte o logaritmo natural do fator de desconto para a taxa anualizada no regime alvo."""
-    if tau <= 1e-12:
-        return 0.0
-    cdef double df, k
-    if compounding == CONTINUOUS:
-        return -ln_df / tau
-    if compounding == SIMPLE_LINEAR:
-        df = exp(ln_df)
-        return (1.0 / df - 1.0) / tau
-    if compounding == EXPONENTIAL_B3:
-        return exp(-ln_df / tau) - 1.0
-    k = <double>(freq if freq > 0 else 1)
-    return k * (exp(-ln_df / (k * tau)) - 1.0)
+    return ln_df_to_rate_inline_c(ln_df, tau, compounding, freq)
 
 
 cdef double modified_duration_weight_c(double tau, double rate, int compounding, int freq) noexcept nogil:

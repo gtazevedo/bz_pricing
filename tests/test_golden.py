@@ -78,21 +78,21 @@ def test_golden_interpolators_batch_nogil_parity_and_values():
             [crv.get_rate(float(t), float(q_sec[i]) if q_sec is not None else 0.0) for i, t in enumerate(q_sorted)],
             dtype=np.float64,
         )
-        assert np.allclose(batch_s, scalar_s, atol=1e-12, rtol=1e-12), f"Divergência sorted em {name}"
+        assert np.allclose(batch_s, scalar_s, atol=1e-13, rtol=1e-13), f"Divergência sorted em {name}"
 
         batch_u = crv.get_rates(q_unsorted, q_sec_u)
         scalar_u = np.array(
             [crv.get_rate(float(t), float(q_sec_u[i]) if q_sec_u is not None else 0.0) for i, t in enumerate(q_unsorted)],
             dtype=np.float64,
         )
-        assert np.allclose(batch_u, scalar_u, atol=1e-12, rtol=1e-12), f"Divergência unsorted em {name}"
+        assert np.allclose(batch_u, scalar_u, atol=1e-13, rtol=1e-13), f"Divergência unsorted em {name}"
 
         dfs_b = crv.discount_factors(q_sorted, q_sec)
         dfs_s = np.array(
             [crv.discount_factor(float(t), float(q_sec[i]) if q_sec is not None else 0.0) for i, t in enumerate(q_sorted)],
             dtype=np.float64,
         )
-        assert np.allclose(dfs_b, dfs_s, atol=1e-12, rtol=1e-12), f"Divergência discount_factors em {name}"
+        assert np.allclose(dfs_b, dfs_s, atol=1e-13, rtol=1e-13), f"Divergência discount_factors em {name}"
 
     ns = NelsonSiegelCurve(0.115, 0.02, -0.01, 1.5)
     sv = SvenssonCurve(0.115, 0.02, -0.01, 0.008, 1.5, 4.0)
@@ -105,10 +105,10 @@ def test_golden_interpolators_batch_nogil_parity_and_values():
     for crv in (ns, sv, inf, spr, cpx):
         rb = crv.get_rates(q_sorted)
         rs = np.array([crv.get_rate(float(t)) for t in q_sorted], dtype=np.float64)
-        assert np.allclose(rb, rs, atol=1e-12, rtol=1e-12)
+        assert np.allclose(rb, rs, atol=1e-13, rtol=1e-13)
         db = crv.discount_factors(q_sorted)
         ds = np.array([crv.discount_factor(float(t)) for t in q_sorted], dtype=np.float64)
-        assert np.allclose(db, ds, atol=1e-12, rtol=1e-12)
+        assert np.allclose(db, ds, atol=1e-13, rtol=1e-13)
 
     # Golden anchor check
     ff_crv = curves_to_check[0][1]

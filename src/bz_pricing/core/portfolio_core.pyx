@@ -3,13 +3,17 @@
 # cython: wraparound=False
 # cython: cdivision=True
 
+from libc.math cimport exp, log
 from libc.stdlib cimport malloc, free
 import numpy as np
 cimport numpy as np
 
+from bz_pricing.core.conventions cimport CONTINUOUS, EXPONENTIAL_B3, SIMPLE_LINEAR
 from bz_pricing.core.discount cimport (
     apply_precision_c,
+    apply_precision_inline_c,
     compounding_factor_c,
+    compounding_factor_inline_c,
     convexity_weight_c,
     modified_duration_weight_c,
 )
@@ -84,16 +88,18 @@ cpdef tuple price_cashflow_portfolio_csr(
                 cf = cashflows[idx]
                 r = rates[idx] + rate_shift
                 tau = t / basis
-                comp_f = compounding_factor_c(r, tau, comp, freq, df_tr)
-                pv_i = apply_precision_c(cf / comp_f, fl_tr, fl_is_tr)
+                comp_f = compounding_factor_inline_c(r, tau, comp, freq, df_tr)
+                pv_i = cf / comp_f
+                if fl_tr >= 0:
+                    pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
                 total_pv += pv_i
                 sum_t_pv += t * pv_i
                 sum_mod_pv += modified_duration_weight_c(tau, r, comp, freq) * pv_i
                 sum_conv_pv += convexity_weight_c(tau, r, comp, freq) * pv_i
 
-            pu = apply_precision_c(total_pv, pv_tr, True)
+            pu = apply_precision_inline_c(total_pv, pv_tr, True) if pv_tr >= 0 else total_pv
             if p_scale != 1.0 or fin_tr >= 0:
-                pu = apply_precision_c(pu * p_scale, fin_tr, True)
+                pu = apply_precision_inline_c(pu * p_scale, fin_tr, True) if fin_tr >= 0 else (pu * p_scale)
             out_pu[k] = pu
             out_pv_pos[k] = pu * qty
             if total_pv > 0.0:
@@ -131,27 +137,39 @@ cpdef tuple price_cashflow_scenarios_csr(
     retornando a matriz de valores presentes por cenário (n_scenarios, n_bonds) e os totais por cenário.
     """
     cdef Py_ssize_t n_bonds = offsets.shape[0] - 1
+    cdef Py_ssize_t n_flows = times.shape[0]
     cdef Py_ssize_t n_scen = rate_shifts.shape[0]
     cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.zeros((n_scen, n_bonds), dtype=np.float64)
     cdef np.ndarray[np.float64_t, ndim=1] out_tot = np.zeros(n_scen, dtype=np.float64)
+    if n_scen == 0 or n_bonds == 0:
+        return (out_mat, out_tot)
+
+    cdef double *taus = <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
+    if taus == NULL:
+        raise MemoryError("Falha ao alocar taus no kernel CSR.")
 
     cdef Py_ssize_t s, k
     cdef int idx, start_i, end_i, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
-    cdef bint fl_is_tr
+    cdef bint fl_is_tr, has_prev
     cdef bint has_post = post_scales is not None
     cdef bint has_fin = final_truncs is not None
-    cdef double shift, basis, qty, t, tau, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale
+    cdef double shift, basis, inv_basis, qty, tau, r_eff, prev_r, ln1pr, base, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale
 
     with nogil:
+        for k in range(n_bonds):
+            basis = day_count_bases[k]
+            inv_basis = 1.0 / (basis if basis > 0.0 else 252.0)
+            start_i = offsets[k]
+            end_i = offsets[k + 1]
+            for idx in range(start_i, end_i):
+                taus[idx] = times[idx] * inv_basis
+
         for s in range(n_scen):
             shift = rate_shifts[s]
             scen_sum = 0.0
             for k in range(n_bonds):
                 start_i = offsets[k]
                 end_i = offsets[k + 1]
-                basis = day_count_bases[k]
-                if basis <= 0.0:
-                    basis = 252.0
                 comp = compoundings[k]
                 freq = freqs[k] if freqs[k] > 0 else 1
                 df_tr = df_truncs[k]
@@ -163,23 +181,48 @@ cpdef tuple price_cashflow_scenarios_csr(
                 qty = quantities[k]
 
                 total_pv = 0.0
-                for idx in range(start_i, end_i):
-                    t = times[idx]
-                    if t <= 0.0:
-                        continue
-                    tau = t / basis
-                    comp_f = compounding_factor_c(rates[idx] + shift, tau, comp, freq, df_tr)
-                    pv_i = apply_precision_c(cashflows[idx] / comp_f, fl_tr, fl_is_tr)
-                    total_pv += pv_i
+                if comp == EXPONENTIAL_B3:
+                    has_prev = False
+                    prev_r = 0.0
+                    ln1pr = 0.0
+                    for idx in range(start_i, end_i):
+                        tau = taus[idx]
+                        if tau <= 0.0:
+                            continue
+                        r_eff = rates[idx] + shift
+                        if not has_prev or r_eff != prev_r:
+                            base = 1.0 + r_eff
+                            ln1pr = log(base if base > 1e-12 else 1e-12)
+                            prev_r = r_eff
+                            has_prev = True
+                        if df_tr < 0:
+                            pv_i = cashflows[idx] * exp(-tau * ln1pr)
+                        else:
+                            comp_f = apply_precision_inline_c(exp(tau * ln1pr), df_tr, True)
+                            pv_i = cashflows[idx] / comp_f
+                        if fl_tr >= 0:
+                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
+                        total_pv += pv_i
+                else:
+                    for idx in range(start_i, end_i):
+                        tau = taus[idx]
+                        if tau <= 0.0:
+                            continue
+                        comp_f = compounding_factor_inline_c(rates[idx] + shift, tau, comp, freq, df_tr)
+                        pv_i = cashflows[idx] / comp_f
+                        if fl_tr >= 0:
+                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
+                        total_pv += pv_i
 
-                pu = apply_precision_c(total_pv, pv_tr, True)
+                pu = apply_precision_inline_c(total_pv, pv_tr, True) if pv_tr >= 0 else total_pv
                 if p_scale != 1.0 or fin_tr >= 0:
-                    pu = apply_precision_c(pu * p_scale, fin_tr, True)
+                    pu = apply_precision_inline_c(pu * p_scale, fin_tr, True) if fin_tr >= 0 else (pu * p_scale)
                 pv_pos = pu * qty
                 out_mat[s, k] = pv_pos
                 scen_sum += pv_pos
             out_tot[s] = scen_sum
 
+    free(taus)
     return (out_mat, out_tot)
 
 
@@ -206,27 +249,39 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
     por instrumento em `bond_rate_shifts` ou por fluxo em `flow_rate_shifts`) em Cython (`nogil`).
     """
     cdef Py_ssize_t n_bonds = offsets.shape[0] - 1
+    cdef Py_ssize_t n_flows = times.shape[0]
     cdef Py_ssize_t n_scen = bond_rate_shifts.shape[0]
     cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.zeros((n_scen, n_bonds), dtype=np.float64)
     cdef np.ndarray[np.float64_t, ndim=1] out_tot = np.zeros(n_scen, dtype=np.float64)
+    if n_scen == 0 or n_bonds == 0:
+        return (out_mat, out_tot)
+
+    cdef double *taus = <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
+    if taus == NULL:
+        raise MemoryError("Falha ao alocar taus no kernel matricial CSR.")
 
     cdef Py_ssize_t s, k
     cdef int idx, start_i, end_i, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
-    cdef bint fl_is_tr
+    cdef bint fl_is_tr, has_prev
     cdef bint has_post = post_scales is not None
     cdef bint has_fin = final_truncs is not None
     cdef bint has_flow_sh = flow_rate_shifts is not None
-    cdef double b_shift, basis, qty, t, tau, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale, r_eff
+    cdef double b_shift, basis, inv_basis, qty, tau, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale, r_eff, prev_r, ln1pr, base
 
     with nogil:
+        for k in range(n_bonds):
+            basis = day_count_bases[k]
+            inv_basis = 1.0 / (basis if basis > 0.0 else 252.0)
+            start_i = offsets[k]
+            end_i = offsets[k + 1]
+            for idx in range(start_i, end_i):
+                taus[idx] = times[idx] * inv_basis
+
         for s in range(n_scen):
             scen_sum = 0.0
             for k in range(n_bonds):
                 start_i = offsets[k]
                 end_i = offsets[k + 1]
-                basis = day_count_bases[k]
-                if basis <= 0.0:
-                    basis = 252.0
                 comp = compoundings[k]
                 freq = freqs[k] if freqs[k] > 0 else 1
                 df_tr = df_truncs[k]
@@ -239,26 +294,53 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
                 b_shift = bond_rate_shifts[s, k]
 
                 total_pv = 0.0
-                for idx in range(start_i, end_i):
-                    t = times[idx]
-                    if t <= 0.0:
-                        continue
-                    tau = t / basis
-                    r_eff = rates[idx] + b_shift
-                    if has_flow_sh:
-                        r_eff += flow_rate_shifts[s, idx]
-                    comp_f = compounding_factor_c(r_eff, tau, comp, freq, df_tr)
-                    pv_i = apply_precision_c(cashflows[idx] / comp_f, fl_tr, fl_is_tr)
-                    total_pv += pv_i
+                if comp == EXPONENTIAL_B3:
+                    has_prev = False
+                    prev_r = 0.0
+                    ln1pr = 0.0
+                    for idx in range(start_i, end_i):
+                        tau = taus[idx]
+                        if tau <= 0.0:
+                            continue
+                        r_eff = rates[idx] + b_shift
+                        if has_flow_sh:
+                            r_eff += flow_rate_shifts[s, idx]
+                        if not has_prev or r_eff != prev_r:
+                            base = 1.0 + r_eff
+                            ln1pr = log(base if base > 1e-12 else 1e-12)
+                            prev_r = r_eff
+                            has_prev = True
+                        if df_tr < 0:
+                            pv_i = cashflows[idx] * exp(-tau * ln1pr)
+                        else:
+                            comp_f = apply_precision_inline_c(exp(tau * ln1pr), df_tr, True)
+                            pv_i = cashflows[idx] / comp_f
+                        if fl_tr >= 0:
+                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
+                        total_pv += pv_i
+                else:
+                    for idx in range(start_i, end_i):
+                        tau = taus[idx]
+                        if tau <= 0.0:
+                            continue
+                        r_eff = rates[idx] + b_shift
+                        if has_flow_sh:
+                            r_eff += flow_rate_shifts[s, idx]
+                        comp_f = compounding_factor_inline_c(r_eff, tau, comp, freq, df_tr)
+                        pv_i = cashflows[idx] / comp_f
+                        if fl_tr >= 0:
+                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
+                        total_pv += pv_i
 
-                pu = apply_precision_c(total_pv, pv_tr, True)
+                pu = apply_precision_inline_c(total_pv, pv_tr, True) if pv_tr >= 0 else total_pv
                 if p_scale != 1.0 or fin_tr >= 0:
-                    pu = apply_precision_c(pu * p_scale, fin_tr, True)
+                    pu = apply_precision_inline_c(pu * p_scale, fin_tr, True) if fin_tr >= 0 else (pu * p_scale)
                 pv_pos = pu * qty
                 out_mat[s, k] = pv_pos
                 scen_sum += pv_pos
             out_tot[s] = scen_sum
 
+    free(taus)
     return (out_mat, out_tot)
 
 
@@ -305,53 +387,61 @@ cpdef tuple reinterpolate_and_price_curve_scenarios_csr(
     cdef const double *t_nodes_ptr = &t_nodes[0] if n_nodes > 0 else NULL
     cdef const double *t_sec_ptr = &t_sec_c[0] if (has_t_sec and n_nodes > 0) else NULL
 
-    cdef Py_ssize_t idx_f, n_masked = 0
-    for idx_f in range(n_flows):
-        if flow_mask[idx_f] != 0 and times[idx_f] > 0.0:
-            n_masked += 1
+    cdef Py_ssize_t idx_f
+    cdef np.ndarray[np.npy_intp, ndim=1] masked_pos = np.flatnonzero((np.asarray(flow_mask) != 0) & (np.asarray(times) > 0.0))
+    cdef np.ndarray[np.float64_t, ndim=1] uniq_t = np.empty(0, dtype=np.float64)
+    cdef np.ndarray[np.npy_intp, ndim=1] inv_idx = np.empty(0, dtype=np.intp)
+    cdef Py_ssize_t n_uniq = 0
+    if masked_pos.shape[0] > 0:
+        uniq_t, inv_idx = np.unique(np.asarray(times, dtype=np.float64)[masked_pos], return_inverse=True)
+        uniq_t = np.ascontiguousarray(uniq_t, dtype=np.float64)
+        n_uniq = uniq_t.shape[0]
 
-    cdef double *r_buf = <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
-    cdef Py_ssize_t *masked_idx = <Py_ssize_t *>malloc((n_masked if n_masked > 0 else 1) * sizeof(Py_ssize_t))
-    cdef double *masked_t = <double *>malloc((n_masked if n_masked > 0 else 1) * sizeof(double))
-    cdef double *masked_r = <double *>malloc((n_masked if n_masked > 0 else 1) * sizeof(double))
-    if r_buf == NULL or masked_idx == NULL or masked_t == NULL or masked_r == NULL:
-        free(r_buf); free(masked_idx); free(masked_t); free(masked_r)
+    cdef const double[::1] uniq_t_c = uniq_t if n_uniq > 0 else np.empty(1, dtype=np.float64)
+    cdef const double *uniq_t_ptr = &uniq_t_c[0] if n_uniq > 0 else NULL
+
+    cdef int *flow_to_uniq = <int *>malloc((n_flows if n_flows > 0 else 1) * sizeof(int))
+    cdef double *taus = <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
+    cdef double *uniq_r = <double *>malloc((n_uniq if n_uniq > 0 else 1) * sizeof(double))
+    if flow_to_uniq == NULL or taus == NULL or uniq_r == NULL:
+        free(flow_to_uniq); free(taus); free(uniq_r)
         raise MemoryError("Falha ao alocar buffers para reinterpolação CSR.")
 
-    cdef Py_ssize_t m_pos = 0
     for idx_f in range(n_flows):
-        r_buf[idx_f] = base_rates[idx_f] if times[idx_f] > 0.0 else 0.0
-        if flow_mask[idx_f] != 0 and times[idx_f] > 0.0:
-            masked_idx[m_pos] = idx_f
-            masked_t[m_pos] = times[idx_f]
-            m_pos += 1
+        flow_to_uniq[idx_f] = -1
+    cdef Py_ssize_t j
+    for j in range(masked_pos.shape[0]):
+        flow_to_uniq[masked_pos[j]] = <int>inv_idx[j]
 
-    cdef Py_ssize_t s, k, j
-    cdef int start_i, end_i, idx, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
-    cdef bint fl_is_tr
+    cdef Py_ssize_t s, k
+    cdef int start_i, end_i, idx, u_idx, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
+    cdef bint fl_is_tr, has_prev
     cdef bint has_post = post_scales is not None
     cdef bint has_fin = final_truncs is not None
     cdef bint has_extra = bond_extra_shifts is not None
-    cdef double basis, qty, t, tau, r_eff, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale, b_ext
+    cdef double basis, inv_basis, qty, tau, r_eff, prev_r, ln1pr, base, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale, b_ext
 
     with nogil:
+        for k in range(n_bonds):
+            basis = day_count_bases[k]
+            inv_basis = 1.0 / (basis if basis > 0.0 else 252.0)
+            start_i = offsets[k]
+            end_i = offsets[k + 1]
+            for idx in range(start_i, end_i):
+                taus[idx] = times[idx] * inv_basis
+
         for s in range(n_scen):
-            if n_masked > 0 and n_nodes > 0:
+            if n_uniq > 0 and n_nodes > 0:
                 interp.interpolate_batch_c(
-                    masked_t, NULL, n_masked,
+                    uniq_t_ptr, NULL, n_uniq,
                     t_nodes_ptr, &y_nodes_scenarios[s, 0], n_nodes, t_sec_ptr,
-                    round_decimals, is_trunc, masked_r,
+                    round_decimals, is_trunc, uniq_r,
                 )
-                for j in range(n_masked):
-                    r_buf[masked_idx[j]] = masked_r[j]
 
             scen_sum = 0.0
             for k in range(n_bonds):
                 start_i = offsets[k]
                 end_i = offsets[k + 1]
-                basis = day_count_bases[k]
-                if basis <= 0.0:
-                    basis = 252.0
                 comp = compoundings[k]
                 freq = freqs[k] if freqs[k] > 0 else 1
                 df_tr = df_truncs[k]
@@ -364,23 +454,49 @@ cpdef tuple reinterpolate_and_price_curve_scenarios_csr(
                 b_ext = bond_extra_shifts[s, k] if has_extra else 0.0
 
                 total_pv = 0.0
-                for idx in range(start_i, end_i):
-                    t = times[idx]
-                    if t <= 0.0:
-                        continue
-                    tau = t / basis
-                    r_eff = r_buf[idx] + b_ext
-                    comp_f = compounding_factor_c(r_eff, tau, comp, freq, df_tr)
-                    pv_i = apply_precision_c(cashflows[idx] / comp_f, fl_tr, fl_is_tr)
-                    total_pv += pv_i
+                if comp == EXPONENTIAL_B3:
+                    has_prev = False
+                    prev_r = 0.0
+                    ln1pr = 0.0
+                    for idx in range(start_i, end_i):
+                        tau = taus[idx]
+                        if tau <= 0.0:
+                            continue
+                        u_idx = flow_to_uniq[idx]
+                        r_eff = (uniq_r[u_idx] if u_idx >= 0 else base_rates[idx]) + b_ext
+                        if not has_prev or r_eff != prev_r:
+                            base = 1.0 + r_eff
+                            ln1pr = log(base if base > 1e-12 else 1e-12)
+                            prev_r = r_eff
+                            has_prev = True
+                        if df_tr < 0:
+                            pv_i = cashflows[idx] * exp(-tau * ln1pr)
+                        else:
+                            comp_f = apply_precision_inline_c(exp(tau * ln1pr), df_tr, True)
+                            pv_i = cashflows[idx] / comp_f
+                        if fl_tr >= 0:
+                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
+                        total_pv += pv_i
+                else:
+                    for idx in range(start_i, end_i):
+                        tau = taus[idx]
+                        if tau <= 0.0:
+                            continue
+                        u_idx = flow_to_uniq[idx]
+                        r_eff = (uniq_r[u_idx] if u_idx >= 0 else base_rates[idx]) + b_ext
+                        comp_f = compounding_factor_inline_c(r_eff, tau, comp, freq, df_tr)
+                        pv_i = cashflows[idx] / comp_f
+                        if fl_tr >= 0:
+                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
+                        total_pv += pv_i
 
-                pu = apply_precision_c(total_pv, pv_tr, True)
+                pu = apply_precision_inline_c(total_pv, pv_tr, True) if pv_tr >= 0 else total_pv
                 if p_scale != 1.0 or fin_tr >= 0:
-                    pu = apply_precision_c(pu * p_scale, fin_tr, True)
+                    pu = apply_precision_inline_c(pu * p_scale, fin_tr, True) if fin_tr >= 0 else (pu * p_scale)
                 pv_pos = pu * qty
                 out_mat[s, k] = pv_pos
                 scen_sum += pv_pos
             out_tot[s] = scen_sum
 
-    free(r_buf); free(masked_idx); free(masked_t); free(masked_r)
+    free(flow_to_uniq); free(taus); free(uniq_r)
     return (out_mat, out_tot)

@@ -64,6 +64,14 @@ from bz_pricing.instruments.options import (
 from bz_pricing.instruments.scenarios import MarketShock, ScenarioSet, compute_var_metrics
 
 
+def _group_key_indices(keys: Sequence[Optional[str]]) -> Dict[str, np.ndarray]:
+    grouped: Dict[str, List[int]] = {}
+    for idx, key in enumerate(keys):
+        if key is not None:
+            grouped.setdefault(key, []).append(idx)
+    return {k: np.asarray(v, dtype=np.intp) for k, v in grouped.items()}
+
+
 def _run_fi_reinterp_molecule(
     portfolio: "CompiledFixedIncomePortfolio",
     flow_mask: np.ndarray,
@@ -247,6 +255,10 @@ class CompiledFixedIncomePortfolio:
             else np.zeros(self.n_instruments, dtype=np.int32)
         )
         self._flow_curve_idx_cache: Optional[Dict[str, np.ndarray]] = None
+        self._curve_key_groups: Dict[str, np.ndarray] = _group_key_indices(self.curve_keys)
+        self._credit_key_groups: Dict[str, np.ndarray] = _group_key_indices(self.credit_keys)
+        self._ticker_idx: Dict[str, int] = {tk: idx for idx, tk in enumerate(self.tickers)}
+        self._credit_idx: np.ndarray = np.flatnonzero(self.is_credit != 0)
 
     def _get_flow_indices_by_curve_key(self) -> Dict[str, np.ndarray]:
         if self._flow_curve_idx_cache is not None:
@@ -397,7 +409,7 @@ class CompiledFixedIncomePortfolio:
             else None
         )
         workers = resolve_num_threads(n_jobs)
-        if workers > 1 and m >= 8:
+        if workers > 1 and (m >= 8 or m * n_b >= 5_000):
             pv_mat = np.empty((m, n_b), dtype=np.float64)
             totals = np.empty(m, dtype=np.float64)
             parts = lin_parts(m, workers * max(1, int(mp_batches)))
@@ -644,21 +656,39 @@ class CompiledFixedIncomePortfolio:
             totals = np.sum(pv_mat, axis=1)
         else:
             bond_shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_b)).copy()
-            for k in range(n_b):
-                ck = self.curve_keys[k]
-                if ck in scen_set.curve_shifts:
-                    bond_shifts_mat[:, k] = scen_set.curve_shifts[ck]
-                ck_cred = self.credit_keys[k]
-                has_sp = bool((ck_cred and ck_cred in scen_set.spread_shifts) or (self.tickers[k] in scen_set.spread_shifts))
-                if bool(self.is_credit[k]) or has_sp:
-                    bond_shifts_mat[:, k] += scen_set.spread_shift
-                    if ck_cred and ck_cred in scen_set.spread_shifts:
-                        bond_shifts_mat[:, k] += scen_set.spread_shifts[ck_cred]
-                    elif self.tickers[k] in scen_set.spread_shifts:
-                        bond_shifts_mat[:, k] += scen_set.spread_shifts[self.tickers[k]]
+            if scen_set.curve_shifts:
+                for ck, sh_vec in scen_set.curve_shifts.items():
+                    cols = self._curve_key_groups.get(ck)
+                    if cols is not None:
+                        bond_shifts_mat[:, cols] = sh_vec[:, None]
+            sp_base = scen_set.spread_shift
+            has_sp_base = bool(np.any(sp_base != 0.0))
+            applied_mask = np.zeros(n_b, dtype=bool)
+            if len(self._credit_idx) > 0:
+                applied_mask[self._credit_idx] = True
+                if has_sp_base:
+                    bond_shifts_mat[:, self._credit_idx] += sp_base[:, None]
+            if scen_set.spread_shifts:
+                for ck_cred, sp_vec in scen_set.spread_shifts.items():
+                    cols = self._credit_key_groups.get(ck_cred)
+                    if cols is not None:
+                        if has_sp_base and not np.all(applied_mask[cols]):
+                            unmarked = cols[~applied_mask[cols]]
+                            bond_shifts_mat[:, unmarked] += sp_base[:, None]
+                            applied_mask[unmarked] = True
+                        bond_shifts_mat[:, cols] += sp_vec[:, None]
+                for tk, sp_vec in scen_set.spread_shifts.items():
+                    k_tk = self._ticker_idx.get(tk)
+                    if k_tk is not None:
+                        ck_cred = self.credit_keys[k_tk]
+                        if ck_cred is None or ck_cred not in scen_set.spread_shifts:
+                            if has_sp_base and not applied_mask[k_tk]:
+                                bond_shifts_mat[:, k_tk] += sp_base
+                                applied_mask[k_tk] = True
+                            bond_shifts_mat[:, k_tk] += sp_vec
             bond_shifts_c = np.ascontiguousarray(bond_shifts_mat, dtype=np.float64)
             workers = resolve_num_threads(n_jobs)
-            if workers > 1 and m >= 128:
+            if workers > 1 and (m >= 128 or m * n_b >= 10_000):
                 pv_mat = np.empty((m, n_b), dtype=np.float64)
                 totals = np.empty(m, dtype=np.float64)
                 parts = lin_parts(m, workers * max(1, int(mp_batches)))
@@ -666,7 +696,7 @@ class CompiledFixedIncomePortfolio:
                     {
                         "func": _run_fi_scenarios_molecule,
                         "portfolio": self,
-                        "bond_shifts_chunk": np.ascontiguousarray(bond_shifts_c[int(parts[i - 1]) : int(parts[i])]),
+                        "bond_shifts_chunk": bond_shifts_c[int(parts[i - 1]) : int(parts[i])],
                         "pv_mat": pv_mat,
                         "totals": totals,
                         "s0": int(parts[i - 1]),
@@ -775,6 +805,26 @@ class CompiledPortfolio:
         self.custom_batches = list(custom_batches or [])
         self.duck_items = list(duck_items or [])
 
+        for blk in (self.di1_soa, self.sofr_soa, self.bsm_soa, self.b76_soa, self.cds_soa, self.callable_soa):
+            if blk is not None:
+                self._attach_soa_groups(blk)
+        for nested in (self.swaption_soa, self.capfloor_soa):
+            if nested is not None:
+                for blk in nested.values():
+                    if blk is not None:
+                        self._attach_soa_groups(blk)
+
+    @staticmethod
+    def _attach_soa_groups(blk: Dict[str, Any]) -> None:
+        for src_k, dst_k in (
+            ("curve_keys", "curve_key_groups"),
+            ("credit_keys", "credit_key_groups"),
+            ("spot_keys", "spot_key_groups"),
+            ("vol_keys", "vol_key_groups"),
+        ):
+            if src_k in blk and blk[src_k] is not None:
+                blk[dst_k] = _group_key_indices(blk[src_k])
+
     @staticmethod
     def _coerce_shock(rate_shift: float, shock: Optional[Union[MarketShock, Dict[str, Any]]]) -> MarketShock:
         if shock is None:
@@ -846,18 +896,37 @@ class CompiledPortfolio:
         return out
 
     @staticmethod
-    def _mat_rate_shift(curve_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+    def _mat_rate_shift(
+        curve_keys: Sequence[str],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+        groups: Optional[Dict[str, np.ndarray]] = None,
+    ) -> np.ndarray:
         c = s1 - s0
         n = len(curve_keys)
         mat = np.broadcast_to(scen.rate_shift[s0:s1, None], (c, n)).copy()
         if scen.curve_shifts:
-            for i, ck in enumerate(curve_keys):
-                if ck in scen.curve_shifts:
-                    mat[:, i] = scen.curve_shifts[ck][s0:s1]
+            if groups is not None:
+                for ck, sh_arr in scen.curve_shifts.items():
+                    cols = groups.get(ck)
+                    if cols is not None:
+                        mat[:, cols] = sh_arr[s0:s1, None]
+            else:
+                for i, ck in enumerate(curve_keys):
+                    if ck in scen.curve_shifts:
+                        mat[:, i] = scen.curve_shifts[ck][s0:s1]
         return np.ascontiguousarray(mat, dtype=np.float64)
 
     @staticmethod
-    def _mat_spot_mult(spot_keys: Sequence[str], is_fx: Optional[np.ndarray], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+    def _mat_spot_mult(
+        spot_keys: Sequence[str],
+        is_fx: Optional[np.ndarray],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+        groups: Optional[Dict[str, np.ndarray]] = None,
+    ) -> np.ndarray:
         c = s1 - s0
         n = len(spot_keys)
         if is_fx is not None:
@@ -865,29 +934,60 @@ class CompiledPortfolio:
         else:
             mat = np.broadcast_to(scen.equity_shock[s0:s1, None], (c, n)).copy()
         if scen.spot_shocks:
-            for i, sk in enumerate(spot_keys):
-                if sk in scen.spot_shocks:
-                    mat[:, i] = scen.spot_shocks[sk][s0:s1]
+            if groups is not None:
+                for sk, sh_arr in scen.spot_shocks.items():
+                    cols = groups.get(sk)
+                    if cols is not None:
+                        mat[:, cols] = sh_arr[s0:s1, None]
+            else:
+                for i, sk in enumerate(spot_keys):
+                    if sk in scen.spot_shocks:
+                        mat[:, i] = scen.spot_shocks[sk][s0:s1]
         return np.ascontiguousarray(np.maximum(1e-8, 1.0 + mat), dtype=np.float64)
 
     @staticmethod
-    def _mat_vol(base_vol: np.ndarray, vol_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+    def _mat_vol(
+        base_vol: np.ndarray,
+        vol_keys: Sequence[str],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+        groups: Optional[Dict[str, np.ndarray]] = None,
+    ) -> np.ndarray:
         mat = base_vol[None, :] * (1.0 + scen.vol_rel_shift[s0:s1, None]) + scen.vol_shift[s0:s1, None]
         if scen.vol_shifts:
-            for i, vk in enumerate(vol_keys):
-                if vk in scen.vol_shifts:
-                    mat[:, i] += scen.vol_shifts[vk][s0:s1]
+            if groups is not None:
+                for vk, sh_arr in scen.vol_shifts.items():
+                    cols = groups.get(vk)
+                    if cols is not None:
+                        mat[:, cols] += sh_arr[s0:s1, None]
+            else:
+                for i, vk in enumerate(vol_keys):
+                    if vk in scen.vol_shifts:
+                        mat[:, i] += scen.vol_shifts[vk][s0:s1]
         return np.ascontiguousarray(np.maximum(1e-6, mat), dtype=np.float64)
 
     @staticmethod
-    def _mat_spread_shift(credit_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
+    def _mat_spread_shift(
+        credit_keys: Sequence[str],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+        groups: Optional[Dict[str, np.ndarray]] = None,
+    ) -> np.ndarray:
         c = s1 - s0
         n = len(credit_keys)
         mat = np.broadcast_to(scen.spread_shift[s0:s1, None], (c, n)).copy()
         if scen.spread_shifts:
-            for i, ck in enumerate(credit_keys):
-                if ck in scen.spread_shifts:
-                    mat[:, i] += scen.spread_shifts[ck][s0:s1]
+            if groups is not None:
+                for ck, sh_arr in scen.spread_shifts.items():
+                    cols = groups.get(ck)
+                    if cols is not None:
+                        mat[:, cols] += sh_arr[s0:s1, None]
+            else:
+                for i, ck in enumerate(credit_keys):
+                    if ck in scen.spread_shifts:
+                        mat[:, i] += scen.spread_shifts[ck][s0:s1]
         return np.ascontiguousarray(mat, dtype=np.float64)
 
     def _fill_fixed_income(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
@@ -1247,8 +1347,8 @@ class CompiledPortfolio:
 
         if self.cds_soa is not None:
             cs = self.cds_soa
-            r_mat = self._mat_rate_shift(cs["curve_keys"], scen, s0, s1)
-            sp_mat = self._mat_spread_shift(cs["credit_keys"], scen, s0, s1)
+            r_mat = self._mat_rate_shift(cs["curve_keys"], scen, s0, s1, groups=cs.get("curve_key_groups"))
+            sp_mat = self._mat_spread_shift(cs["credit_keys"], scen, s0, s1, groups=cs.get("credit_key_groups"))
             rec_mat = np.broadcast_to(scen.recovery_shift[s0:s1, None], (c, len(cs["indices"]))).copy()
             cd_mat, _ = price_cds_scenarios_batch(
                 cs["notional_eff"], cs["qty"], cs["running_coupon"], cs["recovery_rate"], cs["side_sign"],
@@ -1263,8 +1363,8 @@ class CompiledPortfolio:
 
         if self.callable_soa is not None:
             cb_blk = self.callable_soa
-            r_mat = self._mat_rate_shift(cb_blk["curve_keys"], scen, s0, s1)
-            sp_mat = self._mat_spread_shift(cb_blk["credit_keys"], scen, s0, s1)
+            r_mat = self._mat_rate_shift(cb_blk["curve_keys"], scen, s0, s1, groups=cb_blk.get("curve_key_groups"))
+            sp_mat = self._mat_spread_shift(cb_blk["credit_keys"], scen, s0, s1, groups=cb_blk.get("credit_key_groups"))
             v_rel = scen.vol_rel_shift[s0:s1]
             v_sh = scen.vol_shift[s0:s1]
             for j, item in enumerate(cb_blk["items"]):
@@ -1290,12 +1390,12 @@ class CompiledPortfolio:
 
         if self.di1_soa is not None:
             d = self.di1_soa
-            r_mat = self._mat_rate_shift(d["curve_keys"], scen, s0, s1)
+            r_mat = self._mat_rate_shift(d["curve_keys"], scen, s0, s1, groups=d.get("curve_key_groups"))
             pv_mat[s0:s1, d["indices"]] = price_di1_scenarios_batch(d["rates"], d["dus"], d["qty"], r_mat)
 
         if self.sofr_soa is not None:
             sf = self.sofr_soa
-            r_mat = self._mat_rate_shift(sf["curve_keys"], scen, s0, s1)
+            r_mat = self._mat_rate_shift(sf["curve_keys"], scen, s0, s1, groups=sf.get("curve_key_groups"))
             pv_mat[s0:s1, sf["indices"]] = price_sofr_futures_scenarios_batch(
                 sf["t1"], sf["t2"], sf["df_start"], sf["df_end"], sf["accrued"],
                 sf["sigma_n"], sf["is_sr1"], sf["mult"], sf["qty"], sf["tau"], r_mat, 0.0,
@@ -1303,9 +1403,9 @@ class CompiledPortfolio:
 
         if self.bsm_soa is not None:
             o = self.bsm_soa
-            r_mat = self._mat_rate_shift(o["curve_keys"], scen, s0, s1)
-            sp_mat = self._mat_spot_mult(o["spot_keys"], o["is_fx"], scen, s0, s1)
-            sig_mat = self._mat_vol(o["sigma"], o["vol_keys"], scen, s0, s1)
+            r_mat = self._mat_rate_shift(o["curve_keys"], scen, s0, s1, groups=o.get("curve_key_groups"))
+            sp_mat = self._mat_spot_mult(o["spot_keys"], o["is_fx"], scen, s0, s1, groups=o.get("spot_key_groups"))
+            sig_mat = self._mat_vol(o["sigma"], o["vol_keys"], scen, s0, s1, groups=o.get("vol_key_groups"))
             pv_mat[s0:s1, o["indices"]] = price_options_scenarios_batch(
                 o["is_call"], o["is_american"], o["S"], o["K"], o["r"], o["q"], o["T"], o["qty"],
                 sp_mat, r_mat, sig_mat, o["crr_steps"],
@@ -1313,9 +1413,9 @@ class CompiledPortfolio:
 
         if self.b76_soa is not None:
             b7 = self.b76_soa
-            r_mat = self._mat_rate_shift(b7["curve_keys"], scen, s0, s1)
-            sp_mat = self._mat_spot_mult(b7["spot_keys"], None, scen, s0, s1)
-            sig_mat = self._mat_vol(b7["sigma"], b7["vol_keys"], scen, s0, s1)
+            r_mat = self._mat_rate_shift(b7["curve_keys"], scen, s0, s1, groups=b7.get("curve_key_groups"))
+            sp_mat = self._mat_spot_mult(b7["spot_keys"], None, scen, s0, s1, groups=b7.get("spot_key_groups"))
+            sig_mat = self._mat_vol(b7["sigma"], b7["vol_keys"], scen, s0, s1, groups=b7.get("vol_key_groups"))
             pv_mat[s0:s1, b7["indices"]] = price_black76_scenarios_batch(
                 b7["is_call"], b7["F"], b7["spot_idi"], b7["is_idi"], b7["K"], b7["r"], b7["T"],
                 b7["scale"], b7["qty"], sp_mat, r_mat, sig_mat, 0,
@@ -1325,8 +1425,8 @@ class CompiledPortfolio:
             for model_key, blk in (("bachelier", self.swaption_soa.get("bachelier")), ("black76", self.swaption_soa.get("black76"))):
                 if blk is None:
                     continue
-                r_mat = self._mat_rate_shift(blk["curve_keys"], scen, s0, s1)
-                v_mat = self._mat_vol(blk["vol"], blk["vol_keys"], scen, s0, s1)
+                r_mat = self._mat_rate_shift(blk["curve_keys"], scen, s0, s1, groups=blk.get("curve_key_groups"))
+                v_mat = self._mat_vol(blk["vol"], blk["vol_keys"], scen, s0, s1, groups=blk.get("vol_key_groups"))
                 if model_key == "bachelier":
                     pv_mat[s0:s1, blk["indices"]] = price_bachelier_scenarios_batch(
                         blk["is_call"], blk["F"], blk["K"], blk["df"], blk["T"], blk["scale"], blk["qty"], r_mat, v_mat,
@@ -1346,7 +1446,7 @@ class CompiledPortfolio:
                 counts = np.diff(offsets)
                 n_cf_pos = len(blk["indices"])
                 r_mat = np.ascontiguousarray(
-                    np.repeat(self._mat_rate_shift(blk["curve_keys"], scen, s0, s1), counts, axis=1),
+                    np.repeat(self._mat_rate_shift(blk["curve_keys"], scen, s0, s1, groups=blk.get("curve_key_groups")), counts, axis=1),
                     dtype=np.float64,
                 )
                 v_add = scen.vol_shift[s0:s1, None] + np.zeros((c, n_cf_pos), dtype=np.float64)
@@ -1390,7 +1490,7 @@ class CompiledPortfolio:
             fi_res = self.fixed_income.stress_scenarios(scen, n_jobs=n_jobs, mp_batches=n_batches)
             pv_mat[:, self.fi_indices] = fi_res["pv_matrix"]
 
-        if workers > 1 and m >= 128:
+        if workers > 1 and (m >= 128 or m * self.n_positions >= 10_000):
             parts = lin_parts(m, workers * n_batches)
             jobs = [
                 {

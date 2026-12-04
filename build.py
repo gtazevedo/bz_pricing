@@ -10,7 +10,7 @@ def build(setup_kwargs):
     """Configura e compila todas as extensões Cython em `src/bz_pricing/core`."""
     extensions = []
     core_dir = os.path.join("src", "bz_pricing", "core")
-    extra_compile_args = ["/O2"] if sys.platform.startswith("win") else ["-O3"]
+    extra_compile_args = ["/O2", "/Oi", "/Ot"] if sys.platform.startswith("win") else ["-O3", "-fno-math-errno"]
     define_macros = [("NPY_NO_DEPRECATED_API", "NPY_1_7_API_VERSION")]
 
     if os.path.exists(core_dir):
