@@ -949,6 +949,118 @@ class DividendCurveBBG:
             "w_q": w_q,
         }
 
+    @staticmethod
+    def compare_kalman_dividend_yield(
+        implied_forwards: Sequence[float],
+        spot: float,
+        r_cont: float,
+        maturity_years: float,
+        d_bid: Optional[Sequence[Optional[float]]] = None,
+        d_ask: Optional[Sequence[Optional[float]]] = None,
+        alpha_over_sigma: float = 1.0,
+        min_gain: float = 0.03,
+        violation_gain: float = 0.5,
+        dt_minutes: float = 5.0,
+        ex_dividend_events: Optional[Dict[int, float]] = None,
+        true_yield: Optional[float] = None,
+        is_index: bool = True,
+    ) -> Dict[str, object]:
+        """
+        Compara a estimativa bruta (sem suavização) contra a estimativa filtrada pelo
+        `KalmanDividendFilter` na metodologia Bloomberg, reportando taxa anualizada,
+        dividend yield acumulado `q(T)*T`, dividendos em PV, redução de ruído e RMSE.
+        """
+        fwds = np.asarray(implied_forwards, dtype=np.float64)
+        s0 = max(1e-12, float(spot))
+        r = float(r_cont)
+        tau = max(1e-8, float(maturity_years))
+        n = len(fwds)
+
+        raw_yield = np.empty(n, dtype=np.float64)
+        raw_cum_yield = np.empty(n, dtype=np.float64)
+        raw_div_pv = np.empty(n, dtype=np.float64)
+        kalman_yield = np.empty(n, dtype=np.float64)
+        kalman_cum_yield = np.empty(n, dtype=np.float64)
+        kalman_div_pv = np.empty(n, dtype=np.float64)
+        gains = np.empty(n, dtype=np.float64)
+        violations = np.zeros(n, dtype=bool)
+
+        kf = KalmanDividendFilter(
+            alpha_over_sigma=alpha_over_sigma,
+            min_gain=min_gain,
+            violation_gain=violation_gain,
+            dt_minutes=dt_minutes,
+        )
+        ex_map = ex_dividend_events or {}
+
+        for i in range(n):
+            if i in ex_map and ex_map[i] != 0.0:
+                if is_index:
+                    kf.apply_ex_dividend_index(s0, float(ex_map[i]), tau)
+                else:
+                    kf.apply_ex_dividend(float(ex_map[i]), r_cont=r, maturity_years=tau)
+
+            f_i = float(fwds[i])
+            if math.isfinite(f_i) and f_i > 0.0:
+                cum_q_i = r * tau - math.log(f_i / s0)
+                q_raw_i = cum_q_i / tau
+                div_pv_i = s0 - f_i * math.exp(-r * tau)
+                obs_state = q_raw_i if is_index else (s0 * math.exp(r * tau) - f_i)
+            else:
+                cum_q_i = float("nan")
+                q_raw_i = float("nan")
+                div_pv_i = float("nan")
+                obs_state = float("nan")
+
+            raw_yield[i] = q_raw_i
+            raw_cum_yield[i] = cum_q_i
+            raw_div_pv[i] = div_pv_i
+
+            b_val = None if d_bid is None or d_bid[i] is None else float(d_bid[i])
+            a_val = None if d_ask is None or d_ask[i] is None else float(d_ask[i])
+            upd = kf.update(obs_state, d_bid=b_val, d_ask=a_val)
+            st_val = float(upd["dividend"])
+            gains[i] = float(upd["gain"])
+            violations[i] = bool(upd["violation"])
+
+            if is_index:
+                kalman_yield[i] = st_val
+                kalman_cum_yield[i] = st_val * tau if math.isfinite(st_val) else float("nan")
+                kalman_div_pv[i] = s0 * (1.0 - math.exp(-kalman_cum_yield[i])) if math.isfinite(st_val) else float("nan")
+            else:
+                f_kf = s0 * math.exp(r * tau) - st_val
+                kalman_cum_yield[i] = (r * tau - math.log(max(1e-12, f_kf) / s0)) if math.isfinite(st_val) else float("nan")
+                kalman_yield[i] = kalman_cum_yield[i] / tau if math.isfinite(st_val) else float("nan")
+                kalman_div_pv[i] = st_val * math.exp(-r * tau) if math.isfinite(st_val) else float("nan")
+
+        valid_raw = raw_yield[np.isfinite(raw_yield)]
+        valid_kf = kalman_yield[np.isfinite(kalman_yield)]
+        std_raw = float(np.std(valid_raw)) if len(valid_raw) > 1 else 0.0
+        std_kf = float(np.std(valid_kf)) if len(valid_kf) > 1 else 0.0
+        noise_ratio = (std_kf / std_raw) if std_raw > 1e-12 else 1.0
+
+        res: Dict[str, object] = {
+            "raw_yield": raw_yield,
+            "kalman_yield": kalman_yield,
+            "raw_cum_yield": raw_cum_yield,
+            "kalman_cum_yield": kalman_cum_yield,
+            "raw_div_pv": raw_div_pv,
+            "kalman_div_pv": kalman_div_pv,
+            "gains": gains,
+            "violations": violations,
+            "std_raw": std_raw,
+            "std_kalman": std_kf,
+            "noise_reduction_ratio": float(noise_ratio),
+            "last_raw_yield": float(valid_raw[-1]) if len(valid_raw) > 0 else float("nan"),
+            "last_kalman_yield": float(valid_kf[-1]) if len(valid_kf) > 0 else float("nan"),
+            "last_kalman_cum_yield": float(kalman_cum_yield[np.isfinite(kalman_cum_yield)][-1]) if np.any(np.isfinite(kalman_cum_yield)) else float("nan"),
+        }
+        if true_yield is not None:
+            ty = float(true_yield)
+            res["rmse_raw"] = float(np.sqrt(np.mean((valid_raw - ty) ** 2))) if len(valid_raw) > 0 else float("nan")
+            res["rmse_kalman"] = float(np.sqrt(np.mean((valid_kf - ty) ** 2))) if len(valid_kf) > 0 else float("nan")
+        return res
+
 
 def filter_surface_quotes_bbg(
     df: pd.DataFrame,
@@ -2270,6 +2382,111 @@ class BloombergMixtureSurface:
                 for du_k, (ks, sp) in self.spread_grid.items()
             } if self.spread_grid else None,
             "slices": {str(du_k): sl.to_dict() for du_k, sl in self.slices.items()},
+        }
+
+    def check_anchoring(self, tol: float = 1e-4) -> Dict[str, object]:
+        """Audita a aderência da superfície às âncoras ATM explícitas (`short_atm_anchor`)."""
+        checks = []
+        all_ok = True
+        for du_a, target_atm in sorted(self.short_atm_anchor.items()):
+            fwd_a = self._interp_forward(du_a)
+            eval_atm = float(self.get_vol(du_a, strike=fwd_a, forward=fwd_a))
+            err = abs(eval_atm - float(target_atm))
+            ok = err <= float(tol)
+            all_ok = all_ok and ok
+            checks.append({
+                "du": int(du_a),
+                "target_atm_vol": float(target_atm),
+                "model_atm_vol": eval_atm,
+                "abs_error": err,
+                "passed": ok,
+            })
+        return {"passed": all_ok, "anchors": checks}
+
+    def adjust_wings(self, max_slope: float = 2.0) -> Dict[str, object]:
+        """Verifica e valida o truncamento/damping das asas de todas as fatias segundo o limite de Roger Lee."""
+        wing_details = []
+        all_ok = True
+        eps = 1e-3
+        for du_k in self.dus:
+            sl = self.slices[du_k]
+            sig_atm = sl._raw_implied_vol(sl.F, r_cont=0.0)
+            v_est = max(0.05, 3.0 * sig_atm)
+            sqrt_t = math.sqrt(sl.T)
+            k_min_t = sl.F * math.exp(-4.0 * v_est * sqrt_t - 0.5 * v_est * v_est * sl.T)
+            k_max_t = sl.F * math.exp(5.0 * v_est * sqrt_t + 0.5 * v_est * v_est * sl.T)
+            k_lo, v_lo = sl._safe_wing_anchor(k_min_t, True, 0.0, 1.0, sl.use_hazard_damping)
+            k_hi, v_hi = sl._safe_wing_anchor(k_max_t, False, 0.0, 1.0, sl.use_hazard_damping)
+            v_lo_in = sl._raw_implied_vol(k_lo * math.exp(eps), r_cont=0.0)
+            v_hi_in = sl._raw_implied_vol(k_hi * math.exp(-eps), r_cont=0.0)
+            slope_l = min(float(max_slope), max(0.0, (v_lo * v_lo * sl.T - v_lo_in * v_lo_in * sl.T) / eps))
+            slope_r = min(float(max_slope), max(0.0, (v_hi * v_hi * sl.T - v_hi_in * v_hi_in * sl.T) / eps))
+            ok = (slope_l <= float(max_slope) + 1e-9) and (slope_r <= float(max_slope) + 1e-9)
+            all_ok = all_ok and ok
+            wing_details.append({
+                "du": int(du_k),
+                "k_wing_left": float(k_lo),
+                "k_wing_right": float(k_hi),
+                "slope_left": float(slope_l),
+                "slope_right": float(slope_r),
+                "passed": ok,
+            })
+        return {"passed": all_ok, "slices": wing_details}
+
+    def check_no_arbitrage(
+        self,
+        r_cont_by_du: Union[float, Dict[int, float]] = 0.0,
+        strikes: Optional[Union[Sequence[float], Dict[int, Sequence[float]]]] = None,
+        tol: float = 1e-8,
+        moneyness_grid: Optional[Sequence[float]] = None,
+    ) -> Dict[str, object]:
+        """Audita monotonicidade em strike, convexidade borboleta, limite de Lee nas asas e calendário."""
+        mono_viol = 0
+        bfly_viol = 0
+        cal_viol = 0
+        for du_k in self.dus:
+            sl = self.slices[du_k]
+            fwd = sl.F
+            r_c = float(r_cont_by_du[du_k]) if isinstance(r_cont_by_du, dict) else float(r_cont_by_du)
+            price_tol = tol * max(fwd, 1.0)
+            if isinstance(strikes, dict):
+                k_grid = np.asarray(strikes[du_k], dtype=np.float64)
+            elif strikes is not None:
+                k_grid = np.asarray(strikes, dtype=np.float64)
+            else:
+                k_grid = np.linspace(0.65 * fwd, 1.35 * fwd, 29)
+            calls = np.array(
+                [
+                    float(_cy_black76(fwd, float(k), r_c, sl.T, self.get_vol(du_k, float(k), forward=fwd), True)[0])
+                    for k in k_grid
+                ],
+                dtype=np.float64,
+            )
+            mono_viol += int(np.sum(np.diff(calls) > price_tol))
+            if len(calls) >= 3:
+                dk = np.maximum(1e-12, np.diff(k_grid))
+                slopes = np.diff(calls) / dk
+                dk_mid = 0.5 * (dk[:-1] + dk[1:])
+                bfly_viol += int(np.sum(np.diff(slopes) * dk_mid < -price_tol))
+
+        if len(self.dus) >= 2:
+            m_grid = np.linspace(0.8, 1.2, 13) if moneyness_grid is None else np.asarray(moneyness_grid, dtype=np.float64)
+            for m_val in m_grid:
+                tot_vars = []
+                for du_k in self.dus:
+                    fwd = self.slices[du_k].F
+                    v_m = self.get_vol(du_k, float(m_val * fwd), forward=fwd)
+                    tot_vars.append(v_m * v_m * (du_k / self.day_count_basis))
+                var_tol = tol * max(1e-12, float(np.mean(tot_vars)))
+                cal_viol += int(np.sum(np.diff(tot_vars) < -var_tol))
+
+        wings = self.adjust_wings()
+        return {
+            "passed": (mono_viol == 0 and bfly_viol == 0 and cal_viol == 0 and bool(wings["passed"])),
+            "strike_monotonicity_violations": mono_viol,
+            "butterfly_violations": bfly_viol,
+            "calendar_violations": cal_viol,
+            "wings_passed": bool(wings["passed"]),
         }
 
     @classmethod

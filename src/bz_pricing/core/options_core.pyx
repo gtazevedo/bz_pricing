@@ -2121,3 +2121,127 @@ cpdef tuple price_bachelier_batch(
 
     return (out_price, out_delta, out_gamma, out_vega, out_theta)
 
+
+cpdef np.ndarray price_options_scenarios_batch(
+    const int[:] is_call_arr,
+    const int[:] is_american_arr,
+    const double[:] base_S,
+    const double[:] K_arr,
+    const double[:] base_r,
+    const double[:] q_arr,
+    const double[:] T_arr,
+    const double[:] qty_arr,
+    const double[:, :] spot_mult_mat,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_mat,
+    int crr_steps=150,
+):
+    """Avalia matriz (n_scen, n_opt) de prêmios BSM/CRR em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = spot_mult_mat.shape[0]
+    cdef Py_ssize_t n_inst = base_S.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    cdef double[:, ::1] out_v = out_mat
+    cdef Py_ssize_t s, j
+    cdef bint call_flag
+    cdef double s_eff, r_eff, v_eff, px, dl, gm, vg, th, rh, vn, vo, p1, p2, d_tmp, g_tmp, t_tmp
+
+    with nogil:
+        for s in range(n_scen):
+            for j in range(n_inst):
+                call_flag = (is_call_arr[j] != 0)
+                s_eff = base_S[j] * spot_mult_mat[s, j]
+                r_eff = base_r[j] + rate_shift_mat[s, j]
+                v_eff = vol_mat[s, j]
+                if is_american_arr[j]:
+                    if crr_steps >= 2:
+                        p1 = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
+                        p2 = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps + 1, &d_tmp, &g_tmp, &t_tmp)
+                        px = 0.5 * (p1 + p2)
+                    else:
+                        px = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
+                else:
+                    _bsm_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, &px, &dl, &gm, &vg, &th, &rh, &vn, &vo)
+                out_v[s, j] = px * qty_arr[j]
+    return out_mat
+
+
+cpdef np.ndarray price_black76_scenarios_batch(
+    const int[:] is_call_arr,
+    const double[:] base_F,
+    const double[:] spot_idi,
+    const int[:] is_idi,
+    const double[:] K_arr,
+    const double[:] base_r,
+    const double[:] T_arr,
+    const double[:] scale_arr,
+    const double[:] qty_arr,
+    const double[:, :] spot_mult_mat,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_mat,
+    int f_mode=0,
+):
+    """
+    Avalia matriz (n_scen, n_inst) Black-76 em `nogil` sem alocação `np.tile`.
+    `f_mode`: 0 = usa `is_idi` (`spot_idi * sp_mult * exp(r_eff * T)` ou `base_F`), 1 = `fmax(1e-8, base_F + r_shift)` com `r=0`.
+    """
+    cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
+    cdef Py_ssize_t n_inst = K_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    cdef double[:, ::1] out_v = out_mat
+    cdef Py_ssize_t s, j
+    cdef bint call_flag
+    cdef double f_eff, r_eff, sp_m, px, dl, gm, vg, th, rh, vn, vo
+
+    with nogil:
+        for s in range(n_scen):
+            for j in range(n_inst):
+                call_flag = (is_call_arr[j] != 0)
+                if f_mode == 1:
+                    f_eff = fmax(1e-8, base_F[j] + rate_shift_mat[s, j])
+                    r_eff = 0.0
+                else:
+                    r_eff = base_r[j] + rate_shift_mat[s, j]
+                    if is_idi[j] != 0:
+                        sp_m = spot_mult_mat[s, j]
+                        f_eff = spot_idi[j] * sp_m * exp(r_eff * T_arr[j])
+                    else:
+                        f_eff = base_F[j]
+                _bsm_core(
+                    f_eff, K_arr[j], r_eff, r_eff, T_arr[j], vol_mat[s, j],
+                    call_flag, &px, &dl, &gm, &vg, &th, &rh, &vn, &vo,
+                )
+                out_v[s, j] = px * scale_arr[j] * qty_arr[j]
+    return out_mat
+
+
+cpdef np.ndarray price_bachelier_scenarios_batch(
+    const int[:] is_call_arr,
+    const double[:] base_F,
+    const double[:] K_arr,
+    const double[:] df_arr,
+    const double[:] T_arr,
+    const double[:] scale_arr,
+    const double[:] qty_arr,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_mat,
+):
+    """Avalia matriz (n_scen, n_inst) Normal de Bachelier em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
+    cdef Py_ssize_t n_inst = K_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    cdef double[:, ::1] out_v = out_mat
+    cdef Py_ssize_t s, j
+    cdef bint call_flag
+    cdef double px, dl, gm, vg, th
+
+    with nogil:
+        for s in range(n_scen):
+            for j in range(n_inst):
+                call_flag = (is_call_arr[j] != 0)
+                _bachelier_core(
+                    base_F[j] + rate_shift_mat[s, j], K_arr[j], df_arr[j], T_arr[j], vol_mat[s, j],
+                    call_flag, &px, &dl, &gm, &vg, &th,
+                )
+                out_v[s, j] = px * scale_arr[j] * qty_arr[j]
+    return out_mat
+

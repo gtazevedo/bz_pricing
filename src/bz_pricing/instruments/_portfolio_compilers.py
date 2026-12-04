@@ -79,22 +79,39 @@ def compute_tabular_times(
 
 def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, Any]:
     """Compila contratos futuros `DI1Future` em arrays SoA contíguos."""
-    indices, dus, rates, quantities, curve_keys = [], [], [], [], []
-    for pos_idx, pos in items:
+    n = len(items)
+    indices = np.empty(n, dtype=np.int32)
+    dus = np.empty(n, dtype=np.int32)
+    rates = np.empty(n, dtype=np.float64)
+    quantities = np.empty(n, dtype=np.float64)
+    curve_keys: List[str] = [""] * n
+    curve_groups: Dict[int, Tuple[Curve, List[int]]] = {}
+
+    for k, (pos_idx, pos) in enumerate(items):
         fut: DI1Future = pos["instrument"]
         du_val = int(fut._du(base_dt))
+        indices[k] = pos_idx
+        dus[k] = du_val
+        quantities[k] = float(pos.get("contracts", pos.get("quantity", 1.0)))
+        curve_keys[k] = str(pos.get("curve_key", "default"))
         rate_src = pos["rate_or_curve"]
-        rate_val = float(rate_src.get_rate(du_val)) if isinstance(rate_src, Curve) else float(rate_src)
-        indices.append(pos_idx)
-        dus.append(du_val)
-        rates.append(rate_val)
-        quantities.append(float(pos.get("contracts", pos.get("quantity", 1.0))))
-        curve_keys.append(str(pos.get("curve_key", "default")))
+        if isinstance(rate_src, Curve):
+            cid = id(rate_src)
+            if cid not in curve_groups:
+                curve_groups[cid] = (rate_src, [])
+            curve_groups[cid][1].append(k)
+        else:
+            rates[k] = float(rate_src)
+
+    for crv_obj, idxs in curve_groups.values():
+        idx_arr = np.asarray(idxs, dtype=np.intp)
+        rates[idx_arr] = np.asarray(crv_obj.get_rates(dus[idx_arr].astype(np.float64)), dtype=np.float64)
+
     return {
-        "indices": np.asarray(indices, dtype=np.int32),
-        "dus": np.asarray(dus, dtype=np.int32),
-        "rates": np.asarray(rates, dtype=np.float64),
-        "qty": np.asarray(quantities, dtype=np.float64),
+        "indices": indices,
+        "dus": dus,
+        "rates": rates,
+        "qty": quantities,
         "curve_keys": curve_keys,
     }
 

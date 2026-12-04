@@ -377,3 +377,73 @@ cpdef tuple evaluate_ust_basket_batch(
             out_irr[i] = irr
 
     return (out_inv, out_gb, out_carry, out_nb, out_irr)
+
+
+cpdef np.ndarray price_di1_scenarios_batch(
+    const double[:] base_rates,
+    const int[:] dus,
+    const double[:] qty,
+    const double[:, :] rate_shifts,
+):
+    """Avalia matriz (n_scen, n_di1) de cenários de DI1 em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = rate_shifts.shape[0]
+    cdef Py_ssize_t n_inst = base_rates.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    cdef double[:, ::1] out_v = out_mat
+    cdef Py_ssize_t s, j
+    with nogil:
+        for s in range(n_scen):
+            for j in range(n_inst):
+                out_v[s, j] = pu_di1(base_rates[j] + rate_shifts[s, j], dus[j], True) * qty[j]
+    return out_mat
+
+
+cpdef np.ndarray price_sofr_futures_scenarios_batch(
+    const double[:] t1_arr,
+    const double[:] t2_arr,
+    const double[:] df_start_arr,
+    const double[:] df_end_arr,
+    const double[:] accrued_arr,
+    const double[:] sigma_n_arr,
+    const int[:] is_sr1_arr,
+    const double[:] multipliers,
+    const double[:] qty_arr,
+    const double[:] tau_arr,
+    const double[:, :] rate_shifts,
+    double mean_reversion=0.0,
+):
+    """Avalia matriz (n_scen, n_sofr) de cenários SOFR em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = rate_shifts.shape[0]
+    cdef Py_ssize_t n_inst = t1_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    cdef double[:, ::1] out_v = out_mat
+    cdef Py_ssize_t s, j
+    cdef double t1, t2, tau, df_s_raw, df_e_base, df_s_eff, denom, df_e, ratio, base_r, ca, r_fut, scale_j
+    with nogil:
+        for s in range(n_scen):
+            for j in range(n_inst):
+                t1 = t1_arr[j]
+                t2 = t2_arr[j]
+                tau = tau_arr[j]
+                if tau <= 1e-12:
+                    tau = 1e-12
+                df_s_raw = df_start_arr[j]
+                df_e_base = df_end_arr[j] if df_end_arr[j] > 1e-15 else 1e-15
+                denom = (df_s_raw / df_e_base) + rate_shifts[s, j] * tau
+                if denom < 1e-12:
+                    denom = 1e-12
+                df_e = df_s_raw / denom
+                if df_e < 1e-15:
+                    df_e = 1e-15
+                df_s_eff = df_s_raw if t1 > 0.0 else accrued_arr[j]
+                ratio = df_s_eff / df_e
+                if is_sr1_arr[j]:
+                    base_r = log(ratio if ratio > 1e-12 else 1e-12) / tau
+                    ca = sr1_arithmetic_convexity_adj(t1, t2, sigma_n_arr[j], mean_reversion)
+                else:
+                    base_r = (ratio - 1.0) / tau
+                    ca = sofr_convexity_adjustment_hw(t1, t2, sigma_n_arr[j], mean_reversion, base_r, True, False)
+                r_fut = base_r + ca
+                scale_j = multipliers[j] * qty_arr[j]
+                out_v[s, j] = (100.0 * (1.0 - r_fut)) * scale_j
+    return out_mat

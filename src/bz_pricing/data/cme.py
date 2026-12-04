@@ -75,6 +75,24 @@ CME_CONTRACT_SPECS: Dict[str, Dict[str, Any]] = {
         "max_years": 30.0,
         "cme_product_id": "UB",
     },
+    "ES": {
+        "name": "E-mini S&P 500 Future",
+        "contract_size": 50.0,
+        "multiplier": 50.0,
+        "tick_size": 0.25,
+        "round_to_quarter": False,
+        "asset_class": "equity_index",
+        "cme_product_id": "ES",
+    },
+    "ESH": {
+        "name": "E-mini S&P 500 Future (March Quarterly)",
+        "contract_size": 50.0,
+        "multiplier": 50.0,
+        "tick_size": 0.25,
+        "round_to_quarter": False,
+        "asset_class": "equity_index",
+        "cme_product_id": "ES",
+    },
 }
 
 

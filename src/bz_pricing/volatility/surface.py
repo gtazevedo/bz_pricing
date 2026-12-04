@@ -1,7 +1,7 @@
 import json
 import math
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -143,6 +143,78 @@ class SVISlice:
         if isinstance(w, np.ndarray):
             return np.sqrt(np.maximum(w, 1e-16) / t_eff)
         return math.sqrt(max(w, 1e-16) / t_eff)
+
+    def adjust_wings(
+        self,
+        max_slope: float = 1.999,
+        k_grid: Optional[Sequence[float]] = None,
+    ) -> "SVISlice":
+        """
+        Ajusta as asas da parametrização SVI para cumprir o limite de Lee (b * (1 + |rho|) <= max_slope)
+        e eliminar densidade borboleta negativa, preservando a ancoragem ATM quando presente.
+        """
+        rho_c = min(0.999, max(-0.999, self.rho))
+        b_c = max(0.0, self.b)
+        sig_c = max(1e-6, self.sigma)
+        m_c = self.m
+        t_eff = max(1e-8, self.T)
+
+        if self.vol_type == "lognormal":
+            b_cap = float(max_slope) / max(1e-8, 1.0 + abs(rho_c))
+            if b_c > b_cap:
+                b_c = b_cap
+
+        def _reanchor_a(b_val: float, rho_val: float, sig_val: float) -> float:
+            if self.atm_vol is not None:
+                w_atm = (self.atm_vol * self.atm_vol) * t_eff
+                return w_atm - b_val * (-rho_val * m_c + math.sqrt(m_c * m_c + sig_val * sig_val))
+            return self.a
+
+        a_c = _reanchor_a(b_c, rho_c, sig_c)
+
+        if self.vol_type == "lognormal":
+            k_chk = (
+                np.linspace(-2.5, 2.5, 101)
+                if k_grid is None
+                else np.asarray(k_grid, dtype=np.float64)
+            )
+            for _ in range(25):
+                dk = k_chk - m_c
+                sq = np.sqrt(dk * dk + sig_c * sig_c)
+                w_g = a_c + b_c * (rho_c * dk + sq)
+                w_min = float(np.min(w_g))
+                if w_min <= 1e-12:
+                    if self.atm_vol is None:
+                        a_c += (1e-10 - w_min)
+                    else:
+                        b_c *= 0.85
+                        a_c = _reanchor_a(b_c, rho_c, sig_c)
+                    continue
+                wp = b_c * (rho_c + dk / sq)
+                wpp = (b_c * sig_c * sig_c) / (sq * sq * sq)
+                term1 = (1.0 - (k_chk * wp) / (2.0 * w_g)) ** 2
+                term2 = 0.25 * (wp * wp) * (1.0 / w_g + 0.25)
+                g_k = term1 - term2 + 0.5 * wpp
+                if float(np.min(g_k)) >= -1e-10:
+                    break
+                b_c *= 0.88
+                sig_c = max(sig_c, 0.02)
+                a_c = _reanchor_a(b_c, rho_c, sig_c)
+
+        min_var = a_c + b_c * sig_c * math.sqrt(max(1e-12, 1.0 - rho_c * rho_c))
+        if min_var <= 1e-12 and self.atm_vol is None:
+            a_c += (1e-10 - min_var)
+
+        return SVISlice(
+            a=a_c,
+            b=b_c,
+            rho=rho_c,
+            m=m_c,
+            sigma=sig_c,
+            T=self.T,
+            vol_type=self.vol_type,
+            atm_vol=self.atm_vol,
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -296,6 +368,7 @@ class SABRSlice:
         T: float,
         vol_type: str = "lognormal",
         atm_vol: Optional[float] = None,
+        wing_anchors: Optional[Tuple[float, float]] = None,
     ):
         self.alpha = float(alpha)
         self.beta = float(beta)
@@ -305,8 +378,11 @@ class SABRSlice:
         self.T = float(T)
         self.vol_type = _normalize_vol_type(vol_type)
         self.atm_vol = float(atm_vol) if atm_vol is not None else None
+        self.wing_anchors: Optional[Tuple[float, float]] = (
+            (float(wing_anchors[0]), float(wing_anchors[1])) if wing_anchors is not None else None
+        )
 
-    def implied_vol(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
+    def _raw_eval(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
         is_norm = self.vol_type == "normal"
         if isinstance(K, np.ndarray):
             return _cy_sabr_eval_vec(
@@ -316,8 +392,110 @@ class SABRSlice:
             return float(_cy_sabr_normal_vol(self.F, float(K), self.T, self.alpha, self.beta, self.rho, self.nu))
         return float(_cy_sabr_vol(self.F, float(K), self.T, self.alpha, self.beta, self.rho, self.nu))
 
+    def implied_vol(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
+        if self.wing_anchors is None:
+            return self._raw_eval(K)
+
+        k_lo, k_hi = self.wing_anchors
+        scalar = np.isscalar(K)
+        k_arr = np.atleast_1d(np.asarray(K, dtype=np.float64))
+        out = self._raw_eval(k_arr).copy()
+        t_eff = max(1e-8, self.T)
+        eps = 1e-4
+
+        if np.any(k_arr < k_lo):
+            v_lo = float(self._raw_eval(k_lo))
+            if self.vol_type == "lognormal":
+                v_lo_in = float(self._raw_eval(k_lo * math.exp(eps)))
+                w_lo = v_lo * v_lo * t_eff
+                slope_l = min(1.999, max(0.0, (w_lo - v_lo_in * v_lo_in * t_eff) / eps))
+                mask_l = k_arr < k_lo
+                dx = np.log(k_lo / np.maximum(1e-12, k_arr[mask_l]))
+                out[mask_l] = np.sqrt(np.maximum(1e-16, w_lo + slope_l * dx) / t_eff)
+            else:
+                v_lo_in = float(self._raw_eval(k_lo + eps * self.F))
+                slope_l = max(0.0, (v_lo - v_lo_in) / (eps * self.F))
+                mask_l = k_arr < k_lo
+                out[mask_l] = v_lo + slope_l * (k_lo - k_arr[mask_l])
+
+        if np.any(k_arr > k_hi):
+            v_hi = float(self._raw_eval(k_hi))
+            if self.vol_type == "lognormal":
+                v_hi_in = float(self._raw_eval(k_hi * math.exp(-eps)))
+                w_hi = v_hi * v_hi * t_eff
+                slope_r = min(1.999, max(0.0, (w_hi - v_hi_in * v_hi_in * t_eff) / eps))
+                mask_r = k_arr > k_hi
+                dx = np.log(np.maximum(1e-12, k_arr[mask_r]) / k_hi)
+                out[mask_r] = np.sqrt(np.maximum(1e-16, w_hi + slope_r * dx) / t_eff)
+            else:
+                v_hi_in = float(self._raw_eval(k_hi - eps * self.F))
+                slope_r = max(0.0, (v_hi - v_hi_in) / (eps * self.F))
+                mask_r = k_arr > k_hi
+                out[mask_r] = v_hi + slope_r * (k_arr[mask_r] - k_hi)
+
+        return float(out[0]) if scalar else out
+
+    def adjust_wings(
+        self,
+        k_min_mult: float = 0.55,
+        k_max_mult: float = 1.65,
+        r_cont: float = 0.0,
+    ) -> "SABRSlice":
+        """
+        Determina âncoras de amortecimento nas asas onde a aproximação assintótica de Hagan
+        permanece livre de arbitragem borboleta e aplica extrapolação C1 limitada por Roger Lee.
+        """
+        t_eff = max(1e-8, self.T)
+        k_lo_cand = float(k_min_mult) * self.F
+        k_hi_cand = float(k_max_mult) * self.F
+        grid_l = np.linspace(k_lo_cand, 0.96 * self.F, 17)
+        grid_r = np.linspace(1.04 * self.F, k_hi_cand, 17)
+
+        def _is_bfly_ok(k_pts: np.ndarray) -> np.ndarray:
+            vols = np.asarray(self._raw_eval(k_pts), dtype=np.float64)
+            if self.vol_type == "normal":
+                df_r = math.exp(-float(r_cont) * t_eff)
+                calls = np.array([float(_cy_bachelier(self.F, float(k), df_r, t_eff, float(v), True)[0]) for k, v in zip(k_pts, vols)])
+            else:
+                calls = np.array([float(_cy_black76(self.F, float(k), float(r_cont), t_eff, float(v), True)[0]) for k, v in zip(k_pts, vols)])
+            if len(calls) < 3:
+                return np.ones(len(k_pts), dtype=bool)
+            dk = np.maximum(1e-12, np.diff(k_pts))
+            sec = np.diff(np.diff(calls) / dk)
+            ok = np.ones(len(k_pts), dtype=bool)
+            ok[1:-1] = sec >= -1e-10 * max(1.0, self.F)
+            return ok
+
+        ok_l = _is_bfly_ok(grid_l)
+        k_lo = float(grid_l[0])
+        for idx_i in range(len(grid_l) - 1, -1, -1):
+            if not ok_l[idx_i]:
+                k_lo = float(grid_l[min(len(grid_l) - 1, idx_i + 1)])
+                break
+
+        ok_r = _is_bfly_ok(grid_r)
+        k_hi = float(grid_r[-1])
+        for idx_i in range(len(grid_r)):
+            if not ok_r[idx_i]:
+                k_hi = float(grid_r[max(0, idx_i - 1)])
+                break
+
+        k_lo = min(k_lo, 0.95 * self.F)
+        k_hi = max(k_hi, 1.05 * self.F)
+        return SABRSlice(
+            alpha=self.alpha,
+            beta=self.beta,
+            rho=self.rho,
+            nu=self.nu,
+            F=self.F,
+            T=self.T,
+            vol_type=self.vol_type,
+            atm_vol=self.atm_vol,
+            wing_anchors=(k_lo, k_hi),
+        )
+
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        out = {
             "kind": "SABRSlice",
             "alpha": self.alpha,
             "beta": self.beta,
@@ -328,9 +506,13 @@ class SABRSlice:
             "vol_type": self.vol_type,
             "atm_vol": self.atm_vol,
         }
+        if self.wing_anchors is not None:
+            out["wing_anchors"] = [self.wing_anchors[0], self.wing_anchors[1]]
+        return out
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "SABRSlice":
+        wa = data.get("wing_anchors")
         return cls(
             alpha=float(data["alpha"]),
             beta=float(data["beta"]),
@@ -340,6 +522,7 @@ class SABRSlice:
             T=float(data["T"]),
             vol_type=str(data.get("vol_type", "lognormal")),
             atm_vol=float(data["atm_vol"]) if data.get("atm_vol") is not None else None,
+            wing_anchors=(float(wa[0]), float(wa[1])) if wa is not None else None,
         )
 
     @classmethod
@@ -869,11 +1052,15 @@ class VolatilitySurface:
 
     def wing_slope_check(self) -> Dict[str, object]:
         """
-        Verifica o limite de momentos de Lee (2004) nas asas das fatias SVI lognormais:
-            b * (1 + |rho|) <= 2, com b >= 0 e |rho| < 1.
+        Verifica o limite de momentos de Lee (2004) nas asas das fatias da superfície
+        segundo o modelo correspondente (`SVISlice`, `SABRSlice` ou `BloombergMixtureSurface`).
         """
+        if self._bbg_surface is not None:
+            return self._bbg_surface.adjust_wings()
+
         details = []
         all_ok = True
+        eps = 1e-3
         for du in self.dus:
             sl = self._slices.get(du) if self._slices else None
             if isinstance(sl, SVISlice):
@@ -882,12 +1069,126 @@ class VolatilitySurface:
                 all_ok = all_ok and ok
                 details.append({
                     "du": du,
+                    "model": "SVI",
                     "b": float(sl.b),
                     "rho": float(sl.rho),
                     "max_slope": max_slope,
                     "passed": ok,
                 })
+            elif isinstance(sl, SABRSlice):
+                t_eff = max(1e-8, sl.T)
+                k_lo = sl.wing_anchors[0] if sl.wing_anchors is not None else 0.5 * sl.F
+                k_hi = sl.wing_anchors[1] if sl.wing_anchors is not None else 1.8 * sl.F
+                v_lo = float(sl.implied_vol(k_lo))
+                v_lo_in = float(sl.implied_vol(k_lo * math.exp(eps)))
+                v_hi = float(sl.implied_vol(k_hi))
+                v_hi_in = float(sl.implied_vol(k_hi * math.exp(-eps)))
+                if sl.vol_type == "lognormal":
+                    sl_l = max(0.0, (v_lo * v_lo * t_eff - v_lo_in * v_lo_in * t_eff) / eps)
+                    sl_r = max(0.0, (v_hi * v_hi * t_eff - v_hi_in * v_hi_in * t_eff) / eps)
+                    max_s = max(sl_l, sl_r)
+                    ok = max_s <= 2.0 + 1e-6
+                else:
+                    sl_l = max(0.0, (v_lo - v_lo_in) / (eps * sl.F))
+                    sl_r = max(0.0, (v_hi - v_hi_in) / (eps * sl.F))
+                    max_s = max(sl_l, sl_r)
+                    ok = math.isfinite(max_s)
+                all_ok = all_ok and ok
+                details.append({
+                    "du": du,
+                    "model": "SABR",
+                    "slope_left": float(sl_l),
+                    "slope_right": float(sl_r),
+                    "max_slope": float(max_s),
+                    "wing_anchors": sl.wing_anchors,
+                    "passed": ok,
+                })
         return {"passed": all_ok, "slices": details}
+
+    def check_anchoring(
+        self,
+        tol: float = 1e-6,
+        forward_by_du: Optional[Union[float, Dict[int, float], Callable[[int], float]]] = None,
+    ) -> Dict[str, object]:
+        """Audita a aderência ATM em todas as fatias com ancoragem explícita."""
+        if self._bbg_surface is not None:
+            return self._bbg_surface.check_anchoring(tol=tol)
+
+        anchors = []
+        all_ok = True
+        for du in self.dus:
+            sl = self._slices.get(du) if self._slices else None
+            if hasattr(sl, "atm_vol") and getattr(sl, "atm_vol") is not None:
+                target = float(getattr(sl, "atm_vol"))
+                fwd = self._resolve_forward_for_du(du, forward_by_du)
+                if isinstance(sl, SVISlice):
+                    model_vol = float(sl.implied_vol(0.0))
+                else:
+                    k_eval = getattr(sl, "F", fwd) or 1.0
+                    model_vol = float(sl.implied_vol(k_eval))
+                err = abs(model_vol - target)
+                ok = err <= float(tol)
+                all_ok = all_ok and ok
+                anchors.append({
+                    "du": int(du),
+                    "target_atm_vol": target,
+                    "model_atm_vol": model_vol,
+                    "abs_error": err,
+                    "passed": ok,
+                })
+        return {"passed": all_ok, "anchors": anchors}
+
+    def repair_arbitrage(
+        self,
+        forward_by_du: Union[float, Dict[int, float], Callable[[int], float]],
+        r_cont_by_du: Union[float, Dict[int, float], Callable[[int], float]],
+        strikes: Optional[Union[Sequence[float], Dict[int, Sequence[float]]]] = None,
+        enforce_calendar: bool = True,
+        tol: float = 1e-8,
+    ) -> Dict[str, object]:
+        """
+        Executa diagnóstico e ajuste de asas seguindo o modelo de cada fatia (`SVISlice`,
+        `SABRSlice` ou `BloombergMixtureSurface`), preservando âncoras ATM e validando
+        monotonicidade temporal.
+        """
+        before = self.check_no_arbitrage(forward_by_du, r_cont_by_du, strikes=strikes, tol=tol)
+        if self._bbg_surface is not None:
+            wings_res = self._bbg_surface.adjust_wings()
+            after = self._bbg_surface.check_no_arbitrage(r_cont_by_du=r_cont_by_du, strikes=strikes, tol=tol)
+            return {"before": before, "after": after, "wings": wings_res}
+
+        def _res_r(du_val: int) -> float:
+            if callable(r_cont_by_du):
+                return float(r_cont_by_du(du_val))
+            if isinstance(r_cont_by_du, dict):
+                return float(r_cont_by_du[du_val])
+            return float(r_cont_by_du)
+
+        for du in self.dus:
+            sl = self._slices.get(du) if self._slices else None
+            if isinstance(sl, SVISlice):
+                self._slices[du] = sl.adjust_wings()
+            elif isinstance(sl, SABRSlice):
+                self._slices[du] = sl.adjust_wings(r_cont=_res_r(du))
+
+        if enforce_calendar and len(self.dus) >= 2:
+            prev_w_atm = None
+            for du in self.dus:
+                sl = self._slices.get(du)
+                if isinstance(sl, SVISlice):
+                    w_atm = float(sl.total_variance(0.0))
+                    if prev_w_atm is not None and w_atm < prev_w_atm - 1e-12:
+                        delta_w = (prev_w_atm - w_atm) + 1e-10
+                        new_atm = math.sqrt(max(1e-16, (w_atm + delta_w) / max(1e-8, sl.T))) if sl.atm_vol is not None else None
+                        self._slices[du] = SVISlice(
+                            sl.a + delta_w, sl.b, sl.rho, sl.m, sl.sigma, sl.T,
+                            vol_type=sl.vol_type, atm_vol=new_atm,
+                        )
+                        w_atm = prev_w_atm + 1e-10
+                    prev_w_atm = w_atm
+
+        after = self.check_no_arbitrage(forward_by_du, r_cont_by_du, strikes=strikes, tol=tol)
+        return {"before": before, "after": after, "wings": self.wing_slope_check()}
 
     def breeden_litzenberger_density(
         self,

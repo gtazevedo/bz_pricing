@@ -131,6 +131,33 @@ cdef class FlatCurve(Curve):
         cdef double rate = self.get_rate(1.0, 0.0)
         return np.full(n, rate, dtype=np.float64)
 
+    cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0:
+            return out
+        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef bint has_sec = (t_sec_arr is not None)
+        cdef const double[::1] t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64) if has_sec else None
+        cdef double rate = self.get_rate(1.0, 0.0)
+        cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
+        cdef int comp = self._compounding
+        cdef int freq = self._freq
+        cdef bint use_sec = (comp == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6)
+        cdef double[:] out_v = out
+        cdef Py_ssize_t i
+        cdef double tv, ts, t_eff
+        with nogil:
+            for i in range(n):
+                tv = t_c[i]
+                if tv <= 0.0:
+                    out_v[i] = 1.0
+                else:
+                    ts = t_sec_c[i] if has_sec else 0.0
+                    t_eff = ts if (ts > 0.0 and use_sec) else tv
+                    out_v[i] = discount_factor_c(rate, t_eff / basis, comp, freq, -1)
+        return out
+
     def __reduce__(self):
         return (
             type(self),
@@ -162,6 +189,28 @@ cdef class AdditiveCurve(Curve):
         
         return apply_precision_c(total, self._round_decimals, self._is_trunc)
 
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        if n == 0:
+            return np.empty(0, dtype=np.float64)
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.zeros(n, dtype=np.float64)
+        cdef double[:] out_v = out
+        cdef const double[::1] part_v
+        cdef Curve c
+        cdef Py_ssize_t i
+        for c in self._curves:
+            part_v = np.ascontiguousarray(c.get_rates(t_arr, t_sec_arr), dtype=np.float64)
+            with nogil:
+                for i in range(n):
+                    out_v[i] += part_v[i]
+        cdef int rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        if rd >= 0:
+            with nogil:
+                for i in range(n):
+                    out_v[i] = apply_precision_c(out_v[i], rd, is_tr)
+        return out
+
     def __reduce__(self):
         return (
             type(self),
@@ -183,6 +232,23 @@ cdef class MultiplicativeCurve(Curve):
         cdef double rate = self._scalar * self._curve.get_rate(t, t_sec)
         return apply_precision_c(rate, self._round_decimals, self._is_trunc)
 
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        if n == 0:
+            return np.empty(0, dtype=np.float64)
+        cdef np.ndarray[np.float64_t, ndim=1] base_arr = np.ascontiguousarray(self._curve.get_rates(t_arr, t_sec_arr), dtype=np.float64)
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef const double[::1] bv = base_arr
+        cdef double[:] ov = out
+        cdef double sc = self._scalar
+        cdef int rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef Py_ssize_t i
+        with nogil:
+            for i in range(n):
+                ov[i] = apply_precision_c(sc * bv[i], rd, is_tr)
+        return out
+
     def __reduce__(self):
         return (
             type(self),
@@ -201,9 +267,9 @@ cdef class SimpleCurve(Curve):
         if t_sec_nodes is not None and t_sec_nodes.shape[0] != t_nodes.shape[0]:
             raise ValueError("t_sec_nodes deve ter o mesmo tamanho que t_nodes se informado")
             
-        self._t_nodes = t_nodes
-        self._y_nodes = y_nodes
-        self._t_sec_nodes = t_sec_nodes
+        self._t_nodes = np.ascontiguousarray(t_nodes, dtype=np.float64)
+        self._y_nodes = np.ascontiguousarray(y_nodes, dtype=np.float64)
+        self._t_sec_nodes = np.ascontiguousarray(t_sec_nodes, dtype=np.float64) if t_sec_nodes is not None else None
         self._n_nodes = t_nodes.shape[0]
         self._interpolator = interpolator
         self._round_decimals = round_decimals
@@ -247,21 +313,53 @@ cdef class SimpleCurve(Curve):
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0 or self._n_nodes == 0:
             return out
+        if self._t_sec_nodes is None:
+            from bz_pricing.core.interpolators import FlatForward252LinearInterpolator, Interpolation360Interpolator
+            if isinstance(self._interpolator, (FlatForward252LinearInterpolator, Interpolation360Interpolator)):
+                raise ValueError("t_sec_nodes (DC) é obrigatório para interpolação ACT/360 secundária")
+        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef bint has_sec = (t_sec_arr is not None)
+        cdef const double[::1] t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64) if has_sec else None
         cdef const double * t_ptr = &self._t_nodes[0]
         cdef const double * y_ptr = &self._y_nodes[0]
         cdef const double * t_sec_ptr = &self._t_sec_nodes[0] if self._t_sec_nodes is not None else NULL
+        cdef const double * q_ptr = &t_c[0]
+        cdef const double * q_sec_ptr = &t_sec_c[0] if has_sec else NULL
+        cdef double[::1] out_v = out
+        cdef double * out_ptr = &out_v[0]
         cdef Interpolator interp = self._interpolator
         cdef int n_nodes = self._n_nodes
-        cdef bint has_sec = t_sec_arr is not None
         cdef int rd = self._round_decimals
         cdef bint is_tr = self._is_trunc
-        cdef Py_ssize_t i
-        cdef double ts, rate
-        for i in range(n):
-            ts = t_sec_arr[i] if has_sec else 0.0
-            rate = interp.interpolate(t_arr[i], t_ptr, y_ptr, n_nodes, ts, t_sec_ptr)
-            out[i] = apply_precision_c(rate, rd, is_tr)
+        with nogil:
+            interp.interpolate_batch_c(q_ptr, q_sec_ptr, n, t_ptr, y_ptr, n_nodes, t_sec_ptr, rd, is_tr, out_ptr)
         return out
+
+    cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef np.ndarray[np.float64_t, ndim=1] rates_arr = self.get_rates(t_arr, t_sec_arr)
+        cdef Py_ssize_t n = rates_arr.shape[0]
+        if n == 0:
+            return rates_arr
+        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef bint has_sec = (t_sec_arr is not None)
+        cdef const double[::1] t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64) if has_sec else None
+        cdef double[::1] out_v = rates_arr
+        cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
+        cdef int comp = self._compounding
+        cdef int freq = self._freq
+        cdef bint use_sec = (comp == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6)
+        cdef Py_ssize_t i
+        cdef double tv, ts, t_eff
+        with nogil:
+            for i in range(n):
+                tv = t_c[i]
+                if tv <= 0.0:
+                    out_v[i] = 1.0
+                else:
+                    ts = t_sec_c[i] if has_sec else 0.0
+                    t_eff = ts if (ts > 0.0 and use_sec) else tv
+                    out_v[i] = discount_factor_c(out_v[i], t_eff / basis, comp, freq, -1)
+        return rates_arr
 
     @property
     def t_nodes(self):
@@ -308,9 +406,9 @@ cdef class ComplexCurve(Curve):
         if t_nodes.shape[0] != y_nodes.shape[0]:
             raise ValueError("t_nodes e y_nodes devem ter o mesmo tamanho")
         
-        self._t_nodes = t_nodes
-        self._y_nodes = y_nodes
-        self._t_sec_nodes = t_sec_nodes
+        self._t_nodes = np.ascontiguousarray(t_nodes, dtype=np.float64)
+        self._y_nodes = np.ascontiguousarray(y_nodes, dtype=np.float64)
+        self._t_sec_nodes = np.ascontiguousarray(t_sec_nodes, dtype=np.float64) if t_sec_nodes is not None else None
         self._n_nodes = t_nodes.shape[0]
         self._interpolators = interpolators
         self._round_decimals = round_decimals
@@ -349,6 +447,52 @@ cdef class ComplexCurve(Curve):
             rate = interp.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
         
         return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0 or self._n_nodes == 0:
+            return out
+        cdef double[::1] out_v = out
+        cdef Py_ssize_t k
+        if self._n_nodes <= 1:
+            for k in range(n):
+                out_v[k] = apply_precision_c(self._y_nodes[0], self._round_decimals, self._is_trunc)
+            return out
+        cdef const double * t_ptr = &self._t_nodes[0]
+        cdef const double * y_ptr = &self._y_nodes[0]
+        cdef const double * t_sec_ptr = &self._t_sec_nodes[0] if self._t_sec_nodes is not None else NULL
+        cdef bint has_sec = t_sec_arr is not None
+        cdef int n_nodes = self._n_nodes
+        cdef int rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef int i, lo, hi, mid
+        cdef double tv, ts, rate
+        cdef Interpolator interp
+        for k in range(n):
+            tv = t_arr[k]
+            ts = t_sec_arr[k] if has_sec else 0.0
+            if tv <= t_ptr[0]:
+                interp = <Interpolator>self._interpolators[0]
+            elif tv >= t_ptr[n_nodes - 1]:
+                interp = <Interpolator>self._interpolators[n_nodes - 2]
+            else:
+                lo = 0
+                hi = n_nodes - 2
+                i = 0
+                while lo <= hi:
+                    mid = (lo + hi) >> 1
+                    if tv < t_ptr[mid]:
+                        hi = mid - 1
+                    elif tv > t_ptr[mid + 1]:
+                        lo = mid + 1
+                    else:
+                        i = mid
+                        break
+                interp = <Interpolator>self._interpolators[i]
+            rate = interp.interpolate(tv, t_ptr, y_ptr, n_nodes, ts, t_sec_ptr)
+            out_v[k] = apply_precision_c(rate, rd, is_tr)
+        return out
 
     @property
     def t_nodes(self):
@@ -396,6 +540,24 @@ cdef class InflationCurve(Curve):
         
         cdef double rate = ((1.0 + pre_rate) / (1.0 + dap_rate)) - 1.0
         return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        if n == 0:
+            return np.empty(0, dtype=np.float64)
+        cdef const double[::1] pre_v = np.ascontiguousarray(self._nominal_curve.get_rates(t_arr, t_sec_arr), dtype=np.float64)
+        cdef const double[::1] dap_v = np.ascontiguousarray(self._real_curve.get_rates(t_arr, t_sec_arr), dtype=np.float64)
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef double[::1] out_v = out
+        cdef int rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef Py_ssize_t i
+        cdef double rate
+        with nogil:
+            for i in range(n):
+                rate = ((1.0 + pre_v[i]) / (1.0 + dap_v[i])) - 1.0
+                out_v[i] = apply_precision_c(rate, rd, is_tr)
+        return out
 
     def __reduce__(self):
         return (
@@ -514,6 +676,22 @@ cdef class SpreadCurve(Curve):
         cdef double r_b = self._curve_b.get_rate(t, t_sec)
         cdef double rate = r_a - r_b
         return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        if n == 0:
+            return np.empty(0, dtype=np.float64)
+        cdef const double[::1] a_v = np.ascontiguousarray(self._curve_a.get_rates(t_arr, t_sec_arr), dtype=np.float64)
+        cdef const double[::1] b_v = np.ascontiguousarray(self._curve_b.get_rates(t_arr, t_sec_arr), dtype=np.float64)
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef double[::1] out_v = out
+        cdef int rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef Py_ssize_t i
+        with nogil:
+            for i in range(n):
+                out_v[i] = apply_precision_c(a_v[i] - b_v[i], rd, is_tr)
+        return out
 
     def __reduce__(self):
         return (
@@ -733,6 +911,50 @@ cdef class NelsonSiegelCurve(Curve):
         cdef double z_c = _eval_svensson_zero_cont(tau, self._beta0, self._beta1, self._beta2, 0.0, self._lambda1, 1.0)
         return exp(-z_c * tau)
 
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0:
+            return out
+        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef double[::1] out_v = out
+        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, l1 = self._lambda1
+        cdef double inv_basis = 1.0 / self._day_count_basis
+        cdef int comp = self._compounding, freq = self._freq, rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef Py_ssize_t i
+        cdef double tv, tau, z_c, rate
+        with nogil:
+            for i in range(n):
+                tv = t_c[i]
+                tau = (tv if tv > 1e-8 else 1e-8) * inv_basis
+                z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, 0.0, l1, 1.0)
+                rate = _cont_to_target_rate(z_c, tau, comp, freq)
+                out_v[i] = apply_precision_c(rate, rd, is_tr)
+        return out
+
+    cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0:
+            return out
+        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef double[::1] out_v = out
+        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, l1 = self._lambda1
+        cdef double inv_basis = 1.0 / self._day_count_basis
+        cdef Py_ssize_t i
+        cdef double tv, tau, z_c
+        with nogil:
+            for i in range(n):
+                tv = t_c[i]
+                if tv <= 0.0:
+                    out_v[i] = 1.0
+                else:
+                    tau = tv * inv_basis
+                    z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, 0.0, l1, 1.0)
+                    out_v[i] = exp(-z_c * tau)
+        return out
+
     @classmethod
     def fit(
         cls,
@@ -841,6 +1063,52 @@ cdef class SvenssonCurve(Curve):
             tau, self._beta0, self._beta1, self._beta2, self._beta3, self._lambda1, self._lambda2
         )
         return exp(-z_c * tau)
+
+    cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0:
+            return out
+        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef double[::1] out_v = out
+        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, b3 = self._beta3
+        cdef double l1 = self._lambda1, l2 = self._lambda2
+        cdef double inv_basis = 1.0 / self._day_count_basis
+        cdef int comp = self._compounding, freq = self._freq, rd = self._round_decimals
+        cdef bint is_tr = self._is_trunc
+        cdef Py_ssize_t i
+        cdef double tv, tau, z_c, rate
+        with nogil:
+            for i in range(n):
+                tv = t_c[i]
+                tau = (tv if tv > 1e-8 else 1e-8) * inv_basis
+                z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
+                rate = _cont_to_target_rate(z_c, tau, comp, freq)
+                out_v[i] = apply_precision_c(rate, rd, is_tr)
+        return out
+
+    cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0:
+            return out
+        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef double[::1] out_v = out
+        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, b3 = self._beta3
+        cdef double l1 = self._lambda1, l2 = self._lambda2
+        cdef double inv_basis = 1.0 / self._day_count_basis
+        cdef Py_ssize_t i
+        cdef double tv, tau, z_c
+        with nogil:
+            for i in range(n):
+                tv = t_c[i]
+                if tv <= 0.0:
+                    out_v[i] = 1.0
+                else:
+                    tau = tv * inv_basis
+                    z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
+                    out_v[i] = exp(-z_c * tau)
+        return out
 
     @classmethod
     def fit(
@@ -1270,6 +1538,27 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         cdef double y_c = (r_c * tau_eff - log(fmax(1e-12, fwd) / self._spot_price)) / tau_eff
         cdef double rate = _cont_to_target_rate(y_c, tau_eff, self._compounding, 1)
         return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+
+    cpdef double cumulative_dividend_yield(self, double t, double t_sec=0.0) except *:
+        """Retorna o dividend yield acumulado integral(0..t) q(u) du = r_c*tau - ln(F(t)/S0)."""
+        if t <= 0.0:
+            return 0.0
+        cdef double tau = t / self._day_count_basis
+        cdef double fwd = self.forward_price(t, t_sec)
+        cdef double r_c = self._get_pre_cont(t, t_sec, tau)
+        return r_c * tau - log(fmax(1e-12, fwd) / self._spot_price)
+
+    cpdef cumulative_dividend_yields(self, const double[:] t_arr, const double[:] t_sec_arr=None):
+        """Avalia em lote o dividend yield acumulado integral(0..t) q(u) du sobre `t_arr`."""
+        cdef Py_ssize_t n = t_arr.shape[0]
+        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        cdef Py_ssize_t i
+        cdef bint has_sec = t_sec_arr is not None
+        cdef double ts
+        for i in range(n):
+            ts = t_sec_arr[i] if has_sec else 0.0
+            out[i] = self.cumulative_dividend_yield(t_arr[i], ts)
+        return out
 
     cpdef double cash_dividend_pv(self, double t, double t_sec=0.0) except *:
         """Valor presente acumulado de dividendos + carrego líquido até a maturidade `t`."""

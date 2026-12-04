@@ -45,8 +45,9 @@ class ShiftedSABRSlice:
         self.shift = float(shift)
         self.vol_type = _normalize_vol_type(vol_type)
         self.atm_vol = float(atm_vol) if atm_vol is not None else None
+        self.wing_anchors: Optional[Tuple[float, float]] = None
 
-    def implied_vol(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
+    def _raw_implied_vol(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
         is_norm = self.vol_type == "normal"
         if isinstance(K, np.ndarray):
             return _cy_sabr_shifted_vec(
@@ -73,6 +74,72 @@ class ShiftedSABRSlice:
                 is_norm,
             )
         )
+
+    def implied_vol(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
+        if self.wing_anchors is None:
+            return self._raw_implied_vol(K)
+        sp_lo, sp_hi = self.wing_anchors
+        k_lo = self.F + sp_lo
+        k_hi = self.F + sp_hi
+        scalar = np.isscalar(K)
+        k_arr = np.atleast_1d(np.asarray(K, dtype=np.float64))
+        out = np.asarray(self._raw_implied_vol(k_arr), dtype=np.float64).copy()
+        eps = 1e-4
+        if np.any(k_arr < k_lo):
+            v_lo = float(self._raw_implied_vol(k_lo))
+            v_lo_in = float(self._raw_implied_vol(k_lo + eps))
+            sl_l = max(0.0, (v_lo - v_lo_in) / eps)
+            m_l = k_arr < k_lo
+            out[m_l] = np.maximum(1e-8, v_lo + sl_l * (k_lo - k_arr[m_l]))
+        if np.any(k_arr > k_hi):
+            v_hi = float(self._raw_implied_vol(k_hi))
+            v_hi_in = float(self._raw_implied_vol(k_hi - eps))
+            sl_r = max(0.0, (v_hi - v_hi_in) / eps)
+            m_r = k_arr > k_hi
+            out[m_r] = np.maximum(1e-8, v_hi + sl_r * (k_arr[m_r] - k_hi))
+        return float(out[0]) if scalar else out
+
+    def adjust_wings(self, max_spread_bps: float = 250.0, df: float = 1.0) -> "ShiftedSABRSlice":
+        """Amortece asas extremas do Shifted-SABR para eliminar convexidade borboleta negativa."""
+        max_sp = float(max_spread_bps) * 1e-4
+        sp_l = np.linspace(-max_sp, -0.001, 21)
+        sp_r = np.linspace(0.001, max_sp, 21)
+        sp_lo = -max_sp
+        sp_hi = max_sp
+        if len(sp_l) >= 3:
+            c_l = np.array([float(_cy_bachelier(self.F, self.F + float(s), df, self.T, float(self._raw_implied_vol(self.F + float(s))), True)[0]) for s in sp_l])
+            d2_l = np.diff(c_l, 2)
+            for idx_i in range(len(d2_l) - 1, -1, -1):
+                if d2_l[idx_i] < -1e-10:
+                    sp_lo = float(sp_l[min(len(sp_l) - 1, idx_i + 2)])
+                    break
+        if len(sp_r) >= 3:
+            c_r = np.array([float(_cy_bachelier(self.F, self.F + float(s), df, self.T, float(self._raw_implied_vol(self.F + float(s))), True)[0]) for s in sp_r])
+            d2_r = np.diff(c_r, 2)
+            for idx_i in range(len(d2_r)):
+                if d2_r[idx_i] < -1e-10:
+                    sp_hi = float(sp_r[max(0, idx_i)])
+                    break
+        out = ShiftedSABRSlice(
+            self.alpha, self.beta, self.rho, self.nu, self.F, self.T,
+            shift=self.shift, vol_type=self.vol_type, atm_vol=self.atm_vol,
+        )
+        out.wing_anchors = (min(sp_lo, -0.002), max(sp_hi, 0.002))
+        return out
+
+    def check_anchoring(self, tol: float = 1e-6) -> Dict[str, Any]:
+        """Verifica se a volatilidade ATM da fatia corresponde à âncora ATM declarada."""
+        model_atm = float(self.implied_vol(self.F))
+        if self.atm_vol is None:
+            return {"anchored": False, "model_atm_vol": model_atm, "target_atm_vol": None, "abs_error": 0.0, "passed": True}
+        err = abs(model_atm - self.atm_vol)
+        return {
+            "anchored": True,
+            "model_atm_vol": model_atm,
+            "target_atm_vol": float(self.atm_vol),
+            "abs_error": err,
+            "passed": err <= float(tol),
+        }
 
     def implied_vol_spread(self, strike_spread: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
         """Avalia a volatilidade implícita para deslocamento aditivo `strike_spread = K - F`."""
@@ -590,6 +657,22 @@ class SOFRCapletVolSurface:
             "calendar_violations": cal_v,
         }
 
+    def check_anchoring(self, tol: float = 1e-6) -> Dict[str, Any]:
+        """Audita a aderência ATM em todas as fatias de caplets SOFR."""
+        rows = []
+        all_ok = True
+        for e in self.expiries:
+            res = self.slices[e].check_anchoring(tol=tol)
+            all_ok = all_ok and bool(res["passed"])
+            rows.append({"expiry": float(e), **res})
+        return {"passed": all_ok, "slices": rows}
+
+    def adjust_wings(self, max_spread_bps: float = 250.0, df: float = 1.0) -> Dict[str, Any]:
+        """Aplica amortecimento consistente de asas às fatias Shifted-SABR de caplets."""
+        for e in self.expiries:
+            self.slices[e] = self.slices[e].adjust_wings(max_spread_bps=max_spread_bps, df=df)
+        return self.check_no_arbitrage(df=df)
+
 
 class SOFRSwaptionVolCube:
     """
@@ -780,3 +863,19 @@ class SOFRSwaptionVolCube:
             "butterfly_violations": bfly_v,
             "calendar_violations": cal_v,
         }
+
+    def check_anchoring(self, tol: float = 1e-6) -> Dict[str, Any]:
+        """Audita a aderência ATM em todas as células (expiry, tenor) do cubo SOFR."""
+        rows = []
+        all_ok = True
+        for (e, tn), sl in sorted(self.grid.items()):
+            res = sl.check_anchoring(tol=tol)
+            all_ok = all_ok and bool(res["passed"])
+            rows.append({"expiry": float(e), "tenor": float(tn), **res})
+        return {"passed": all_ok, "slices": rows}
+
+    def adjust_wings(self, max_spread_bps: float = 250.0, df: float = 1.0) -> Dict[str, Any]:
+        """Aplica amortecimento consistente de asas às fatias do cubo SOFR."""
+        for key in list(self.grid.keys()):
+            self.grid[key] = self.grid[key].adjust_wings(max_spread_bps=max_spread_bps, df=df)
+        return self.check_no_arbitrage(df=df)
