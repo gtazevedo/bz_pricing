@@ -881,11 +881,14 @@ cdef class FlatForward252LinearInterpolator(Interpolator):
             return
         if n_nodes == 1:
             for k in range(n):
-                out[k] = apply_precision_c(y_nodes[0], round_decimals, is_trunc)
+                out[k] = y_nodes[0]
+            _apply_precision_batch_c(out, n, round_decimals, is_trunc)
             return
 
-        cdef double *ln_f = <double *>malloc(n_nodes * sizeof(double))
-        cdef double *inv_dt = <double *>malloc((n_nodes - 1) * sizeof(double))
+        cdef double stack_ln[64]
+        cdef double stack_idt[64]
+        cdef double *ln_f = &stack_ln[0] if n_nodes <= 64 else <double *>malloc(n_nodes * sizeof(double))
+        cdef double *inv_dt = &stack_idt[0] if n_nodes <= 64 else <double *>malloc((n_nodes - 1) * sizeof(double))
         cdef int i, idx
         cdef int last_idx = 0
         cdef int ex_l = self._extrap_left
@@ -919,18 +922,18 @@ cdef class FlatForward252LinearInterpolator(Interpolator):
                             if ts == 0.0:
                                 ts = 1.0
                         val = fwd_m1 * (360.0 / ts)
-                    out[k] = apply_precision_c(val, round_decimals, is_trunc)
-                free(ln_f)
-                free(inv_dt)
+                    out[k] = val
+                if n_nodes > 64:
+                    free(ln_f); free(inv_dt)
+                _apply_precision_batch_c(out, n, round_decimals, is_trunc)
                 return
-        if ln_f != NULL:
-            free(ln_f)
-        if inv_dt != NULL:
-            free(inv_dt)
+        if n_nodes > 64:
+            if ln_f != NULL: free(ln_f)
+            if inv_dt != NULL: free(inv_dt)
         cdef double t_s
         for k in range(n):
             t_s = t_sec_arr[k] if t_sec_arr != NULL else 0.0
-            out[k] = apply_precision_c(self.interpolate_c(t_arr[k], t_nodes, y_nodes, n_nodes, t_s, t_sec_nodes), round_decimals, is_trunc)
+            out[k] = apply_precision_inline_c(self.interpolate_c(t_arr[k], t_nodes, y_nodes, n_nodes, t_s, t_sec_nodes), round_decimals, is_trunc)
 
 
 cdef class Interpolation360Interpolator(Interpolator):
@@ -980,12 +983,16 @@ cdef class Interpolation360Interpolator(Interpolator):
             return
         if n_nodes == 1:
             for k in range(n):
-                out[k] = apply_precision_c(y_nodes[0], round_decimals, is_trunc)
+                out[k] = y_nodes[0]
+            _apply_precision_batch_c(out, n, round_decimals, is_trunc)
             return
 
-        cdef double *ln_f = <double *>malloc(n_nodes * sizeof(double))
-        cdef double *inv_dt = <double *>malloc((n_nodes - 1) * sizeof(double))
-        cdef double *inv_dc = <double *>malloc((n_nodes - 1) * sizeof(double))
+        cdef double stack_ln[64]
+        cdef double stack_idt[64]
+        cdef double stack_idc[64]
+        cdef double *ln_f = &stack_ln[0] if n_nodes <= 64 else <double *>malloc(n_nodes * sizeof(double))
+        cdef double *inv_dt = &stack_idt[0] if n_nodes <= 64 else <double *>malloc((n_nodes - 1) * sizeof(double))
+        cdef double *inv_dc = &stack_idc[0] if n_nodes <= 64 else <double *>malloc((n_nodes - 1) * sizeof(double))
         cdef int i, idx
         cdef int last_idx = 0
         cdef int ex_l = self._extrap_left
@@ -1021,21 +1028,19 @@ cdef class Interpolation360Interpolator(Interpolator):
                             w_dc = (ts - t_sec_nodes[idx]) * inv_dc[idx]
                             fwd_m1 = exp(ln_f[idx] + (ln_f[idx + 1] - ln_f[idx]) * w_dc) - 1.0
                             val = fwd_m1 * (360.0 / ts)
-                    out[k] = apply_precision_c(val, round_decimals, is_trunc)
-                free(ln_f)
-                free(inv_dt)
-                free(inv_dc)
+                    out[k] = val
+                if n_nodes > 64:
+                    free(ln_f); free(inv_dt); free(inv_dc)
+                _apply_precision_batch_c(out, n, round_decimals, is_trunc)
                 return
-        if ln_f != NULL:
-            free(ln_f)
-        if inv_dt != NULL:
-            free(inv_dt)
-        if inv_dc != NULL:
-            free(inv_dc)
+        if n_nodes > 64:
+            if ln_f != NULL: free(ln_f)
+            if inv_dt != NULL: free(inv_dt)
+            if inv_dc != NULL: free(inv_dc)
         cdef double t_s
         for k in range(n):
             t_s = t_sec_arr[k] if t_sec_arr != NULL else 0.0
-            out[k] = apply_precision_c(self.interpolate_c(t_arr[k], t_nodes, y_nodes, n_nodes, t_s, t_sec_nodes), round_decimals, is_trunc)
+            out[k] = apply_precision_inline_c(self.interpolate_c(t_arr[k], t_nodes, y_nodes, n_nodes, t_s, t_sec_nodes), round_decimals, is_trunc)
 
 
 cdef class Linear360Interpolator(Interpolator):
@@ -1088,13 +1093,17 @@ cdef class Linear360Interpolator(Interpolator):
             return
         if n_nodes == 1:
             for k in range(n):
-                out[k] = apply_precision_c(y_nodes[0], round_decimals, is_trunc)
+                out[k] = y_nodes[0]
+            _apply_precision_batch_c(out, n, round_decimals, is_trunc)
             return
 
         cdef const double *dc_nodes = t_sec_nodes if t_sec_nodes != NULL else t_nodes
-        cdef double *f_nodes = <double *>malloc(n_nodes * sizeof(double))
-        cdef double *inv_dt = <double *>malloc((n_nodes - 1) * sizeof(double))
-        cdef double *inv_dc = <double *>malloc((n_nodes - 1) * sizeof(double))
+        cdef double stack_f[64]
+        cdef double stack_idt[64]
+        cdef double stack_idc[64]
+        cdef double *f_nodes = &stack_f[0] if n_nodes <= 64 else <double *>malloc(n_nodes * sizeof(double))
+        cdef double *inv_dt = &stack_idt[0] if n_nodes <= 64 else <double *>malloc((n_nodes - 1) * sizeof(double))
+        cdef double *inv_dc = &stack_idc[0] if n_nodes <= 64 else <double *>malloc((n_nodes - 1) * sizeof(double))
         cdef int i, idx
         cdef int last_idx = 0
         cdef int ex_l = self._extrap_left
@@ -1127,21 +1136,19 @@ cdef class Linear360Interpolator(Interpolator):
                             ts = 1.0
                         fwd = f_nodes[idx] + (f_nodes[idx + 1] - f_nodes[idx]) * ((ts - dc1) * inv_dc[idx])
                         val = (fwd * 360.0) / ts
-                out[k] = apply_precision_c(val, round_decimals, is_trunc)
-            free(f_nodes)
-            free(inv_dt)
-            free(inv_dc)
+                out[k] = val
+            if n_nodes > 64:
+                free(f_nodes); free(inv_dt); free(inv_dc)
+            _apply_precision_batch_c(out, n, round_decimals, is_trunc)
             return
-        if f_nodes != NULL:
-            free(f_nodes)
-        if inv_dt != NULL:
-            free(inv_dt)
-        if inv_dc != NULL:
-            free(inv_dc)
+        if n_nodes > 64:
+            if f_nodes != NULL: free(f_nodes)
+            if inv_dt != NULL: free(inv_dt)
+            if inv_dc != NULL: free(inv_dc)
         cdef double t_s
         for k in range(n):
             t_s = t_sec_arr[k] if t_sec_arr != NULL else 0.0
-            out[k] = apply_precision_c(self.interpolate_c(t_arr[k], t_nodes, y_nodes, n_nodes, t_s, t_sec_nodes), round_decimals, is_trunc)
+            out[k] = apply_precision_inline_c(self.interpolate_c(t_arr[k], t_nodes, y_nodes, n_nodes, t_s, t_sec_nodes), round_decimals, is_trunc)
 
 
 cdef class PriceInterpolator(Interpolator):

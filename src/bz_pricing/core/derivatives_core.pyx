@@ -4,6 +4,7 @@
 # cython: cdivision=True
 
 from libc.math cimport exp, log, pow, round
+from libc.stdlib cimport malloc, free
 import numpy as np
 cimport numpy as np
 
@@ -389,12 +390,32 @@ cpdef np.ndarray price_di1_scenarios_batch(
     cdef Py_ssize_t n_scen = rate_shifts.shape[0]
     cdef Py_ssize_t n_inst = base_rates.shape[0]
     cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    if n_scen == 0 or n_inst == 0:
+        return out_mat
     cdef double[:, ::1] out_v = out_mat
+    cdef double stack_tau[256]
+    cdef double *tau_arr = &stack_tau[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if tau_arr == NULL:
+        raise MemoryError("Falha ao alocar tau_arr em price_di1_scenarios_batch.")
     cdef Py_ssize_t s, j
+    cdef double r_eff, r_p1, pu, inv_252 = 1.0 / 252.0
     with nogil:
+        for j in range(n_inst):
+            tau_arr[j] = dus[j] * inv_252 if dus[j] > 0 else 0.0
         for s in range(n_scen):
             for j in range(n_inst):
-                out_v[s, j] = pu_di1(base_rates[j] + rate_shifts[s, j], dus[j], True) * qty[j]
+                if dus[j] <= 0:
+                    out_v[s, j] = 100000.0 * qty[j]
+                else:
+                    r_eff = base_rates[j] + rate_shifts[s, j]
+                    r_p1 = 1.0 + r_eff
+                    if r_p1 > 1e-12:
+                        pu = round((100000.0 * exp(-tau_arr[j] * log(r_p1))) * 100.0) / 100.0
+                    else:
+                        pu = pu_di1(r_eff, dus[j], True)
+                    out_v[s, j] = pu * qty[j]
+    if n_inst > 256:
+        free(tau_arr)
     return out_mat
 
 
@@ -416,34 +437,80 @@ cpdef np.ndarray price_sofr_futures_scenarios_batch(
     cdef Py_ssize_t n_scen = rate_shifts.shape[0]
     cdef Py_ssize_t n_inst = t1_arr.shape[0]
     cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    if n_scen == 0 or n_inst == 0:
+        return out_mat
     cdef double[:, ::1] out_v = out_mat
+    cdef double stack_tau[256]
+    cdef double stack_inv_tau[256]
+    cdef double stack_br[256]
+    cdef double stack_ca[256]
+    cdef double stack_inv_d[256]
+    cdef double *tau_eff_arr = &stack_tau[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *inv_tau_arr = &stack_inv_tau[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *base_ratio_arr = &stack_br[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *ca_const_arr = &stack_ca[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *inv_delta_arr = &stack_inv_d[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double stack_scale[256]
+    cdef double *scale_arr = &stack_scale[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if (tau_eff_arr == NULL or inv_tau_arr == NULL or base_ratio_arr == NULL or
+            ca_const_arr == NULL or inv_delta_arr == NULL or scale_arr == NULL):
+        if n_inst > 256:
+            free(tau_eff_arr); free(inv_tau_arr); free(base_ratio_arr)
+            free(ca_const_arr); free(inv_delta_arr); free(scale_arr)
+        raise MemoryError("Falha ao alocar buffers em price_sofr_futures_scenarios_batch.")
+
     cdef Py_ssize_t s, j
-    cdef double t1, t2, tau, df_s_raw, df_e_base, df_s_eff, denom, df_e, ratio, base_r, ca, r_fut, scale_j
+    cdef double t1, t2, t1_p, delta, tau, df_s_raw, df_e_base, denom, df_e, ratio, base_r, ca, z_j
     with nogil:
+        for j in range(n_inst):
+            t1 = t1_arr[j]
+            t2 = t2_arr[j]
+            tau = tau_arr[j]
+            if tau <= 1e-12:
+                tau = 1e-12
+            tau_eff_arr[j] = tau
+            inv_tau_arr[j] = 1.0 / tau
+            df_s_raw = df_start_arr[j]
+            df_e_base = df_end_arr[j] if df_end_arr[j] > 1e-15 else 1e-15
+            base_ratio_arr[j] = df_s_raw / df_e_base
+            scale_arr[j] = multipliers[j] * qty_arr[j]
+            if is_sr1_arr[j]:
+                ca_const_arr[j] = sr1_arithmetic_convexity_adj(t1, t2, sigma_n_arr[j], mean_reversion)
+                inv_delta_arr[j] = 0.0
+            else:
+                t1_p = t1 if t1 > 0.0 else 0.0
+                delta = t2 - t1_p
+                if delta > 0.0 and sigma_n_arr[j] > 0.0:
+                    z_j = sofr_convexity_z_hw(t1_p, t2, sigma_n_arr[j], mean_reversion, True)
+                    ca_const_arr[j] = exp(z_j) - 1.0
+                    inv_delta_arr[j] = 1.0 / delta
+                else:
+                    ca_const_arr[j] = 0.0
+                    inv_delta_arr[j] = 0.0
+
         for s in range(n_scen):
             for j in range(n_inst):
-                t1 = t1_arr[j]
-                t2 = t2_arr[j]
-                tau = tau_arr[j]
-                if tau <= 1e-12:
-                    tau = 1e-12
+                tau = tau_eff_arr[j]
                 df_s_raw = df_start_arr[j]
-                df_e_base = df_end_arr[j] if df_end_arr[j] > 1e-15 else 1e-15
-                denom = (df_s_raw / df_e_base) + rate_shifts[s, j] * tau
+                denom = base_ratio_arr[j] + rate_shifts[s, j] * tau
                 if denom < 1e-12:
                     denom = 1e-12
                 df_e = df_s_raw / denom
                 if df_e < 1e-15:
                     df_e = 1e-15
-                df_s_eff = df_s_raw if t1 > 0.0 else accrued_arr[j]
-                ratio = df_s_eff / df_e
-                if is_sr1_arr[j]:
-                    base_r = log(ratio if ratio > 1e-12 else 1e-12) / tau
-                    ca = sr1_arithmetic_convexity_adj(t1, t2, sigma_n_arr[j], mean_reversion)
+                if t1_arr[j] > 0.0:
+                    ratio = df_s_raw / df_e
                 else:
-                    base_r = (ratio - 1.0) / tau
-                    ca = sofr_convexity_adjustment_hw(t1, t2, sigma_n_arr[j], mean_reversion, base_r, True, False)
-                r_fut = base_r + ca
-                scale_j = multipliers[j] * qty_arr[j]
-                out_v[s, j] = (100.0 * (1.0 - r_fut)) * scale_j
+                    ratio = accrued_arr[j] / df_e
+                if is_sr1_arr[j]:
+                    base_r = log(ratio if ratio > 1e-12 else 1e-12) * inv_tau_arr[j]
+                    ca = ca_const_arr[j]
+                else:
+                    base_r = (ratio - 1.0) * inv_tau_arr[j]
+                    ca = (base_r + inv_delta_arr[j]) * ca_const_arr[j]
+                out_v[s, j] = (100.0 * (1.0 - (base_r + ca))) * scale_arr[j]
+
+    if n_inst > 256:
+        free(tau_eff_arr); free(inv_tau_arr); free(base_ratio_arr)
+        free(ca_const_arr); free(inv_delta_arr); free(scale_arr)
     return out_mat

@@ -134,6 +134,7 @@ def _run_fi_scenarios_molecule(
     totals: np.ndarray,
     s0: int,
     s1: int,
+    shift_group_ids: Optional[np.ndarray] = None,
 ) -> None:
     """Executa reprecificação CSR `nogil` para uma molécula `[s0:s1]` de cenários."""
     sub_mat, sub_tot = price_cashflow_matrix_scenarios_csr(
@@ -152,6 +153,8 @@ def _run_fi_scenarios_molecule(
         bond_shifts_chunk,
         portfolio.post_scales,
         portfolio.final_truncs,
+        None,
+        shift_group_ids,
     )
     pv_mat[s0:s1, :] = sub_mat
     totals[s0:s1] = sub_tot
@@ -686,6 +689,25 @@ class CompiledFixedIncomePortfolio:
                                 bond_shifts_mat[:, k_tk] += sp_base
                                 applied_mask[k_tk] = True
                             bond_shifts_mat[:, k_tk] += sp_vec
+            shift_group_ids: Optional[np.ndarray] = None
+            if n_b >= 32:
+                active_c_keys = set(scen_set.curve_shifts.keys()) if scen_set.curve_shifts else set()
+                active_s_keys = set(scen_set.spread_shifts.keys()) if scen_set.spread_shifts else set()
+                gid_map: Dict[Tuple[Any, ...], int] = {}
+                g_ids = np.empty(n_b, dtype=np.int32)
+                for k in range(n_b):
+                    ck = self.curve_keys[k] if self.curve_keys[k] in active_c_keys else None
+                    crk = self.credit_keys[k] if (self.credit_keys[k] in active_s_keys) else None
+                    tk_k = self.tickers[k] if (crk is None and self.tickers[k] in active_s_keys) else None
+                    cred_flag = bool(self.is_credit[k]) if has_sp_base else False
+                    g_key = (ck, crk, tk_k, cred_flag)
+                    gid = gid_map.get(g_key)
+                    if gid is None:
+                        gid = len(gid_map)
+                        gid_map[g_key] = gid
+                    g_ids[k] = gid
+                if len(gid_map) < n_b:
+                    shift_group_ids = g_ids
             bond_shifts_c = np.ascontiguousarray(bond_shifts_mat, dtype=np.float64)
             workers = resolve_num_threads(n_jobs)
             if workers > 1 and (m >= 128 or m * n_b >= 10_000):
@@ -701,6 +723,7 @@ class CompiledFixedIncomePortfolio:
                         "totals": totals,
                         "s0": int(parts[i - 1]),
                         "s1": int(parts[i]),
+                        "shift_group_ids": shift_group_ids,
                     }
                     for i in range(1, len(parts))
                     if parts[i] > parts[i - 1]
@@ -723,6 +746,8 @@ class CompiledFixedIncomePortfolio:
                     bond_shifts_c,
                     self.post_scales,
                     self.final_truncs,
+                    None,
+                    shift_group_ids,
                 )
 
         return {

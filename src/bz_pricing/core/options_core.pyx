@@ -155,6 +155,30 @@ cdef void _bsm_core(
     out_volga[0] = out_vega[0] * d1 * d2 / sigma
 
 
+cdef inline double _bsm_price_only_c(
+    double S,
+    double K,
+    double r,
+    double T,
+    double sqrt_T,
+    double df_q,
+    double sigma,
+    bint is_call,
+) noexcept nogil:
+    if T <= 0.0 or sigma <= 0.0 or S <= 0.0 or K <= 0.0:
+        if is_call:
+            return fmax(S - K, 0.0)
+        return fmax(K - S, 0.0)
+    cdef double sig_sqrt_T = sigma * sqrt_T
+    cdef double df_r = exp(-r * T)
+    cdef double fwd_disc_q = S * df_q
+    cdef double d1 = (log(fwd_disc_q / (K * df_r)) + 0.5 * sig_sqrt_T * sig_sqrt_T) / sig_sqrt_T
+    cdef double d2 = d1 - sig_sqrt_T
+    if is_call:
+        return fwd_disc_q * _norm_cdf(d1) - K * df_r * _norm_cdf(d2)
+    return K * df_r * _norm_cdf(-d2) - fwd_disc_q * _norm_cdf(-d1)
+
+
 cpdef tuple bsm_price_greeks(
     double S,
     double K,
@@ -1031,6 +1055,27 @@ cdef void _bachelier_core(
     out_gamma[0] = df_r * pdf_d / std_dev
     out_vega[0] = df_r * sqrt_T * pdf_d
     out_theta[0] = -df_r * sigma_n * pdf_d / (2.0 * sqrt_T)
+
+
+cdef inline double _bachelier_price_only_c(
+    double F,
+    double K,
+    double T,
+    double sqrt_T,
+    double sigma_n,
+    bint is_call,
+) noexcept nogil:
+    if T <= 0.0 or sigma_n <= 0.0:
+        if is_call:
+            return fmax(F - K, 0.0)
+        return fmax(K - F, 0.0)
+    cdef double std_dev = sigma_n * sqrt_T
+    cdef double d = (F - K) / std_dev
+    cdef double pdf_d = _norm_pdf(d)
+    cdef double cdf_d = _norm_cdf(d)
+    if is_call:
+        return (F - K) * cdf_d + std_dev * pdf_d
+    return (K - F) * (1.0 - cdf_d) + std_dev * pdf_d
 
 
 cpdef tuple bachelier_price_greeks(
@@ -2140,12 +2185,28 @@ cpdef np.ndarray price_options_scenarios_batch(
     cdef Py_ssize_t n_scen = spot_mult_mat.shape[0]
     cdef Py_ssize_t n_inst = base_S.shape[0]
     cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    if n_scen == 0 or n_inst == 0:
+        return out_mat
     cdef double[:, ::1] out_v = out_mat
+    cdef double stack_sq[256]
+    cdef double stack_dfq[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *df_q_arr = &stack_dfq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or df_q_arr == NULL:
+        if n_inst > 256:
+            free(sqrt_T_arr); free(df_q_arr)
+        raise MemoryError("Falha ao alocar buffers em price_options_scenarios_batch.")
+
     cdef Py_ssize_t s, j
     cdef bint call_flag
-    cdef double s_eff, r_eff, v_eff, px, dl, gm, vg, th, rh, vn, vo, p1, p2, d_tmp, g_tmp, t_tmp
+    cdef double t_j, s_eff, r_eff, v_eff, px, p1, p2, d_tmp, g_tmp, t_tmp
 
     with nogil:
+        for j in range(n_inst):
+            t_j = T_arr[j]
+            sqrt_T_arr[j] = sqrt(t_j) if t_j > 0.0 else 0.0
+            df_q_arr[j] = exp(-q_arr[j] * t_j) if t_j > 0.0 else 1.0
+
         for s in range(n_scen):
             for j in range(n_inst):
                 call_flag = (is_call_arr[j] != 0)
@@ -2160,8 +2221,11 @@ cpdef np.ndarray price_options_scenarios_batch(
                     else:
                         px = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
                 else:
-                    _bsm_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, &px, &dl, &gm, &vg, &th, &rh, &vn, &vo)
+                    px = _bsm_price_only_c(s_eff, K_arr[j], r_eff, T_arr[j], sqrt_T_arr[j], df_q_arr[j], v_eff, call_flag)
                 out_v[s, j] = px * qty_arr[j]
+
+    if n_inst > 256:
+        free(sqrt_T_arr); free(df_q_arr)
     return out_mat
 
 
@@ -2187,30 +2251,48 @@ cpdef np.ndarray price_black76_scenarios_batch(
     cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
     cdef Py_ssize_t n_inst = K_arr.shape[0]
     cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    if n_scen == 0 or n_inst == 0:
+        return out_mat
     cdef double[:, ::1] out_v = out_mat
+    cdef double stack_sq[256]
+    cdef double stack_mult[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *eff_mult = &stack_mult[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or eff_mult == NULL:
+        if n_inst > 256:
+            free(sqrt_T_arr); free(eff_mult)
+        raise MemoryError("Falha ao alocar buffers em price_black76_scenarios_batch.")
+
     cdef Py_ssize_t s, j
     cdef bint call_flag
-    cdef double f_eff, r_eff, sp_m, px, dl, gm, vg, th, rh, vn, vo
+    cdef double t_j, f_eff, r_eff, df_q_val, px
 
     with nogil:
+        for j in range(n_inst):
+            t_j = T_arr[j]
+            sqrt_T_arr[j] = sqrt(t_j) if t_j > 0.0 else 0.0
+            eff_mult[j] = scale_arr[j] * qty_arr[j]
+
         for s in range(n_scen):
             for j in range(n_inst):
                 call_flag = (is_call_arr[j] != 0)
+                t_j = T_arr[j]
                 if f_mode == 1:
                     f_eff = fmax(1e-8, base_F[j] + rate_shift_mat[s, j])
                     r_eff = 0.0
+                    df_q_val = 1.0
                 else:
                     r_eff = base_r[j] + rate_shift_mat[s, j]
+                    df_q_val = exp(-r_eff * t_j) if t_j > 0.0 else 1.0
                     if is_idi[j] != 0:
-                        sp_m = spot_mult_mat[s, j]
-                        f_eff = spot_idi[j] * sp_m * exp(r_eff * T_arr[j])
+                        f_eff = spot_idi[j] * spot_mult_mat[s, j] * exp(r_eff * t_j)
                     else:
                         f_eff = base_F[j]
-                _bsm_core(
-                    f_eff, K_arr[j], r_eff, r_eff, T_arr[j], vol_mat[s, j],
-                    call_flag, &px, &dl, &gm, &vg, &th, &rh, &vn, &vo,
-                )
-                out_v[s, j] = px * scale_arr[j] * qty_arr[j]
+                px = _bsm_price_only_c(f_eff, K_arr[j], r_eff, t_j, sqrt_T_arr[j], df_q_val, vol_mat[s, j], call_flag)
+                out_v[s, j] = px * eff_mult[j]
+
+    if n_inst > 256:
+        free(sqrt_T_arr); free(eff_mult)
     return out_mat
 
 
@@ -2229,19 +2311,37 @@ cpdef np.ndarray price_bachelier_scenarios_batch(
     cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
     cdef Py_ssize_t n_inst = K_arr.shape[0]
     cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+    if n_scen == 0 or n_inst == 0:
+        return out_mat
     cdef double[:, ::1] out_v = out_mat
+    cdef double stack_sq[256]
+    cdef double stack_mult[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *eff_mult = &stack_mult[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or eff_mult == NULL:
+        if n_inst > 256:
+            free(sqrt_T_arr); free(eff_mult)
+        raise MemoryError("Falha ao alocar buffers em price_bachelier_scenarios_batch.")
+
     cdef Py_ssize_t s, j
     cdef bint call_flag
-    cdef double px, dl, gm, vg, th
+    cdef double t_j, px
 
     with nogil:
+        for j in range(n_inst):
+            t_j = T_arr[j]
+            sqrt_T_arr[j] = sqrt(t_j) if t_j > 0.0 else 0.0
+            eff_mult[j] = df_arr[j] * scale_arr[j] * qty_arr[j]
+
         for s in range(n_scen):
             for j in range(n_inst):
                 call_flag = (is_call_arr[j] != 0)
-                _bachelier_core(
-                    base_F[j] + rate_shift_mat[s, j], K_arr[j], df_arr[j], T_arr[j], vol_mat[s, j],
-                    call_flag, &px, &dl, &gm, &vg, &th,
+                px = _bachelier_price_only_c(
+                    base_F[j] + rate_shift_mat[s, j], K_arr[j], T_arr[j], sqrt_T_arr[j], vol_mat[s, j], call_flag,
                 )
-                out_v[s, j] = px * scale_arr[j] * qty_arr[j]
+                out_v[s, j] = px * eff_mult[j]
+
+    if n_inst > 256:
+        free(sqrt_T_arr); free(eff_mult)
     return out_mat
 

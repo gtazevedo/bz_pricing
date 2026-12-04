@@ -10,11 +10,13 @@ from libc.math cimport round, pow, exp, log, fabs, floor, fmax
 from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, CONTINUOUS
 from bz_pricing.core.discount cimport (
     apply_precision_c,
+    apply_precision_inline_c,
     coerce_compounding,
     compounding_name,
     discount_factor_c,
     discount_factor_inline_c,
     ln_df_to_rate_c,
+    ln_df_to_rate_inline_c,
     resolve_day_count_basis,
 )
 
@@ -832,16 +834,19 @@ cdef inline double _eval_svensson_zero_cont(
     double lam1,
     double lam2,
 ) noexcept nogil:
-    cdef double x1, f1, e1, x2, f2, e2
+    cdef double x1, f1, e1, x2, f2, e2, val
     if tau <= 1e-8:
         return beta0 + beta1
     x1 = tau / lam1
     e1 = exp(-x1)
     f1 = (1.0 - e1) / x1 if x1 > 1e-7 else (1.0 - 0.5 * x1 + (x1 * x1) / 6.0)
-    x2 = tau / lam2
-    e2 = exp(-x2)
-    f2 = (1.0 - e2) / x2 if x2 > 1e-7 else (1.0 - 0.5 * x2 + (x2 * x2) / 6.0)
-    return beta0 + beta1 * f1 + beta2 * (f1 - e1) + beta3 * (f2 - e2)
+    val = beta0 + beta1 * f1 + beta2 * (f1 - e1)
+    if beta3 != 0.0:
+        x2 = tau / lam2
+        e2 = exp(-x2)
+        f2 = (1.0 - e2) / x2 if x2 > 1e-7 else (1.0 - 0.5 * x2 + (x2 * x2) / 6.0)
+        val += beta3 * (f2 - e2)
+    return val
 
 
 cdef inline double _eval_svensson_fwd_cont(
@@ -853,18 +858,21 @@ cdef inline double _eval_svensson_fwd_cont(
     double lam1,
     double lam2,
 ) noexcept nogil:
-    cdef double x1, x2
+    cdef double x1, x2, val
     if tau <= 0.0:
         return beta0 + beta1
     x1 = tau / lam1
-    x2 = tau / lam2
-    return beta0 + beta1 * exp(-x1) + beta2 * x1 * exp(-x1) + beta3 * x2 * exp(-x2)
+    val = beta0 + beta1 * exp(-x1) + beta2 * x1 * exp(-x1)
+    if beta3 != 0.0:
+        x2 = tau / lam2
+        val += beta3 * x2 * exp(-x2)
+    return val
 
 
 cdef inline double _cont_to_target_rate(double z_cont, double tau, int compounding, int freq) noexcept nogil:
     if compounding == CONTINUOUS or tau <= 1e-12:
         return z_cont
-    return ln_df_to_rate_c(-z_cont * tau, tau, compounding, freq)
+    return ln_df_to_rate_inline_c(-z_cont * tau, tau, compounding, freq)
 
 
 def _target_to_cont_rates(t_arr, y_arr, day_count_basis, compounding, freq):
@@ -943,8 +951,15 @@ cdef class NelsonSiegelCurve(Curve):
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0:
             return out
-        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef const double[::1] t_c
+        cdef const double * q_ptr
+        if t_arr.strides[0] == sizeof(double) or n == 1:
+            q_ptr = &t_arr[0]
+        else:
+            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+            q_ptr = &t_c[0]
         cdef double[::1] out_v = out
+        cdef double * out_ptr = &out_v[0]
         cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, l1 = self._lambda1
         cdef double inv_basis = 1.0 / self._day_count_basis
         cdef int comp = self._compounding, freq = self._freq, rd = self._round_decimals
@@ -953,11 +968,11 @@ cdef class NelsonSiegelCurve(Curve):
         cdef double tv, tau, z_c, rate
         with nogil:
             for i in range(n):
-                tv = t_c[i]
+                tv = q_ptr[i]
                 tau = (tv if tv > 1e-8 else 1e-8) * inv_basis
                 z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, 0.0, l1, 1.0)
                 rate = _cont_to_target_rate(z_c, tau, comp, freq)
-                out_v[i] = apply_precision_c(rate, rd, is_tr)
+                out_ptr[i] = apply_precision_inline_c(rate, rd, is_tr) if rd >= 0 else rate
         return out
 
     cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
@@ -965,21 +980,28 @@ cdef class NelsonSiegelCurve(Curve):
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0:
             return out
-        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef const double[::1] t_c
+        cdef const double * q_ptr
+        if t_arr.strides[0] == sizeof(double) or n == 1:
+            q_ptr = &t_arr[0]
+        else:
+            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+            q_ptr = &t_c[0]
         cdef double[::1] out_v = out
+        cdef double * out_ptr = &out_v[0]
         cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, l1 = self._lambda1
         cdef double inv_basis = 1.0 / self._day_count_basis
         cdef Py_ssize_t i
         cdef double tv, tau, z_c
         with nogil:
             for i in range(n):
-                tv = t_c[i]
+                tv = q_ptr[i]
                 if tv <= 0.0:
-                    out_v[i] = 1.0
+                    out_ptr[i] = 1.0
                 else:
                     tau = tv * inv_basis
                     z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, 0.0, l1, 1.0)
-                    out_v[i] = exp(-z_c * tau)
+                    out_ptr[i] = exp(-z_c * tau)
         return out
 
     @classmethod
@@ -1096,8 +1118,15 @@ cdef class SvenssonCurve(Curve):
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0:
             return out
-        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef const double[::1] t_c
+        cdef const double * q_ptr
+        if t_arr.strides[0] == sizeof(double) or n == 1:
+            q_ptr = &t_arr[0]
+        else:
+            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+            q_ptr = &t_c[0]
         cdef double[::1] out_v = out
+        cdef double * out_ptr = &out_v[0]
         cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, b3 = self._beta3
         cdef double l1 = self._lambda1, l2 = self._lambda2
         cdef double inv_basis = 1.0 / self._day_count_basis
@@ -1107,11 +1136,11 @@ cdef class SvenssonCurve(Curve):
         cdef double tv, tau, z_c, rate
         with nogil:
             for i in range(n):
-                tv = t_c[i]
+                tv = q_ptr[i]
                 tau = (tv if tv > 1e-8 else 1e-8) * inv_basis
                 z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
                 rate = _cont_to_target_rate(z_c, tau, comp, freq)
-                out_v[i] = apply_precision_c(rate, rd, is_tr)
+                out_ptr[i] = apply_precision_inline_c(rate, rd, is_tr) if rd >= 0 else rate
         return out
 
     cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
@@ -1119,8 +1148,15 @@ cdef class SvenssonCurve(Curve):
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0:
             return out
-        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef const double[::1] t_c
+        cdef const double * q_ptr
+        if t_arr.strides[0] == sizeof(double) or n == 1:
+            q_ptr = &t_arr[0]
+        else:
+            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+            q_ptr = &t_c[0]
         cdef double[::1] out_v = out
+        cdef double * out_ptr = &out_v[0]
         cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, b3 = self._beta3
         cdef double l1 = self._lambda1, l2 = self._lambda2
         cdef double inv_basis = 1.0 / self._day_count_basis
@@ -1128,13 +1164,13 @@ cdef class SvenssonCurve(Curve):
         cdef double tv, tau, z_c
         with nogil:
             for i in range(n):
-                tv = t_c[i]
+                tv = q_ptr[i]
                 if tv <= 0.0:
-                    out_v[i] = 1.0
+                    out_ptr[i] = 1.0
                 else:
                     tau = tv * inv_basis
                     z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
-                    out_v[i] = exp(-z_c * tau)
+                    out_ptr[i] = exp(-z_c * tau)
         return out
 
     @classmethod
