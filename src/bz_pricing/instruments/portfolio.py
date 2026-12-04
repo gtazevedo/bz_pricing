@@ -86,9 +86,13 @@ def _run_fi_reinterp_molecule(
     s0: int,
     s1: int,
     extra_chunk: Optional[np.ndarray] = None,
+    pre_uniq_t: Optional[np.ndarray] = None,
+    pre_flow_to_uniq: Optional[np.ndarray] = None,
+    uniq_bond_indices: Optional[np.ndarray] = None,
+    bond_to_uniq: Optional[np.ndarray] = None,
 ) -> None:
-    """Executa reinterpolação de curva + reprecificação CSR `nogil` para `[s0:s1]` cenários."""
-    sub_mat, sub_tot = reinterpolate_and_price_curve_scenarios_csr(
+    """Executa reinterpolação de curva + reprecificação CSR `nogil` escrevendo direto em `[s0:s1]`."""
+    reinterpolate_and_price_curve_scenarios_csr(
         portfolio.offsets,
         portfolio.times,
         portfolio.cashflows,
@@ -111,9 +115,13 @@ def _run_fi_reinterp_molecule(
         portfolio.post_scales,
         portfolio.final_truncs,
         extra_chunk,
+        pre_uniq_t,
+        pre_flow_to_uniq,
+        uniq_bond_indices,
+        bond_to_uniq,
+        pv_mat[s0:s1, :],
+        totals[s0:s1],
     )
-    pv_mat[s0:s1, :] = sub_mat
-    totals[s0:s1] = sub_tot
 
 
 def _run_fi_raw_shocks_molecule(
@@ -135,9 +143,16 @@ def _run_fi_scenarios_molecule(
     s0: int,
     s1: int,
     shift_group_ids: Optional[np.ndarray] = None,
+    pre_flow_to_u: Optional[np.ndarray] = None,
+    pre_u_rep_bond: Optional[np.ndarray] = None,
+    pre_u_tau: Optional[np.ndarray] = None,
+    pre_u_base_r: Optional[np.ndarray] = None,
+    pre_u_df_tr: Optional[np.ndarray] = None,
+    uniq_bond_indices: Optional[np.ndarray] = None,
+    bond_to_uniq: Optional[np.ndarray] = None,
 ) -> None:
-    """Executa reprecificação CSR `nogil` para uma molécula `[s0:s1]` de cenários."""
-    sub_mat, sub_tot = price_cashflow_matrix_scenarios_csr(
+    """Executa reprecificação CSR `nogil` para uma molécula `[s0:s1]` escrevendo direto no destino."""
+    price_cashflow_matrix_scenarios_csr(
         portfolio.offsets,
         portfolio.times,
         portfolio.cashflows,
@@ -155,9 +170,16 @@ def _run_fi_scenarios_molecule(
         portfolio.final_truncs,
         None,
         shift_group_ids,
+        pre_flow_to_u,
+        pre_u_rep_bond,
+        pre_u_tau,
+        pre_u_base_r,
+        pre_u_df_tr,
+        uniq_bond_indices,
+        bond_to_uniq,
+        pv_mat[s0:s1, :],
+        totals[s0:s1],
     )
-    pv_mat[s0:s1, :] = sub_mat
-    totals[s0:s1] = sub_tot
 
 
 def _run_compiled_chunk_molecule(
@@ -258,10 +280,161 @@ class CompiledFixedIncomePortfolio:
             else np.zeros(self.n_instruments, dtype=np.int32)
         )
         self._flow_curve_idx_cache: Optional[Dict[str, np.ndarray]] = None
+        self._reinterp_plan_cache: Dict[Optional[str], Tuple[Any, ...]] = {}
+        self._matrix_dedup_cache: Dict[bytes, Tuple[Any, ...]] = {}
         self._curve_key_groups: Dict[str, np.ndarray] = _group_key_indices(self.curve_keys)
         self._credit_key_groups: Dict[str, np.ndarray] = _group_key_indices(self.credit_keys)
         self._ticker_idx: Dict[str, int] = {tk: idx for idx, tk in enumerate(self.tickers)}
         self._credit_idx: np.ndarray = np.flatnonzero(self.is_credit != 0)
+
+    def _dedup_bond_templates(
+        self,
+        extra_bond_keys: Optional[Sequence[int]] = None,
+        flow_mask: Optional[np.ndarray] = None,
+    ) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+        """Agrupa títulos estruturalmente idênticos preservando paridade exata de PU."""
+        n_b = self.n_instruments
+        if n_b <= 1:
+            return None, None
+        tmpl_map: Dict[Tuple[Any, ...], int] = {}
+        uniq_indices: List[int] = []
+        bond_to_uniq = np.empty(n_b, dtype=np.int32)
+        offsets = self.offsets
+        times = self.times
+        cashflows = self.cashflows
+        rates = self.rates
+        bases = self.day_count_bases
+        comps = self.compoundings
+        freqs = self.freqs
+        df_trs = self.df_truncs
+        fl_trs = self.flow_truncs
+        fl_is_trs = self.flow_is_truncs
+        pv_trs = self.pv_truncs
+        p_scales = self.post_scales
+        fin_trs = self.final_truncs
+        has_fm = flow_mask is not None
+        has_extra_k = extra_bond_keys is not None
+        for k in range(n_b):
+            s_i = int(offsets[k])
+            e_i = int(offsets[k + 1])
+            sig = (
+                float(bases[k]),
+                int(comps[k]),
+                int(freqs[k]),
+                int(df_trs[k]),
+                int(fl_trs[k]),
+                int(fl_is_trs[k]),
+                int(pv_trs[k]),
+                float(p_scales[k]),
+                int(fin_trs[k]),
+                int(extra_bond_keys[k]) if has_extra_k else 0,
+                times[s_i:e_i].tobytes(),
+                cashflows[s_i:e_i].tobytes(),
+                rates[s_i:e_i].tobytes(),
+                flow_mask[s_i:e_i].tobytes() if has_fm else b"",
+            )
+            uid = tmpl_map.get(sig)
+            if uid is None:
+                uid = len(uniq_indices)
+                tmpl_map[sig] = uid
+                uniq_indices.append(k)
+            bond_to_uniq[k] = uid
+        if len(uniq_indices) < n_b:
+            return np.asarray(uniq_indices, dtype=np.int32), bond_to_uniq
+        return None, None
+
+    def _get_reinterp_plan(self, curve_key: Optional[str]) -> Tuple[Any, ...]:
+        cached = self._reinterp_plan_cache.get(curve_key)
+        if cached is not None:
+            return cached
+        flow_mask = self._build_flow_mask(curve_key)
+        n_flows = len(self.times)
+        masked_pos = np.flatnonzero((flow_mask != 0) & (self.times > 0.0))
+        if len(masked_pos) > 0:
+            uniq_t, inv_idx = np.unique(self.times[masked_pos], return_inverse=True)
+            uniq_t = np.ascontiguousarray(uniq_t, dtype=np.float64)
+            flow_to_uniq = np.full(n_flows, -1, dtype=np.int32)
+            flow_to_uniq[masked_pos] = inv_idx.astype(np.int32, copy=False)
+        else:
+            uniq_t = np.empty(0, dtype=np.float64)
+            flow_to_uniq = np.full(n_flows, -1, dtype=np.int32)
+        uniq_b, b2u = self._dedup_bond_templates(flow_mask=flow_mask)
+        if uniq_b is not None:
+            eval_flows = int(np.sum(self.offsets[uniq_b + 1] - self.offsets[uniq_b]))
+        else:
+            eval_flows = n_flows
+        plan = (flow_mask, uniq_t, flow_to_uniq, uniq_b, b2u, eval_flows)
+        self._reinterp_plan_cache[curve_key] = plan
+        return plan
+
+    def _get_matrix_dedup_plan(self, shift_group_ids: Optional[np.ndarray]) -> Tuple[Any, ...]:
+        n_flows = len(self.times)
+        if shift_group_ids is None:
+            return (None, None, None, None, None, None, None, n_flows)
+        cache_key = shift_group_ids.tobytes()
+        cached = self._matrix_dedup_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        uniq_b, b2u = self._dedup_bond_templates(extra_bond_keys=shift_group_ids)
+        exp_code = int(coerce_compounding("exponential"))
+        offsets = self.offsets
+        times = self.times
+        rates = self.rates
+        bases = self.day_count_bases
+        comps = self.compoundings
+        df_trs = self.df_truncs
+        bonds_iter = uniq_b if uniq_b is not None else range(self.n_instruments)
+        eval_flows = 0
+        n_exp_flows = 0
+        key_map: Dict[Tuple[int, float, float, int], int] = {}
+        rep_list: List[int] = []
+        tau_list: List[float] = []
+        rate_list: List[float] = []
+        dftr_list: List[int] = []
+        flow_to_u = np.full(n_flows, -1, dtype=np.int32)
+        for k in bonds_iter:
+            k_i = int(k)
+            s_i = int(offsets[k_i])
+            e_i = int(offsets[k_i + 1])
+            eval_flows += (e_i - s_i)
+            if int(comps[k_i]) != exp_code:
+                continue
+            basis = float(bases[k_i])
+            inv_basis = 1.0 / (basis if basis > 0.0 else 252.0)
+            g_k = int(shift_group_ids[k_i])
+            df_tr = int(df_trs[k_i])
+            for idx in range(s_i, e_i):
+                tau = float(times[idx]) * inv_basis
+                if tau > 0.0:
+                    n_exp_flows += 1
+                    r_v = float(rates[idx])
+                    d_key = (g_k, tau, r_v, df_tr)
+                    uid = key_map.get(d_key)
+                    if uid is None:
+                        uid = len(rep_list)
+                        key_map[d_key] = uid
+                        rep_list.append(k_i)
+                        tau_list.append(tau)
+                        rate_list.append(r_v)
+                        dftr_list.append(df_tr)
+                    flow_to_u[idx] = uid
+        if 0 < len(rep_list) < n_exp_flows:
+            plan = (
+                flow_to_u,
+                np.asarray(rep_list, dtype=np.int32),
+                np.asarray(tau_list, dtype=np.float64),
+                np.asarray(rate_list, dtype=np.float64),
+                np.asarray(dftr_list, dtype=np.int32),
+                uniq_b,
+                b2u,
+                eval_flows,
+            )
+        else:
+            plan = (None, None, None, None, None, uniq_b, b2u, eval_flows)
+        if len(self._matrix_dedup_cache) >= 16:
+            self._matrix_dedup_cache.clear()
+        self._matrix_dedup_cache[cache_key] = plan
+        return plan
 
     def _get_flow_indices_by_curve_key(self) -> Dict[str, np.ndarray]:
         if self._flow_curve_idx_cache is not None:
@@ -405,17 +578,22 @@ class CompiledFixedIncomePortfolio:
                 "base_pv": base_pv,
             }
 
-        flow_mask = self._build_flow_mask(curve_key)
+        flow_mask, pre_uniq_t, pre_f2u, uniq_b, b2u, eval_flows = self._get_reinterp_plan(curve_key)
         extra_mat = (
             np.ascontiguousarray(bond_extra_shifts, dtype=np.float64)
             if bond_extra_shifts is not None
             else None
         )
+        uniq_b_use = uniq_b if extra_mat is None else None
+        b2u_use = b2u if extra_mat is None else None
+        eff_flows = eval_flows if extra_mat is None else len(self.times)
+        work_units = m * max(eff_flows, n_b)
         workers = resolve_num_threads(n_jobs)
-        if workers > 1 and (m >= 8 or m * n_b >= 5_000):
+        if workers > 1 and m >= 2 and work_units >= 150_000:
+            eff_workers = min(workers, m, max(1, work_units // 75_000))
             pv_mat = np.empty((m, n_b), dtype=np.float64)
             totals = np.empty(m, dtype=np.float64)
-            parts = lin_parts(m, workers * max(1, int(mp_batches)))
+            parts = lin_parts(m, eff_workers * max(1, int(mp_batches)))
             jobs = [
                 {
                     "func": _run_fi_reinterp_molecule,
@@ -432,11 +610,15 @@ class CompiledFixedIncomePortfolio:
                     "s0": int(parts[i - 1]),
                     "s1": int(parts[i]),
                     "extra_chunk": extra_mat[int(parts[i - 1]) : int(parts[i])] if extra_mat is not None else None,
+                    "pre_uniq_t": pre_uniq_t,
+                    "pre_flow_to_uniq": pre_f2u,
+                    "uniq_bond_indices": uniq_b_use,
+                    "bond_to_uniq": b2u_use,
                 }
                 for i in range(1, len(parts))
                 if parts[i] > parts[i - 1]
             ]
-            process_jobs(jobs, task="fi_reinterp_scenarios", num_threads=workers, backend="thread")
+            process_jobs(jobs, task="fi_reinterp_scenarios", num_threads=eff_workers, backend="thread")
         else:
             pv_mat, totals = reinterpolate_and_price_curve_scenarios_csr(
                 self.offsets,
@@ -461,6 +643,10 @@ class CompiledFixedIncomePortfolio:
                 self.post_scales,
                 self.final_truncs,
                 extra_mat,
+                pre_uniq_t,
+                pre_f2u,
+                uniq_b_use,
+                b2u_use,
             )
 
         names = list(scenario_names) if scenario_names is not None else [f"SCEN_{i}" for i in range(m)]
@@ -690,7 +876,7 @@ class CompiledFixedIncomePortfolio:
                                 applied_mask[k_tk] = True
                             bond_shifts_mat[:, k_tk] += sp_vec
             shift_group_ids: Optional[np.ndarray] = None
-            if n_b >= 32:
+            if n_b >= 16:
                 active_c_keys = set(scen_set.curve_shifts.keys()) if scen_set.curve_shifts else set()
                 active_s_keys = set(scen_set.spread_shifts.keys()) if scen_set.spread_shifts else set()
                 gid_map: Dict[Tuple[Any, ...], int] = {}
@@ -708,12 +894,15 @@ class CompiledFixedIncomePortfolio:
                     g_ids[k] = gid
                 if len(gid_map) < n_b:
                     shift_group_ids = g_ids
+            pre_f2u, pre_rep, pre_tau, pre_r, pre_dftr, uniq_b, b2u, eval_flows = self._get_matrix_dedup_plan(shift_group_ids)
             bond_shifts_c = np.ascontiguousarray(bond_shifts_mat, dtype=np.float64)
+            work_units = m * max(eval_flows, n_b)
             workers = resolve_num_threads(n_jobs)
-            if workers > 1 and (m >= 128 or m * n_b >= 10_000):
+            if workers > 1 and m >= 2 and work_units >= 150_000:
+                eff_workers = min(workers, m, max(1, work_units // 75_000))
                 pv_mat = np.empty((m, n_b), dtype=np.float64)
                 totals = np.empty(m, dtype=np.float64)
-                parts = lin_parts(m, workers * max(1, int(mp_batches)))
+                parts = lin_parts(m, eff_workers * max(1, int(mp_batches)))
                 jobs = [
                     {
                         "func": _run_fi_scenarios_molecule,
@@ -724,11 +913,18 @@ class CompiledFixedIncomePortfolio:
                         "s0": int(parts[i - 1]),
                         "s1": int(parts[i]),
                         "shift_group_ids": shift_group_ids,
+                        "pre_flow_to_u": pre_f2u,
+                        "pre_u_rep_bond": pre_rep,
+                        "pre_u_tau": pre_tau,
+                        "pre_u_base_r": pre_r,
+                        "pre_u_df_tr": pre_dftr,
+                        "uniq_bond_indices": uniq_b,
+                        "bond_to_uniq": b2u,
                     }
                     for i in range(1, len(parts))
                     if parts[i] > parts[i - 1]
                 ]
-                process_jobs(jobs, task="fi_stress_scenarios", num_threads=workers, backend="thread")
+                process_jobs(jobs, task="fi_stress_scenarios", num_threads=eff_workers, backend="thread")
             else:
                 pv_mat, totals = price_cashflow_matrix_scenarios_csr(
                     self.offsets,
@@ -748,6 +944,13 @@ class CompiledFixedIncomePortfolio:
                     self.final_truncs,
                     None,
                     shift_group_ids,
+                    pre_f2u,
+                    pre_rep,
+                    pre_tau,
+                    pre_r,
+                    pre_dftr,
+                    uniq_b,
+                    b2u,
                 )
 
         return {
@@ -955,7 +1158,7 @@ class CompiledPortfolio:
         c = s1 - s0
         n = len(spot_keys)
         if is_fx is not None:
-            mat = np.where(is_fx[None, :] != 0, scen.fx_shock[s0:s1, None], scen.equity_shock[s0:s1, None]).copy()
+            mat = np.where(is_fx[None, :] != 0, scen.fx_shock[s0:s1, None], scen.equity_shock[s0:s1, None])
         else:
             mat = np.broadcast_to(scen.equity_shock[s0:s1, None], (c, n)).copy()
         if scen.spot_shocks:
@@ -968,7 +1171,9 @@ class CompiledPortfolio:
                 for i, sk in enumerate(spot_keys):
                     if sk in scen.spot_shocks:
                         mat[:, i] = scen.spot_shocks[sk][s0:s1]
-        return np.ascontiguousarray(np.maximum(1e-8, 1.0 + mat), dtype=np.float64)
+        mat += 1.0
+        np.maximum(mat, 1e-8, out=mat)
+        return np.ascontiguousarray(mat, dtype=np.float64)
 
     @staticmethod
     def _mat_vol(
@@ -990,7 +1195,8 @@ class CompiledPortfolio:
                 for i, vk in enumerate(vol_keys):
                     if vk in scen.vol_shifts:
                         mat[:, i] += scen.vol_shifts[vk][s0:s1]
-        return np.ascontiguousarray(np.maximum(1e-6, mat), dtype=np.float64)
+        np.maximum(mat, 1e-6, out=mat)
+        return np.ascontiguousarray(mat, dtype=np.float64)
 
     @staticmethod
     def _mat_spread_shift(
@@ -1515,7 +1721,7 @@ class CompiledPortfolio:
             fi_res = self.fixed_income.stress_scenarios(scen, n_jobs=n_jobs, mp_batches=n_batches)
             pv_mat[:, self.fi_indices] = fi_res["pv_matrix"]
 
-        if workers > 1 and (m >= 128 or m * self.n_positions >= 10_000):
+        if workers > 1 and m >= 2 and m * self.n_positions >= 50_000:
             parts = lin_parts(m, workers * n_batches)
             jobs = [
                 {
