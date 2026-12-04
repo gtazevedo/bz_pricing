@@ -56,6 +56,42 @@ cdef inline Py_ssize_t _upper_bound(const double *a, Py_ssize_t lo, Py_ssize_t h
     return lo
 
 
+cdef inline int _find_interval_branchless(double t, const double *starts, int n_intervals) noexcept nogil:
+    """Retorna o maior índice `i` em `[0, n_intervals - 1]` com `starts[i] <= t` sem desvios dependentes de dados."""
+    cdef int lo = 0
+    cdef int length = n_intervals
+    cdef int half
+    while length > 1:
+        half = length >> 1
+        lo += half * (starts[lo + half] <= t)
+        length -= half
+    return lo
+
+
+cdef inline double _eval_linear360_seg(
+    double tv,
+    double ts,
+    int idx,
+    const double *t_nodes,
+    const double *y_nodes,
+    const double *dc_nodes,
+    const double *f_nodes,
+    const double *inv_dt,
+    const double *inv_dc,
+    bint has_sec_nodes,
+) noexcept nogil:
+    cdef double dc1 = dc_nodes[idx]
+    cdef double dc2 = dc_nodes[idx + 1]
+    if ts == 0.0:
+        ts = (dc1 + (dc2 - dc1) * ((tv - t_nodes[idx]) * inv_dt[idx])) if has_sec_nodes else tv
+    if dc1 == dc2:
+        return y_nodes[idx]
+    if ts == 0.0:
+        ts = 1.0
+    cdef double fwd = f_nodes[idx] + (f_nodes[idx + 1] - f_nodes[idx]) * ((ts - dc1) * inv_dc[idx])
+    return (fwd * 360.0) / ts
+
+
 cdef inline void _apply_precision_batch_c(double *out, Py_ssize_t n, int round_decimals, bint is_trunc) noexcept nogil:
     if round_decimals < 0:
         return
@@ -628,27 +664,15 @@ cdef class Exponential252Interpolator(Interpolator):
                         for k in range(right_start, n):
                             out[k] = exp(cur_a + cur_b * t_arr[k]) - 1.0
                 else:
-                    cur_idx = -99
-                    cur_t0 = 0.0
-                    cur_t1 = -1.0
-                    cur_a = 0.0
-                    cur_b = 0.0
                     for k in range(n):
                         tv = t_arr[k]
                         if tv <= t0:
                             out[k] = y0 if ex_l == EXTRAP_FLAT else (exp(a_seg[0] + b_seg[0] * tv) - 1.0)
                         elif tv >= t_last:
                             out[k] = y_last if ex_r == EXTRAP_FLAT else (exp(a_seg[n_nodes - 2] + b_seg[n_nodes - 2] * tv) - 1.0)
-                        elif cur_idx >= 0 and tv >= cur_t0 and tv <= cur_t1:
-                            out[k] = y_nodes[cur_idx] if cur_t0 == cur_t1 else (exp(cur_a + cur_b * tv) - 1.0)
                         else:
-                            idx = _find_interval_hinted(tv, t_nodes, n_nodes, ex_l, ex_r, &cur_idx)
-                            cur_idx = idx
-                            cur_t0 = t_nodes[idx]
-                            cur_t1 = t_nodes[idx + 1]
-                            cur_a = a_seg[idx]
-                            cur_b = b_seg[idx]
-                            out[k] = y_nodes[idx] if cur_t0 == cur_t1 else (exp(cur_a + cur_b * tv) - 1.0)
+                            idx = _find_interval_branchless(tv, t_nodes, n_nodes - 1)
+                            out[k] = y_nodes[idx] if t_nodes[idx] == t_nodes[idx + 1] else (exp(a_seg[idx] + b_seg[idx] * tv) - 1.0)
 
                 if n_nodes > 64:
                     free(ln_f); free(a_seg); free(b_seg)
@@ -755,27 +779,15 @@ cdef bint _eval_flat_forward_252_batch_c(
                         tv = t_arr[k]
                         out[k] = y_nodes[n_nodes - 2] if fabs(tv) < 1e-12 else (exp(cur_a / tv + cur_b) - 1.0)
             else:
-                cur_idx = -99
-                cur_t0 = 0.0
-                cur_t1 = -1.0
-                cur_a = 0.0
-                cur_b = 0.0
                 for k in range(n):
                     tv = t_arr[k]
                     if tv <= t0:
                         out[k] = y0 if (ex_l == EXTRAP_FLAT or fabs(tv) < 1e-12) else (exp(a_seg[0] / tv + b_seg[0]) - 1.0)
                     elif tv >= t_last:
                         out[k] = y_last if (ex_r == EXTRAP_FLAT or fabs(tv) < 1e-12) else (exp(a_seg[n_nodes - 2] / tv + b_seg[n_nodes - 2]) - 1.0)
-                    elif cur_idx >= 0 and tv >= cur_t0 and tv <= cur_t1:
-                        out[k] = y_nodes[cur_idx] if (cur_t0 == cur_t1 or fabs(tv) < 1e-12) else (exp(cur_a / tv + cur_b) - 1.0)
                     else:
-                        idx = _find_interval_hinted(tv, t_nodes, n_nodes, ex_l, ex_r, &cur_idx)
-                        cur_idx = idx
-                        cur_t0 = t_nodes[idx]
-                        cur_t1 = t_nodes[idx + 1]
-                        cur_a = a_seg[idx]
-                        cur_b = b_seg[idx]
-                        out[k] = y_nodes[idx] if (cur_t0 == cur_t1 or fabs(tv) < 1e-12) else (exp(cur_a / tv + cur_b) - 1.0)
+                        idx = _find_interval_branchless(tv, t_nodes, n_nodes - 1)
+                        out[k] = y_nodes[idx] if (t_nodes[idx] == t_nodes[idx + 1] or fabs(tv) < 1e-12) else (exp(a_seg[idx] / tv + b_seg[idx]) - 1.0)
 
             if n_nodes > 64:
                 free(ln_f); free(a_seg); free(b_seg)
@@ -1088,7 +1100,7 @@ cdef class Linear360Interpolator(Interpolator):
         bint is_trunc,
         double *out,
     ) noexcept nogil:
-        cdef Py_ssize_t k
+        cdef Py_ssize_t k, left_end, right_start, pos, seg_end
         if n <= 0 or n_nodes <= 0:
             return
         if n_nodes == 1:
@@ -1105,38 +1117,58 @@ cdef class Linear360Interpolator(Interpolator):
         cdef double *inv_dt = &stack_idt[0] if n_nodes <= 64 else <double *>malloc((n_nodes - 1) * sizeof(double))
         cdef double *inv_dc = &stack_idc[0] if n_nodes <= 64 else <double *>malloc((n_nodes - 1) * sizeof(double))
         cdef int i, idx
-        cdef int last_idx = 0
         cdef int ex_l = self._extrap_left
         cdef int ex_r = self._extrap_right
         cdef bint has_sec_nodes = (t_sec_nodes != NULL)
-        cdef double tv, ts, dc1, dc2, fwd, val
+        cdef double tv, ts, t0, t_last, y0, y_last, val
         if f_nodes != NULL and inv_dt != NULL and inv_dc != NULL:
             for i in range(n_nodes):
                 f_nodes[i] = (y_nodes[i] * dc_nodes[i]) / 360.0
             for i in range(n_nodes - 1):
                 inv_dt[i] = 1.0 / (t_nodes[i + 1] - t_nodes[i]) if t_nodes[i + 1] != t_nodes[i] else 0.0
                 inv_dc[i] = 1.0 / (dc_nodes[i + 1] - dc_nodes[i]) if dc_nodes[i + 1] != dc_nodes[i] else 0.0
-            for k in range(n):
-                tv = t_arr[k]
-                ts = t_sec_arr[k] if t_sec_arr != NULL else 0.0
-                idx = _find_interval_hinted(tv, t_nodes, n_nodes, ex_l, ex_r, &last_idx)
-                if idx == -1:
-                    val = y_nodes[0]
-                elif idx == -2:
-                    val = y_nodes[n_nodes - 1]
+            t0 = t_nodes[0]
+            t_last = t_nodes[n_nodes - 1]
+            y0 = y_nodes[0]
+            y_last = y_nodes[n_nodes - 1]
+            if _is_non_decreasing(t_arr, n):
+                left_end = _upper_bound(t_arr, 0, n, t0)
+                right_start = _lower_bound(t_arr, left_end, n, t_last)
+                if ex_l == EXTRAP_FLAT:
+                    for k in range(left_end):
+                        out[k] = y0
                 else:
-                    dc1 = dc_nodes[idx]
-                    dc2 = dc_nodes[idx + 1]
-                    if ts == 0.0:
-                        ts = (dc1 + (dc2 - dc1) * ((tv - t_nodes[idx]) * inv_dt[idx])) if has_sec_nodes else tv
-                    if dc1 == dc2:
-                        val = y_nodes[idx]
+                    for k in range(left_end):
+                        ts = t_sec_arr[k] if t_sec_arr != NULL else 0.0
+                        out[k] = _eval_linear360_seg(t_arr[k], ts, 0, t_nodes, y_nodes, dc_nodes, f_nodes, inv_dt, inv_dc, has_sec_nodes)
+                pos = left_end
+                for i in range(n_nodes - 1):
+                    seg_end = _upper_bound(t_arr, pos, right_start, t_nodes[i + 1])
+                    if seg_end > pos:
+                        for k in range(pos, seg_end):
+                            ts = t_sec_arr[k] if t_sec_arr != NULL else 0.0
+                            out[k] = _eval_linear360_seg(t_arr[k], ts, i, t_nodes, y_nodes, dc_nodes, f_nodes, inv_dt, inv_dc, has_sec_nodes)
+                        pos = seg_end
+                if ex_r == EXTRAP_FLAT:
+                    for k in range(right_start, n):
+                        out[k] = y_last
+                else:
+                    idx = n_nodes - 2
+                    for k in range(right_start, n):
+                        ts = t_sec_arr[k] if t_sec_arr != NULL else 0.0
+                        out[k] = _eval_linear360_seg(t_arr[k], ts, idx, t_nodes, y_nodes, dc_nodes, f_nodes, inv_dt, inv_dc, has_sec_nodes)
+            else:
+                for k in range(n):
+                    tv = t_arr[k]
+                    ts = t_sec_arr[k] if t_sec_arr != NULL else 0.0
+                    if tv <= t0:
+                        val = y0 if ex_l == EXTRAP_FLAT else _eval_linear360_seg(tv, ts, 0, t_nodes, y_nodes, dc_nodes, f_nodes, inv_dt, inv_dc, has_sec_nodes)
+                    elif tv >= t_last:
+                        val = y_last if ex_r == EXTRAP_FLAT else _eval_linear360_seg(tv, ts, n_nodes - 2, t_nodes, y_nodes, dc_nodes, f_nodes, inv_dt, inv_dc, has_sec_nodes)
                     else:
-                        if ts == 0.0:
-                            ts = 1.0
-                        fwd = f_nodes[idx] + (f_nodes[idx + 1] - f_nodes[idx]) * ((ts - dc1) * inv_dc[idx])
-                        val = (fwd * 360.0) / ts
-                out[k] = val
+                        idx = _find_interval_branchless(tv, t_nodes, n_nodes - 1)
+                        val = _eval_linear360_seg(tv, ts, idx, t_nodes, y_nodes, dc_nodes, f_nodes, inv_dt, inv_dc, has_sec_nodes)
+                    out[k] = val
             if n_nodes > 64:
                 free(f_nodes); free(inv_dt); free(inv_dc)
             _apply_precision_batch_c(out, n, round_decimals, is_trunc)
@@ -1257,27 +1289,15 @@ cdef class PriceInterpolator(Interpolator):
                         for k in range(right_start, n):
                             out[k] = exp(cur_a + cur_b * t_arr[k])
                 else:
-                    cur_idx = -99
-                    cur_t0 = 0.0
-                    cur_t1 = -1.0
-                    cur_a = 0.0
-                    cur_b = 0.0
                     for k in range(n):
                         tv = t_arr[k]
                         if tv <= t0:
                             out[k] = y0 if ex_l == EXTRAP_FLAT else exp(a_seg[0] + b_seg[0] * tv)
                         elif tv >= t_last:
                             out[k] = y_last if ex_r == EXTRAP_FLAT else exp(a_seg[n_nodes - 2] + b_seg[n_nodes - 2] * tv)
-                        elif cur_idx >= 0 and tv >= cur_t0 and tv <= cur_t1:
-                            out[k] = y_nodes[cur_idx] if cur_t0 == cur_t1 else exp(cur_a + cur_b * tv)
                         else:
-                            idx = _find_interval_hinted(tv, t_nodes, n_nodes, ex_l, ex_r, &cur_idx)
-                            cur_idx = idx
-                            cur_t0 = t_nodes[idx]
-                            cur_t1 = t_nodes[idx + 1]
-                            cur_a = a_seg[idx]
-                            cur_b = b_seg[idx]
-                            out[k] = y_nodes[idx] if cur_t0 == cur_t1 else exp(cur_a + cur_b * tv)
+                            idx = _find_interval_branchless(tv, t_nodes, n_nodes - 1)
+                            out[k] = y_nodes[idx] if t_nodes[idx] == t_nodes[idx + 1] else exp(a_seg[idx] + b_seg[idx] * tv)
 
                 if n_nodes > 64:
                     free(ln_p); free(a_seg); free(b_seg)
@@ -1585,11 +1605,6 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
                         ln_df = ln_last + slope_right * (tau - tau_last)
                         out[k] = ln_df_to_rate_inline_c(ln_df, tau, comp, freq)
             else:
-                cur_idx = -99
-                cur_t0 = 0.0
-                cur_t1 = -1.0
-                ca = 0.0
-                cb = 0.0
                 for k in range(n):
                     tv = t_arr[k]
                     if tv <= 0.0:
@@ -1610,26 +1625,13 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
                         else:
                             tau = tv * inv_basis
                             out[k] = ln_df_to_rate_inline_c(ln_last + slope_right * (tau - tau_last), tau, comp, freq)
-                    elif cur_idx >= 0 and tv >= cur_t0 and tv <= cur_t1:
-                        if comp == CONTINUOUS:
-                            out[k] = (-ln_nodes[cur_idx] / (tv * inv_basis)) if cur_t0 == cur_t1 else (ca / tv + cb)
-                        else:
-                            tau = tv * inv_basis
-                            out[k] = ln_df_to_rate_inline_c(ca + cb * tau, tau, comp, freq)
                     else:
-                        idx = _find_interval_hinted(tv, t_nodes, n_nodes, ex_l, ex_r, &cur_idx)
-                        if idx < 0:
-                            idx = 0
-                        cur_idx = idx
-                        cur_t0 = t_nodes[idx]
-                        cur_t1 = t_nodes[idx + 1]
-                        ca = a_seg[idx]
-                        cb = b_seg[idx]
+                        idx = _find_interval_branchless(tv, t_nodes, n_nodes - 1)
                         if comp == CONTINUOUS:
-                            out[k] = (-ln_nodes[idx] / (tv * inv_basis)) if cur_t0 == cur_t1 else (ca / tv + cb)
+                            out[k] = (-ln_nodes[idx] / (tv * inv_basis)) if t_nodes[idx] == t_nodes[idx + 1] else (a_seg[idx] / tv + b_seg[idx])
                         else:
                             tau = tv * inv_basis
-                            out[k] = ln_df_to_rate_inline_c(ca + cb * tau, tau, comp, freq)
+                            out[k] = ln_df_to_rate_inline_c(a_seg[idx] + b_seg[idx] * tau, tau, comp, freq)
 
             if n_nodes > 64:
                 free(tau_nodes); free(ln_nodes); free(slopes); free(a_seg); free(b_seg)
@@ -1975,11 +1977,6 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
                     ln_df = ys[m - 1] + slopes[m - 1] * (u - xs[m - 1])
                     out[k] = ln_df_to_rate_inline_c(ln_df, u, comp, freq)
         else:
-            cur_idx = -99
-            cur_t0 = 0.0
-            cur_t1 = -1.0
-            cur_idt = 0.0
-            p0 = 0.0; p1 = 0.0; p2 = 0.0; p3 = 0.0
             for k in range(n):
                 tv = t_arr[k]
                 if tv <= 0.0:
@@ -1992,24 +1989,13 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
                     else:
                         u = tv * inv_basis
                         out[k] = ln_df_to_rate_inline_c(ys[m - 1] + slopes[m - 1] * (u - xs[m - 1]), u, comp, freq)
-                elif cur_idx >= 0 and tv >= cur_t0 and tv <= cur_t1:
-                    u = (tv - cur_t0) * cur_idt
-                    if comp == CONTINUOUS:
-                        out[k] = (p0 + u * (p1 + u * (p2 + u * p3))) / tv
-                    else:
-                        out[k] = ln_df_to_rate_inline_c(p0 + u * (p1 + u * (p2 + u * p3)), tv * inv_basis, comp, freq)
                 else:
-                    idx = _find_segment_tau_hinted(tv * inv_basis, xs, m - 2, &cur_idx)
-                    cur_idx = idx
-                    cur_t0 = t_ext[idx]
-                    cur_t1 = t_ext[idx + 1]
-                    cur_idt = inv_dt[idx]
-                    p0 = c0[idx]; p1 = c1[idx]; p2 = c2[idx]; p3 = c3[idx]
-                    u = (tv - cur_t0) * cur_idt
+                    idx = _find_interval_branchless(tv, t_ext, m - 1)
+                    u = (tv - t_ext[idx]) * inv_dt[idx]
                     if comp == CONTINUOUS:
-                        out[k] = (p0 + u * (p1 + u * (p2 + u * p3))) / tv
+                        out[k] = (c0[idx] + u * (c1[idx] + u * (c2[idx] + u * c3[idx]))) / tv
                     else:
-                        out[k] = ln_df_to_rate_inline_c(p0 + u * (p1 + u * (p2 + u * p3)), tv * inv_basis, comp, freq)
+                        out[k] = ln_df_to_rate_inline_c(c0[idx] + u * (c1[idx] + u * (c2[idx] + u * c3[idx])), tv * inv_basis, comp, freq)
 
         if m > 65:
             free(xs); free(ys); free(h); free(d); free(slopes); free(t_ext); free(inv_dt); free(c0); free(c1); free(c2); free(c3)
@@ -2431,11 +2417,6 @@ cdef class MonotoneConvexInterpolator(Interpolator):
                     cum_int = zcum[m - 1] + fnodes[m - 1] * (tau - taus[m - 1])
                     out[k] = ln_df_to_rate_inline_c(-cum_int, tau, comp, freq)
         else:
-            cur_idx = -99
-            cur_t0 = 0.0
-            cur_t1 = -1.0
-            cur_idt = 0.0
-            p0 = 0.0; p1 = 0.0; p2 = 0.0; p3 = 0.0
             for k in range(n):
                 tv = t_arr[k]
                 if tv <= 0.0:
@@ -2448,27 +2429,13 @@ cdef class MonotoneConvexInterpolator(Interpolator):
                     else:
                         tau = tv * inv_basis
                         out[k] = ln_df_to_rate_inline_c(-(zcum[m - 1] + fnodes[m - 1] * (tau - taus[m - 1])), tau, comp, freq)
-                elif cur_idx >= 0 and tv >= cur_t0 and tv <= cur_t1:
-                    u = (tv - cur_t0) * cur_idt
-                    if comp == CONTINUOUS:
-                        out[k] = (p0 + u * (p1 + u * (p2 + u * p3))) / tv
-                    else:
-                        out[k] = ln_df_to_rate_inline_c(-(p0 + u * (p1 + u * (p2 + u * p3))), tv * inv_basis, comp, freq)
                 else:
-                    cur_idx = <int>_lower_bound(sub_t1, 0, n_sub - 1, tv)
-                    if cur_idx < 0:
-                        cur_idx = 0
-                    elif cur_idx >= n_sub:
-                        cur_idx = n_sub - 1
-                    cur_t0 = sub_t0[cur_idx]
-                    cur_t1 = sub_t1[cur_idx]
-                    cur_idt = sub_idt[cur_idx]
-                    p0 = c0[cur_idx]; p1 = c1[cur_idx]; p2 = c2[cur_idx]; p3 = c3[cur_idx]
-                    u = (tv - cur_t0) * cur_idt
+                    cur_idx = _find_interval_branchless(tv, sub_t0, n_sub)
+                    u = (tv - sub_t0[cur_idx]) * sub_idt[cur_idx]
                     if comp == CONTINUOUS:
-                        out[k] = (p0 + u * (p1 + u * (p2 + u * p3))) / tv
+                        out[k] = (c0[cur_idx] + u * (c1[cur_idx] + u * (c2[cur_idx] + u * c3[cur_idx]))) / tv
                     else:
-                        out[k] = ln_df_to_rate_inline_c(-(p0 + u * (p1 + u * (p2 + u * p3))), tv * inv_basis, comp, freq)
+                        out[k] = ln_df_to_rate_inline_c(-(c0[cur_idx] + u * (c1[cur_idx] + u * (c2[cur_idx] + u * c3[cur_idx]))), tv * inv_basis, comp, freq)
 
         if m > 65:
             free(taus); free(zcum); free(fd); free(fnodes)

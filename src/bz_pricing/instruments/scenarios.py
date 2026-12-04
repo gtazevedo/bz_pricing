@@ -337,56 +337,122 @@ class ScenarioSet:
         shocks: Sequence[Union[MarketShock, Dict[str, Any]]],
         weights: Optional[Sequence[float]] = None,
     ) -> "ScenarioSet":
-        parsed = [sh if isinstance(sh, MarketShock) else MarketShock.from_dict(sh) for sh in shocks]
-        n = len(parsed)
-        has_non_scalar_curve = any(
-            isinstance(val, (Curve, tuple, list, np.ndarray))
-            for sh in parsed
-            if sh.curve_shifts
-            for val in sh.curve_shifts.values()
-        )
-        names = [sh.name or f"SCEN_{i}" for i, sh in enumerate(parsed)]
-        rate_arr = np.array([sh.rate_shift for sh in parsed], dtype=np.float64)
-        spread_arr = np.array([sh.spread_shift for sh in parsed], dtype=np.float64)
-        eq_arr = np.array([sh.equity_shock for sh in parsed], dtype=np.float64)
-        fx_arr = np.array([sh.fx_shock for sh in parsed], dtype=np.float64)
-        vol_arr = np.array([sh.vol_shift for sh in parsed], dtype=np.float64)
-        vrel_arr = np.array([sh.vol_rel_shift for sh in parsed], dtype=np.float64)
-        rec_arr = np.array([sh.recovery_shift for sh in parsed], dtype=np.float64)
+        n = len(shocks)
+        names: List[str] = [f"SCEN_{i}" for i in range(n)]
+        rate_arr = np.zeros(n, dtype=np.float64)
+        spread_arr = np.zeros(n, dtype=np.float64)
+        eq_arr = np.zeros(n, dtype=np.float64)
+        fx_arr = np.zeros(n, dtype=np.float64)
+        vol_arr = np.zeros(n, dtype=np.float64)
+        vrel_arr = np.zeros(n, dtype=np.float64)
+        rec_arr = np.zeros(n, dtype=np.float64)
 
-        def _collect_map(attr: str, allow_curve_only: bool = False) -> Dict[str, np.ndarray]:
-            keys = sorted({k for sh in parsed if getattr(sh, attr) for k in getattr(sh, attr).keys()})
-            out: Dict[str, np.ndarray] = {}
-            for k in keys:
-                arr = np.zeros(n, dtype=np.float64)
-                if allow_curve_only:
-                    for i, sh in enumerate(parsed):
-                        m = getattr(sh, attr)
-                        if m and k in m and isinstance(m[k], (int, float)):
-                            arr[i] = float(m[k])
-                else:
-                    for i, sh in enumerate(parsed):
-                        m = getattr(sh, attr)
-                        if m and k in m:
-                            arr[i] = float(m[k])
-                out[k] = arr
-            return out
+        c_map: Dict[str, np.ndarray] = {}
+        sp_map: Dict[str, np.ndarray] = {}
+        st_map: Dict[str, np.ndarray] = {}
+        vl_map: Dict[str, np.ndarray] = {}
+        has_non_scalar_curve = False
+
+        for i, sh in enumerate(shocks):
+            if isinstance(sh, dict):
+                nm = sh.get("name", sh.get("scenario", ""))
+                if nm:
+                    names[i] = str(nm)
+                v = sh.get("rate_shift")
+                if v:
+                    rate_arr[i] = float(v)
+                v = sh.get("spread_shift")
+                if v:
+                    spread_arr[i] = float(v)
+                v = sh.get("equity_shock")
+                if v:
+                    eq_arr[i] = float(v)
+                v = sh.get("fx_shock")
+                if v:
+                    fx_arr[i] = float(v)
+                v = sh.get("vol_shift")
+                if v:
+                    vol_arr[i] = float(v)
+                v = sh.get("vol_rel_shift")
+                if v:
+                    vrel_arr[i] = float(v)
+                v = sh.get("recovery_shift")
+                if v:
+                    rec_arr[i] = float(v)
+                c_m = sh.get("curve_shifts")
+                sp_m = sh.get("spread_shifts")
+                st_m = sh.get("spot_shocks")
+                vl_m = sh.get("vol_shifts")
+            else:
+                if sh.name:
+                    names[i] = sh.name
+                rate_arr[i] = float(sh.rate_shift)
+                spread_arr[i] = float(sh.spread_shift)
+                eq_arr[i] = float(sh.equity_shock)
+                fx_arr[i] = float(sh.fx_shock)
+                vol_arr[i] = float(sh.vol_shift)
+                vrel_arr[i] = float(sh.vol_rel_shift)
+                rec_arr[i] = float(sh.recovery_shift)
+                c_m = sh.curve_shifts
+                sp_m = sh.spread_shifts
+                st_m = sh.spot_shocks
+                vl_m = sh.vol_shifts
+
+            if c_m and not has_non_scalar_curve:
+                for k, val in c_m.items():
+                    if isinstance(val, (Curve, tuple, list, np.ndarray)):
+                        has_non_scalar_curve = True
+                        break
+                    if isinstance(val, (int, float)):
+                        arr = c_map.get(k)
+                        if arr is None:
+                            arr = np.zeros(n, dtype=np.float64)
+                            c_map[k] = arr
+                        arr[i] = float(val)
+            if sp_m:
+                for k, val in sp_m.items():
+                    arr = sp_map.get(k)
+                    if arr is None:
+                        arr = np.zeros(n, dtype=np.float64)
+                        sp_map[k] = arr
+                    arr[i] = float(val)
+            if st_m:
+                for k, val in st_m.items():
+                    arr = st_map.get(k)
+                    if arr is None:
+                        arr = np.zeros(n, dtype=np.float64)
+                        st_map[k] = arr
+                    arr[i] = float(val)
+            if vl_m:
+                for k, val in vl_m.items():
+                    arr = vl_map.get(k)
+                    if arr is None:
+                        arr = np.zeros(n, dtype=np.float64)
+                        vl_map[k] = arr
+                    arr[i] = float(val)
+
+        if has_non_scalar_curve:
+            raw_shocks = [sh if isinstance(sh, MarketShock) else MarketShock.from_dict(sh) for sh in shocks]
+            c_out: Dict[str, np.ndarray] = {}
+        else:
+            raw_shocks = None
+            c_out = {k: c_map[k] for k in sorted(c_map)}
 
         return cls(
             names=names,
             rate_shift=rate_arr,
-            curve_shifts={} if has_non_scalar_curve else _collect_map("curve_shifts", allow_curve_only=True),
+            curve_shifts=c_out,
             spread_shift=spread_arr,
-            spread_shifts=_collect_map("spread_shifts"),
+            spread_shifts={k: sp_map[k] for k in sorted(sp_map)},
             equity_shock=eq_arr,
             fx_shock=fx_arr,
-            spot_shocks=_collect_map("spot_shocks"),
+            spot_shocks={k: st_map[k] for k in sorted(st_map)},
             vol_shift=vol_arr,
             vol_rel_shift=vrel_arr,
-            vol_shifts=_collect_map("vol_shifts"),
+            vol_shifts={k: vl_map[k] for k in sorted(vl_map)},
             recovery_shift=rec_arr,
             weights=weights,
-            raw_shocks=parsed if has_non_scalar_curve else None,
+            raw_shocks=raw_shocks,
         )
 
     @classmethod

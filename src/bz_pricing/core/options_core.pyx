@@ -2180,26 +2180,88 @@ cpdef np.ndarray price_options_scenarios_batch(
     const double[:, :] rate_shift_mat,
     const double[:, :] vol_mat,
     int crr_steps=150,
+    const int[:] r_col_idx=None,
+    const int[:] sp_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
 ):
     """Avalia matriz (n_scen, n_opt) de prêmios BSM/CRR em `nogil` sem alocação `np.tile`."""
     cdef Py_ssize_t n_scen = spot_mult_mat.shape[0]
     cdef Py_ssize_t n_inst = base_S.shape[0]
-    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
-    if n_scen == 0 or n_inst == 0:
-        return out_mat
-    cdef double[:, ::1] out_v = out_mat
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+    cdef Py_ssize_t ci, n_cols_out
+
+    if use_ext_buf:
+        n_cols_out = out_mat_buf.shape[1]
+        if out_mat_buf.shape[0] < n_scen:
+            raise ValueError("Buffer de saída insuficiente em price_options_scenarios_batch.")
+        if use_col_idx:
+            if col_indices.shape[0] != n_inst:
+                raise ValueError("col_indices deve ter tamanho igual a n_inst.")
+            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
+            for ci in range(n_inst):
+                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
+                    raise IndexError("col_indices fora dos limites do buffer de saída.")
+            col_idx_ptr = &col_idx_c[0] if n_inst > 0 else NULL
+        elif n_cols_out < n_inst:
+            raise ValueError("Buffer de saída insuficiente em price_options_scenarios_batch.")
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_sp_idx = sp_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = (r_col_idx if r_col_idx.is_c_contig() else np.ascontiguousarray(r_col_idx, dtype=np.int32)) if has_r_idx else None
+    cdef const int[:] sp_idx_c = (sp_col_idx if sp_col_idx.is_c_contig() else np.ascontiguousarray(sp_col_idx, dtype=np.int32)) if has_sp_idx else None
+    cdef const int[:] v_idx_c = (v_col_idx if v_col_idx.is_c_contig() else np.ascontiguousarray(v_col_idx, dtype=np.int32)) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *sp_idx_ptr = &sp_idx_c[0] if has_sp_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+
+    cdef bint use_dedup = False
+    cdef Py_ssize_t n_ub = 0, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    cdef const int *ub_ptr = NULL
+    cdef const int *i2u_ptr = NULL
+    if uniq_inst_indices is not None and inst_to_uniq is not None:
+        n_ub = uniq_inst_indices.shape[0]
+        if 0 < n_ub < n_inst and inst_to_uniq.shape[0] == n_inst:
+            ub_c = uniq_inst_indices if uniq_inst_indices.is_c_contig() else np.ascontiguousarray(uniq_inst_indices, dtype=np.int32)
+            i2u_c = inst_to_uniq if inst_to_uniq.is_c_contig() else np.ascontiguousarray(inst_to_uniq, dtype=np.int32)
+            ub_ptr = &ub_c[0]
+            i2u_ptr = &i2u_c[0]
+            use_dedup = True
+
     cdef double stack_sq[256]
     cdef double stack_dfq[256]
+    cdef double stack_upx[256]
     cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
     cdef double *df_q_arr = &stack_dfq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
-    if sqrt_T_arr == NULL or df_q_arr == NULL:
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or df_q_arr == NULL or uniq_px == NULL:
         if n_inst > 256:
-            free(sqrt_T_arr); free(df_q_arr)
+            free(sqrt_T_arr); free(df_q_arr); free(uniq_px)
         raise MemoryError("Falha ao alocar buffers em price_options_scenarios_batch.")
 
     cdef Py_ssize_t s, j
     cdef bint call_flag
     cdef double t_j, s_eff, r_eff, v_eff, px, p1, p2, d_tmp, g_tmp, t_tmp
+    n_eval = n_ub if use_dedup else n_inst
 
     with nogil:
         for j in range(n_inst):
@@ -2208,11 +2270,12 @@ cpdef np.ndarray price_options_scenarios_batch(
             df_q_arr[j] = exp(-q_arr[j] * t_j) if t_j > 0.0 else 1.0
 
         for s in range(n_scen):
-            for j in range(n_inst):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
                 call_flag = (is_call_arr[j] != 0)
-                s_eff = base_S[j] * spot_mult_mat[s, j]
-                r_eff = base_r[j] + rate_shift_mat[s, j]
-                v_eff = vol_mat[s, j]
+                s_eff = base_S[j] * spot_mult_mat[s, sp_idx_ptr[j] if has_sp_idx else j]
+                r_eff = base_r[j] + rate_shift_mat[s, r_idx_ptr[j] if has_r_idx else j]
+                v_eff = vol_mat[s, v_idx_ptr[j] if has_v_idx else j]
                 if is_american_arr[j]:
                     if crr_steps >= 2:
                         p1 = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
@@ -2222,11 +2285,21 @@ cpdef np.ndarray price_options_scenarios_batch(
                         px = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
                 else:
                     px = _bsm_price_only_c(s_eff, K_arr[j], r_eff, T_arr[j], sqrt_T_arr[j], df_q_arr[j], v_eff, call_flag)
-                out_v[s, j] = px * qty_arr[j]
+                if use_dedup:
+                    uniq_px[b_i] = px
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = px * qty_arr[j]
+            if use_dedup:
+                if use_col_idx:
+                    for j in range(n_inst):
+                        out_v[s, col_idx_ptr[j]] = uniq_px[i2u_ptr[j]] * qty_arr[j]
+                else:
+                    for j in range(n_inst):
+                        out_v[s, j] = uniq_px[i2u_ptr[j]] * qty_arr[j]
 
     if n_inst > 256:
-        free(sqrt_T_arr); free(df_q_arr)
-    return out_mat
+        free(sqrt_T_arr); free(df_q_arr); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
 
 
 cpdef np.ndarray price_black76_scenarios_batch(
@@ -2243,6 +2316,13 @@ cpdef np.ndarray price_black76_scenarios_batch(
     const double[:, :] rate_shift_mat,
     const double[:, :] vol_mat,
     int f_mode=0,
+    const int[:] r_col_idx=None,
+    const int[:] sp_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
 ):
     """
     Avalia matriz (n_scen, n_inst) Black-76 em `nogil` sem alocação `np.tile`.
@@ -2250,22 +2330,77 @@ cpdef np.ndarray price_black76_scenarios_batch(
     """
     cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
     cdef Py_ssize_t n_inst = K_arr.shape[0]
-    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
-    if n_scen == 0 or n_inst == 0:
-        return out_mat
-    cdef double[:, ::1] out_v = out_mat
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+    cdef Py_ssize_t ci, n_cols_out
+
+    if use_ext_buf:
+        n_cols_out = out_mat_buf.shape[1]
+        if out_mat_buf.shape[0] < n_scen:
+            raise ValueError("Buffer de saída insuficiente em price_black76_scenarios_batch.")
+        if use_col_idx:
+            if col_indices.shape[0] != n_inst:
+                raise ValueError("col_indices deve ter tamanho igual a n_inst.")
+            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
+            for ci in range(n_inst):
+                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
+                    raise IndexError("col_indices fora dos limites do buffer de saída.")
+            col_idx_ptr = &col_idx_c[0] if n_inst > 0 else NULL
+        elif n_cols_out < n_inst:
+            raise ValueError("Buffer de saída insuficiente em price_black76_scenarios_batch.")
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_sp_idx = sp_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = (r_col_idx if r_col_idx.is_c_contig() else np.ascontiguousarray(r_col_idx, dtype=np.int32)) if has_r_idx else None
+    cdef const int[:] sp_idx_c = (sp_col_idx if sp_col_idx.is_c_contig() else np.ascontiguousarray(sp_col_idx, dtype=np.int32)) if has_sp_idx else None
+    cdef const int[:] v_idx_c = (v_col_idx if v_col_idx.is_c_contig() else np.ascontiguousarray(v_col_idx, dtype=np.int32)) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *sp_idx_ptr = &sp_idx_c[0] if has_sp_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+
+    cdef bint use_dedup = False
+    cdef Py_ssize_t n_ub = 0, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    cdef const int *ub_ptr = NULL
+    cdef const int *i2u_ptr = NULL
+    if uniq_inst_indices is not None and inst_to_uniq is not None:
+        n_ub = uniq_inst_indices.shape[0]
+        if 0 < n_ub < n_inst and inst_to_uniq.shape[0] == n_inst:
+            ub_c = uniq_inst_indices if uniq_inst_indices.is_c_contig() else np.ascontiguousarray(uniq_inst_indices, dtype=np.int32)
+            i2u_c = inst_to_uniq if inst_to_uniq.is_c_contig() else np.ascontiguousarray(inst_to_uniq, dtype=np.int32)
+            ub_ptr = &ub_c[0]
+            i2u_ptr = &i2u_c[0]
+            use_dedup = True
+
     cdef double stack_sq[256]
     cdef double stack_mult[256]
+    cdef double stack_upx[256]
     cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
     cdef double *eff_mult = &stack_mult[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
-    if sqrt_T_arr == NULL or eff_mult == NULL:
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or eff_mult == NULL or uniq_px == NULL:
         if n_inst > 256:
-            free(sqrt_T_arr); free(eff_mult)
+            free(sqrt_T_arr); free(eff_mult); free(uniq_px)
         raise MemoryError("Falha ao alocar buffers em price_black76_scenarios_batch.")
 
     cdef Py_ssize_t s, j
     cdef bint call_flag
     cdef double t_j, f_eff, r_eff, df_q_val, px
+    n_eval = n_ub if use_dedup else n_inst
 
     with nogil:
         for j in range(n_inst):
@@ -2274,26 +2409,41 @@ cpdef np.ndarray price_black76_scenarios_batch(
             eff_mult[j] = scale_arr[j] * qty_arr[j]
 
         for s in range(n_scen):
-            for j in range(n_inst):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
                 call_flag = (is_call_arr[j] != 0)
                 t_j = T_arr[j]
+                r_eff = rate_shift_mat[s, r_idx_ptr[j] if has_r_idx else j]
                 if f_mode == 1:
-                    f_eff = fmax(1e-8, base_F[j] + rate_shift_mat[s, j])
+                    f_eff = fmax(1e-8, base_F[j] + r_eff)
                     r_eff = 0.0
                     df_q_val = 1.0
                 else:
-                    r_eff = base_r[j] + rate_shift_mat[s, j]
+                    r_eff = base_r[j] + r_eff
                     df_q_val = exp(-r_eff * t_j) if t_j > 0.0 else 1.0
                     if is_idi[j] != 0:
-                        f_eff = spot_idi[j] * spot_mult_mat[s, j] * exp(r_eff * t_j)
+                        f_eff = spot_idi[j] * spot_mult_mat[s, sp_idx_ptr[j] if has_sp_idx else j] * exp(r_eff * t_j)
                     else:
                         f_eff = base_F[j]
-                px = _bsm_price_only_c(f_eff, K_arr[j], r_eff, t_j, sqrt_T_arr[j], df_q_val, vol_mat[s, j], call_flag)
-                out_v[s, j] = px * eff_mult[j]
+                px = _bsm_price_only_c(
+                    f_eff, K_arr[j], r_eff, t_j, sqrt_T_arr[j], df_q_val,
+                    vol_mat[s, v_idx_ptr[j] if has_v_idx else j], call_flag,
+                )
+                if use_dedup:
+                    uniq_px[b_i] = px
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = px * eff_mult[j]
+            if use_dedup:
+                if use_col_idx:
+                    for j in range(n_inst):
+                        out_v[s, col_idx_ptr[j]] = uniq_px[i2u_ptr[j]] * eff_mult[j]
+                else:
+                    for j in range(n_inst):
+                        out_v[s, j] = uniq_px[i2u_ptr[j]] * eff_mult[j]
 
     if n_inst > 256:
-        free(sqrt_T_arr); free(eff_mult)
-    return out_mat
+        free(sqrt_T_arr); free(eff_mult); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
 
 
 cpdef np.ndarray price_bachelier_scenarios_batch(
@@ -2306,26 +2456,84 @@ cpdef np.ndarray price_bachelier_scenarios_batch(
     const double[:] qty_arr,
     const double[:, :] rate_shift_mat,
     const double[:, :] vol_mat,
+    const int[:] r_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
 ):
     """Avalia matriz (n_scen, n_inst) Normal de Bachelier em `nogil` sem alocação `np.tile`."""
     cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
     cdef Py_ssize_t n_inst = K_arr.shape[0]
-    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
-    if n_scen == 0 or n_inst == 0:
-        return out_mat
-    cdef double[:, ::1] out_v = out_mat
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+    cdef Py_ssize_t ci, n_cols_out
+
+    if use_ext_buf:
+        n_cols_out = out_mat_buf.shape[1]
+        if out_mat_buf.shape[0] < n_scen:
+            raise ValueError("Buffer de saída insuficiente em price_bachelier_scenarios_batch.")
+        if use_col_idx:
+            if col_indices.shape[0] != n_inst:
+                raise ValueError("col_indices deve ter tamanho igual a n_inst.")
+            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
+            for ci in range(n_inst):
+                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
+                    raise IndexError("col_indices fora dos limites do buffer de saída.")
+            col_idx_ptr = &col_idx_c[0] if n_inst > 0 else NULL
+        elif n_cols_out < n_inst:
+            raise ValueError("Buffer de saída insuficiente em price_bachelier_scenarios_batch.")
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = (r_col_idx if r_col_idx.is_c_contig() else np.ascontiguousarray(r_col_idx, dtype=np.int32)) if has_r_idx else None
+    cdef const int[:] v_idx_c = (v_col_idx if v_col_idx.is_c_contig() else np.ascontiguousarray(v_col_idx, dtype=np.int32)) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+
+    cdef bint use_dedup = False
+    cdef Py_ssize_t n_ub = 0, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    cdef const int *ub_ptr = NULL
+    cdef const int *i2u_ptr = NULL
+    if uniq_inst_indices is not None and inst_to_uniq is not None:
+        n_ub = uniq_inst_indices.shape[0]
+        if 0 < n_ub < n_inst and inst_to_uniq.shape[0] == n_inst:
+            ub_c = uniq_inst_indices if uniq_inst_indices.is_c_contig() else np.ascontiguousarray(uniq_inst_indices, dtype=np.int32)
+            i2u_c = inst_to_uniq if inst_to_uniq.is_c_contig() else np.ascontiguousarray(inst_to_uniq, dtype=np.int32)
+            ub_ptr = &ub_c[0]
+            i2u_ptr = &i2u_c[0]
+            use_dedup = True
+
     cdef double stack_sq[256]
     cdef double stack_mult[256]
+    cdef double stack_upx[256]
     cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
     cdef double *eff_mult = &stack_mult[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
-    if sqrt_T_arr == NULL or eff_mult == NULL:
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or eff_mult == NULL or uniq_px == NULL:
         if n_inst > 256:
-            free(sqrt_T_arr); free(eff_mult)
+            free(sqrt_T_arr); free(eff_mult); free(uniq_px)
         raise MemoryError("Falha ao alocar buffers em price_bachelier_scenarios_batch.")
 
     cdef Py_ssize_t s, j
     cdef bint call_flag
     cdef double t_j, px
+    n_eval = n_ub if use_dedup else n_inst
 
     with nogil:
         for j in range(n_inst):
@@ -2334,14 +2542,27 @@ cpdef np.ndarray price_bachelier_scenarios_batch(
             eff_mult[j] = df_arr[j] * scale_arr[j] * qty_arr[j]
 
         for s in range(n_scen):
-            for j in range(n_inst):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
                 call_flag = (is_call_arr[j] != 0)
                 px = _bachelier_price_only_c(
-                    base_F[j] + rate_shift_mat[s, j], K_arr[j], T_arr[j], sqrt_T_arr[j], vol_mat[s, j], call_flag,
+                    base_F[j] + rate_shift_mat[s, r_idx_ptr[j] if has_r_idx else j],
+                    K_arr[j], T_arr[j], sqrt_T_arr[j],
+                    vol_mat[s, v_idx_ptr[j] if has_v_idx else j], call_flag,
                 )
-                out_v[s, j] = px * eff_mult[j]
+                if use_dedup:
+                    uniq_px[b_i] = px
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = px * eff_mult[j]
+            if use_dedup:
+                if use_col_idx:
+                    for j in range(n_inst):
+                        out_v[s, col_idx_ptr[j]] = uniq_px[i2u_ptr[j]] * eff_mult[j]
+                else:
+                    for j in range(n_inst):
+                        out_v[s, j] = uniq_px[i2u_ptr[j]] * eff_mult[j]
 
     if n_inst > 256:
-        free(sqrt_T_arr); free(eff_mult)
-    return out_mat
+        free(sqrt_T_arr); free(eff_mult); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
 

@@ -19,6 +19,12 @@ _EXPORTS: Dict[str, Tuple[str, str]] = {
     "B3CurveBuilder": ("bz_pricing.curves.builder", "B3CurveBuilder"),
     "DataUnavailableError": ("bz_pricing.curves.exceptions", "DataUnavailableError"),
     "CurveManager": ("bz_pricing.curves.manager", "CurveManager"),
+    "CacheConfig": ("bz_pricing.core.cache", "CacheConfig"),
+    "set_cache_config": ("bz_pricing.core.cache", "set_cache_config"),
+    "get_cache_config": ("bz_pricing.core.cache", "get_cache_config"),
+    "get_cache_stats": ("bz_pricing.core.cache", "get_cache_stats"),
+    "clear_caches": ("bz_pricing.core.cache", "clear_caches"),
+    "cache_context": ("bz_pricing.core.cache", "cache_context"),
     "bootstrap_ois_curve": ("bz_pricing.curves.offshore", "bootstrap_ois_curve"),
     "bootstrap_treasury_curve": ("bz_pricing.curves.offshore", "bootstrap_treasury_curve"),
     "SimpleCurve": ("bz_pricing.core.curves", "SimpleCurve"),
@@ -111,6 +117,14 @@ _EXPORTS: Dict[str, Tuple[str, str]] = {
 }
 
 if TYPE_CHECKING:
+    from bz_pricing.core.cache import (
+        CacheConfig,
+        cache_context,
+        clear_caches,
+        get_cache_config,
+        get_cache_stats,
+        set_cache_config,
+    )
     from bz_pricing.core.curves import FlatCurve, NelsonSiegelCurve, SimpleCurve, SvenssonCurve
     from bz_pricing.core.interpolators import (
         LogCubicDiscountInterpolator,

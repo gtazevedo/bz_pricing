@@ -442,23 +442,31 @@ cdef inline void _isda_segment_integrals(
         out_acc[0] = 0.0
 
 
-cdef inline double _next_event_time(
+cdef inline double _next_event_time_cursor(
     double t_cur,
     double t_max,
     const double* df_t,
     int n_df,
+    int* i_df,
     const double* hz_t,
     int n_hz,
+    int* i_hz,
 ) noexcept nogil:
-    """Retorna o menor ponto de quebra estritamente acima de t_cur na união das grades."""
+    """Retorna o menor ponto de quebra estritamente acima de t_cur avançando cursores O(1)."""
+    cdef double thr = t_cur + 1e-13
+    cdef int p = i_df[0]
+    while p < n_df and df_t[p] <= thr:
+        p += 1
+    i_df[0] = p
+    cdef int q = i_hz[0]
+    while q < n_hz and hz_t[q] <= thr:
+        q += 1
+    i_hz[0] = q
     cdef double t_next = t_max
-    cdef int i
-    for i in range(n_df):
-        if df_t[i] > t_cur + 1e-13 and df_t[i] < t_next:
-            t_next = df_t[i]
-    for i in range(n_hz):
-        if hz_t[i] > t_cur + 1e-13 and hz_t[i] < t_next:
-            t_next = hz_t[i]
+    if p < n_df and df_t[p] < t_next:
+        t_next = df_t[p]
+    if q < n_hz and hz_t[q] < t_next:
+        t_next = hz_t[q]
     return t_next
 
 
@@ -499,19 +507,23 @@ cdef void _cds_legs_isda_c(
     cdef double df0, df1, q0, q1, seg_prot, seg_acc
     cdef double prot_start_eff = t_prot_start if t_prot_start > 0.0 else 0.0
     cdef double prot_end_eff = t_prot_end
-    cdef int j
+    cdef int j, i_df, i_hz
 
     if prot_end_eff > prot_start_eff + 1e-13:
         t_cur = prot_start_eff
+        i_df = 0
+        i_hz = 0
+        df0 = _interp_df_loglinear(t_cur, df_t_grid, df_vals, n_df) * exp(-rate_shift * t_cur)
+        q0 = _survival_pw_ptr(t_cur, hz_t_nodes, hz_lambdas, n_hz)
         while t_cur < prot_end_eff - 1e-13:
-            t_nxt = _next_event_time(t_cur, prot_end_eff, df_t_grid, n_df, hz_t_nodes, n_hz)
-            df0 = _interp_df_loglinear(t_cur, df_t_grid, df_vals, n_df) * exp(-rate_shift * t_cur)
+            t_nxt = _next_event_time_cursor(t_cur, prot_end_eff, df_t_grid, n_df, &i_df, hz_t_nodes, n_hz, &i_hz)
             df1 = _interp_df_loglinear(t_nxt, df_t_grid, df_vals, n_df) * exp(-rate_shift * t_nxt)
-            q0 = _survival_pw_ptr(t_cur, hz_t_nodes, hz_lambdas, n_hz)
             q1 = _survival_pw_ptr(t_nxt, hz_t_nodes, hz_lambdas, n_hz)
             _isda_segment_integrals(t_cur, t_nxt, t_cur, 1.0, df0, df1, q0, q1, 0.0, &seg_prot, &seg_acc)
             prot_int += seg_prot
             t_cur = t_nxt
+            df0 = df1
+            q0 = q1
 
     for j in range(n_periods):
         t_s = sched_t_start[j]
@@ -531,17 +543,21 @@ cdef void _cds_legs_isda_c(
             period_len = (t_high - t_s) if j == n_periods - 1 else (t_e - t_s)
             if t_high > t_low + 1e-13 and period_len > 1e-12:
                 t_cur = t_low
+                i_df = 0
+                i_hz = 0
+                df0 = _interp_df_loglinear(t_cur, df_t_grid, df_vals, n_df) * exp(-rate_shift * t_cur)
+                q0 = _survival_pw_ptr(t_cur, hz_t_nodes, hz_lambdas, n_hz)
                 while t_cur < t_high - 1e-13:
-                    t_nxt = _next_event_time(t_cur, t_high, df_t_grid, n_df, hz_t_nodes, n_hz)
-                    df0 = _interp_df_loglinear(t_cur, df_t_grid, df_vals, n_df) * exp(-rate_shift * t_cur)
+                    t_nxt = _next_event_time_cursor(t_cur, t_high, df_t_grid, n_df, &i_df, hz_t_nodes, n_hz, &i_hz)
                     df1 = _interp_df_loglinear(t_nxt, df_t_grid, df_vals, n_df) * exp(-rate_shift * t_nxt)
-                    q0 = _survival_pw_ptr(t_cur, hz_t_nodes, hz_lambdas, n_hz)
                     q1 = _survival_pw_ptr(t_nxt, hz_t_nodes, hz_lambdas, n_hz)
                     _isda_segment_integrals(
                         t_cur, t_nxt, t_s, period_len, df0, df1, q0, q1, dt_bias, &seg_prot, &seg_acc
                     )
                     fee_accrual_sum += alpha_j * seg_acc
                     t_cur = t_nxt
+                    df0 = df1
+                    q0 = q1
 
     cdef double prot_leg_pv = lgd * notional * prot_int
     cdef double unit_dirty = fee_survival_sum + fee_accrual_sum

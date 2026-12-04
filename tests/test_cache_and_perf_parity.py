@@ -1,0 +1,319 @@
+import datetime
+import numpy as np
+import pytest
+
+import bz_pricing as bz
+from bz_pricing.core.cache import (
+    BoundedMemoryCache,
+    cache_context,
+    clear_caches,
+    curve_fingerprint,
+    get_cache_config,
+    get_cache_stats,
+    set_cache_config,
+)
+from bz_pricing.core.curves import FlatCurve, NelsonSiegelCurve, SimpleCurve, SpreadCurve, SvenssonCurve
+from bz_pricing.core.derivatives_core import price_di1_scenarios_batch, price_sofr_futures_scenarios_batch
+from bz_pricing.core.interpolators import (
+    Exponential252Interpolator,
+    FlatForward252Interpolator,
+    FlatForward252LogInterpolator,
+    Linear360Interpolator,
+    LogCubicDiscountInterpolator,
+    LogLinearDiscountInterpolator,
+    MonotoneConvexInterpolator,
+    PriceInterpolator,
+)
+from bz_pricing.core.options_core import (
+    price_bachelier_scenarios_batch,
+    price_black76_scenarios_batch,
+    price_options_scenarios_batch,
+)
+from bz_pricing.core.portfolio_core import (
+    price_cashflow_matrix_scenarios_csr,
+    reinterpolate_and_price_curve_scenarios_csr,
+)
+from bz_pricing.instruments import (
+    CDS,
+    DI1Future,
+    EquityOption,
+    FXOption,
+    LTN,
+    NTNF,
+    OffshoreBond,
+    PortfolioPricer,
+    SOFRFuture,
+    Swaption,
+)
+from bz_pricing.instruments.scenarios import MarketShock, ScenarioSet
+
+
+def test_bounded_memory_cache_limits_eviction_and_config_flags():
+    clear_caches()
+    with cache_context(enabled=True, max_bytes=16_384, max_entries=64):
+        cache = BoundedMemoryCache(max_bytes=16_384, max_entries=4)
+        a_small = np.ones(100, dtype=np.float64)  # 800 B <= 16384//4
+        assert cache.put("k1", a_small, a_small.nbytes)
+        assert cache.put("k2", a_small, a_small.nbytes)
+        assert cache.put("k3", a_small, a_small.nbytes)
+        assert cache.put("k4", a_small, a_small.nbytes)
+        assert cache.get("k1") is not None  # k1 agora é mais recente
+        assert cache.put("k5", a_small, a_small.nbytes)  # evicta k2
+        assert cache.get("k2") is None
+        assert cache.stats()["evictions"] == 1
+
+        # Entrada maior que 1/4 do teto é recusada para não expulsar itens úteis
+        huge = np.ones(1000, dtype=np.float64)  # 8000 B > 4096
+        assert not cache.put("huge", huge, huge.nbytes)
+        assert cache.get("huge") is None
+
+        t_nodes = np.array([21.0, 63.0, 126.0, 252.0, 504.0], dtype=np.float64)
+        y_nodes = np.array([0.13, 0.128, 0.125, 0.122, 0.119], dtype=np.float64)
+        crv_a = SimpleCurve(t_nodes, y_nodes, FlatForward252Interpolator(1, 1))
+        crv_b = SimpleCurve(t_nodes, y_nodes + 0.01, FlatForward252Interpolator(1, 1))
+        assert curve_fingerprint(crv_a) != curve_fingerprint(crv_b)
+
+        base_dt = datetime.date(2026, 3, 18)
+        pos = [
+            {
+                "ticker": f"L_{i}",
+                "instrument": LTN(["2027-01-04", "2028-01-03", "2029-01-02"][i % 3]),
+                "discount_rate": crv_a,
+                "quantity": 100.0 + i,
+            }
+            for i in range(60)
+        ]
+        cfip_cached = PortfolioPricer.compile_fixed_income(pos, base_dt, use_cache=True)
+        cfip_nocache = PortfolioPricer.compile_fixed_income(pos, base_dt, use_cache=False)
+        np.testing.assert_allclose(cfip_cached.rates, cfip_nocache.rates, atol=0.0, rtol=0.0)
+        np.testing.assert_allclose(cfip_cached.price_arrays()[1], cfip_nocache.price_arrays()[1], atol=0.0, rtol=0.0)
+
+        p_a = cfip_cached.reprice_with_curve(crv_b, return_df=False, use_cache=True)[1]
+        p_b = cfip_nocache.reprice_with_curve(crv_b, return_df=False, use_cache=False)[1]
+        np.testing.assert_allclose(p_a, p_b, atol=0.0, rtol=0.0)
+        st = get_cache_stats()
+        assert st["current_bytes"] <= get_cache_config().max_bytes
+
+    clear_caches()
+    assert get_cache_stats()["entries"] == 0
+    assert isinstance(bz.get_cache_config(), bz.CacheConfig)
+
+
+def test_interpolators_branchless_and_linear360_sorted_unsorted_parity():
+    t_nodes = np.array([21.0, 63.0, 126.0, 126.0, 252.0, 504.0, 1260.0], dtype=np.float64)
+    y_nodes = np.array([0.1325, 0.1310, 0.1285, 0.1285, 0.1260, 0.1230, 0.1190], dtype=np.float64)
+    dc_nodes = np.round(t_nodes * 365.0 / 252.0)
+
+    q_sorted = np.linspace(0.0, 1600.0, 400, dtype=np.float64)
+    q_unsorted = q_sorted.copy()
+    rng = np.random.default_rng(77)
+    rng.shuffle(q_unsorted)
+    q_sec_s = np.round(q_sorted * 365.0 / 252.0)
+    q_sec_u = np.round(q_unsorted * 365.0 / 252.0)
+
+    specs = [
+        (SimpleCurve(t_nodes, y_nodes, Exponential252Interpolator(0, 1)), False),
+        (SimpleCurve(t_nodes, y_nodes, FlatForward252Interpolator(1, 1)), False),
+        (SimpleCurve(t_nodes, y_nodes, FlatForward252LogInterpolator(0, 0)), False),
+        (SimpleCurve(t_nodes, 100.0 + y_nodes * 10.0, PriceInterpolator(1, 1)), False),
+        (SimpleCurve(t_nodes, y_nodes, Linear360Interpolator(0, 0), t_sec_nodes=dc_nodes), True),
+        (SimpleCurve(t_nodes, y_nodes, Linear360Interpolator(2, 2), t_sec_nodes=dc_nodes), True),
+        (SimpleCurve(t_nodes, y_nodes, LogLinearDiscountInterpolator(0, 1, 365.0, "continuous")), False),
+        (SimpleCurve(t_nodes, y_nodes, LogLinearDiscountInterpolator(0, 0, 252.0, "exponential")), False),
+        (SimpleCurve(t_nodes, y_nodes, LogCubicDiscountInterpolator(0, 1, 365.0, "continuous")), False),
+        (SimpleCurve(t_nodes, y_nodes, MonotoneConvexInterpolator(0, 1, 365.0, "continuous")), False),
+        (SimpleCurve(t_nodes, y_nodes, MonotoneConvexInterpolator(0, 0, 252.0, "exponential")), False),
+    ]
+
+    for crv, needs_sec in specs:
+        for q_arr, q_sec in ((q_sorted, q_sec_s if needs_sec else None), (q_unsorted, q_sec_u if needs_sec else None)):
+            batch_v = crv.get_rates(q_arr, q_sec)
+            scalar_v = np.array(
+                [crv.get_rate(float(q_arr[i]), float(q_sec[i]) if q_sec is not None else 0.0) for i in range(len(q_arr))],
+                dtype=np.float64,
+            )
+            np.testing.assert_allclose(batch_v, scalar_v, atol=1e-13, rtol=1e-13)
+
+
+def test_compact_group_shifts_direct_col_scatter_and_template_dedup_parity():
+    rng = np.random.default_rng(999)
+    n_b = 120
+    offsets = np.zeros(n_b + 1, dtype=np.int32)
+    t_l, cf_l, r_l = [], [], []
+    bases = np.empty(n_b, dtype=np.float64)
+    comps = np.empty(n_b, dtype=np.int32)
+    freqs = np.empty(n_b, dtype=np.int32)
+    df_trs = np.empty(n_b, dtype=np.int32)
+    fl_trs = np.empty(n_b, dtype=np.int32)
+    fl_is_trs = np.empty(n_b, dtype=np.int32)
+    pv_trs = np.empty(n_b, dtype=np.int32)
+    qtys = rng.uniform(5.0, 80.0, size=n_b)
+    gids = (np.arange(n_b) % 4).astype(np.int32)
+
+    for k in range(n_b):
+        m_k = 1 + (k % 5)
+        t_l.append(np.sort(rng.integers(30, 1500, size=m_k)).astype(np.float64))
+        cf_l.append(rng.uniform(20.0, 500.0, size=m_k))
+        r_l.append(rng.uniform(0.05, 0.15, size=m_k))
+        offsets[k + 1] = offsets[k] + m_k
+        bases[k] = [252.0, 360.0, 365.0][k % 3]
+        comps[k] = [0, 1, 2, 3][k % 4]
+        freqs[k] = 1 + (k % 2)
+        df_trs[k] = [-1, 9, 14][k % 3]
+        fl_trs[k] = [-1, 6, 8][(k // 3) % 3]
+        fl_is_trs[k] = k % 2
+        pv_trs[k] = -1 if k % 2 == 0 else 6
+
+    times_arr = np.concatenate(t_l)
+    cf_arr = np.concatenate(cf_l)
+    rate_arr = np.concatenate(r_l)
+    n_scen = 50
+    grp_sh = rng.normal(0.0, 0.015, size=(n_scen, 4))
+    full_sh = np.ascontiguousarray(grp_sh[:, gids], dtype=np.float64)
+
+    ref_mat, ref_tot = price_cashflow_matrix_scenarios_csr(
+        offsets, times_arr, cf_arr, rate_arr, bases, comps, freqs,
+        df_trs, fl_trs, fl_is_trs, pv_trs, qtys, full_sh, None, None, None, None,
+    )
+
+    n_cols = 200
+    col_perm = rng.choice(n_cols, size=n_b, replace=False).astype(np.int32)
+    dst_mat = np.zeros((n_scen, n_cols), dtype=np.float64)
+    dst_tot = np.empty(n_scen, dtype=np.float64)
+    price_cashflow_matrix_scenarios_csr(
+        offsets, times_arr, cf_arr, rate_arr, bases, comps, freqs,
+        df_trs, fl_trs, fl_is_trs, pv_trs, qtys, grp_sh,
+        None, None, None, gids, None, None, None, None, None,
+        None, None, dst_mat, dst_tot, True, col_perm,
+    )
+    np.testing.assert_allclose(dst_mat[:, col_perm], ref_mat, atol=0.0, rtol=0.0)
+    np.testing.assert_allclose(dst_tot, ref_tot, atol=0.0, rtol=0.0)
+
+    # Validar kernels compactos/col_indices para DI1, SOFR, BSM, Black76 e Bachelier
+    r_col = np.array([0, 1, 0, 0], dtype=np.int32)
+    sp_col = np.array([0, 0, 1, 0], dtype=np.int32)
+    v_col = np.array([0, 1, 2, 0], dtype=np.int32)
+    uniq_i = np.array([0, 1, 2], dtype=np.int32)
+    i2u = np.array([0, 1, 2, 0], dtype=np.int32)
+    cols_dst = np.array([5, 1, 3, 2], dtype=np.int32)
+    grp_r = rng.normal(0.0, 0.008, size=(30, 2))
+    grp_sp = np.maximum(0.5, 1.0 + rng.normal(0.0, 0.05, size=(30, 2)))
+    grp_v = np.maximum(0.02, rng.normal(0.25, 0.03, size=(30, 3)))
+
+    is_call = np.array([1, 0, 1, 1], dtype=np.int32)
+    is_am = np.array([0, 0, 1, 0], dtype=np.int32)
+    S_a = np.array([40.0, 5.2, 42.0, 40.0], dtype=np.float64)
+    K_a = np.array([40.0, 5.1, 41.0, 40.0], dtype=np.float64)
+    r_a = np.array([0.12, 0.12, 0.12, 0.12], dtype=np.float64)
+    q_a = np.array([0.02, 0.04, 0.02, 0.02], dtype=np.float64)
+    T_a = np.array([0.5, 0.5, 0.75, 0.5], dtype=np.float64)
+    qty_a = np.array([10.0, 100.0, 5.0, 25.0], dtype=np.float64)
+    sig_3 = grp_v[:, v_col].copy()
+
+    bsm_ref = price_options_scenarios_batch(
+        is_call, is_am, S_a, K_a, r_a, q_a, T_a, qty_a,
+        grp_sp[:, sp_col], grp_r[:, r_col], sig_3, 50,
+    )
+    bsm_dst = np.zeros((30, 8), dtype=np.float64)
+    price_options_scenarios_batch(
+        is_call, is_am, S_a, K_a, r_a, q_a, T_a, qty_a,
+        grp_sp, grp_r, grp_v, 50, r_col, sp_col, v_col, uniq_i, i2u, cols_dst, bsm_dst,
+    )
+    np.testing.assert_allclose(bsm_dst[:, cols_dst], bsm_ref, atol=0.0, rtol=0.0)
+
+    b76_ref = price_black76_scenarios_batch(
+        is_call, S_a, S_a, np.array([1, 0, 1, 1], dtype=np.int32), K_a, r_a, T_a,
+        np.array([1.0, 2.0, 1.0, 1.0]), qty_a, grp_sp[:, sp_col], grp_r[:, r_col], sig_3, 0,
+    )
+    b76_dst = np.zeros((30, 8), dtype=np.float64)
+    price_black76_scenarios_batch(
+        is_call, S_a, S_a, np.array([1, 0, 1, 1], dtype=np.int32), K_a, r_a, T_a,
+        np.array([1.0, 2.0, 1.0, 1.0]), qty_a, grp_sp, grp_r, grp_v, 0,
+        r_col, sp_col, v_col, None, None, cols_dst, b76_dst,
+    )
+    np.testing.assert_allclose(b76_dst[:, cols_dst], b76_ref, atol=0.0, rtol=0.0)
+
+    bach_ref = price_bachelier_scenarios_batch(
+        is_call, np.full(4, 0.12), np.array([0.12, 0.13, 0.11, 0.12]), np.full(4, 0.85),
+        T_a, np.full(4, 1000.0), qty_a, grp_r[:, r_col], sig_3,
+    )
+    bach_dst = np.zeros((30, 8), dtype=np.float64)
+    price_bachelier_scenarios_batch(
+        is_call, np.full(4, 0.12), np.array([0.12, 0.13, 0.11, 0.12]), np.full(4, 0.85),
+        T_a, np.full(4, 1000.0), qty_a, grp_r, grp_v, r_col, v_col, uniq_i, i2u, cols_dst, bach_dst,
+    )
+    np.testing.assert_allclose(bach_dst[:, cols_dst], bach_ref, atol=0.0, rtol=0.0)
+
+    dus = np.array([252, 504, 756, 252], dtype=np.int32)
+    di1_ref = price_di1_scenarios_batch(r_a, dus, qty_a, grp_r[:, r_col])
+    di1_dst = np.zeros((30, 8), dtype=np.float64)
+    price_di1_scenarios_batch(r_a, dus, qty_a, grp_r, r_col, uniq_i, i2u, cols_dst, di1_dst)
+    np.testing.assert_allclose(di1_dst[:, cols_dst], di1_ref, atol=0.0, rtol=0.0)
+
+    t1 = np.array([1.0, 1.25, 0.0, 1.0])
+    t2 = t1 + 0.25
+    df_s = np.exp(-0.045 * t1)
+    df_e = np.exp(-0.045 * t2)
+    sofr_ref = price_sofr_futures_scenarios_batch(
+        t1, t2, df_s, df_e, np.array([1.0, 1.0, 1.005, 1.0]), np.full(4, 0.008),
+        np.array([0, 0, 1, 0], dtype=np.int32), np.full(4, 2500.0), qty_a, np.full(4, 0.25),
+        grp_r[:, r_col], 0.0,
+    )
+    sofr_dst = np.zeros((30, 8), dtype=np.float64)
+    price_sofr_futures_scenarios_batch(
+        t1, t2, df_s, df_e, np.array([1.0, 1.0, 1.005, 1.0]), np.full(4, 0.008),
+        np.array([0, 0, 1, 0], dtype=np.int32), np.full(4, 2500.0), qty_a, np.full(4, 0.25),
+        grp_r, 0.0, r_col, uniq_i, i2u, cols_dst, sofr_dst,
+    )
+    np.testing.assert_allclose(sofr_dst[:, cols_dst], sofr_ref, atol=0.0, rtol=0.0)
+
+
+def test_scenarios_from_shocks_single_pass_and_multiasset_distinct_parity():
+    rng = np.random.default_rng(2026)
+    base_dt = datetime.date(2026, 3, 18)
+    crv_pre = SimpleCurve(
+        np.array([21.0, 252.0, 504.0, 1260.0], dtype=np.float64),
+        np.array([0.132, 0.128, 0.124, 0.120], dtype=np.float64),
+        FlatForward252Interpolator(1, 1),
+    )
+    crv_usd = FlatCurve(0.045, day_count="ACT/365", compounding="continuous")
+
+    dict_shocks = [
+        {
+            "name": f"S_{i}",
+            "rate_shift": float(rng.normal(0.0, 0.002)),
+            "curve_shifts": {"PRE": float(rng.normal(0.0, 0.01)), "USD": float(rng.normal(0.0, 0.004))},
+            "spot_shocks": {"PETR4": float(rng.normal(0.0, 0.05))},
+            "vol_shifts": {"PETR4": float(rng.normal(0.0, 0.02))},
+            "spread_shifts": {"CORP": float(rng.normal(0.0, 0.003))},
+        }
+        for i in range(40)
+    ]
+    obj_shocks = [MarketShock.from_dict(d) for d in dict_shocks]
+    s_d = ScenarioSet.from_shocks(dict_shocks)
+    s_o = ScenarioSet.from_shocks(obj_shocks)
+    assert s_d.names == s_o.names
+    np.testing.assert_allclose(s_d.rate_shift, s_o.rate_shift, atol=0.0, rtol=0.0)
+    for k in s_d.curve_shifts:
+        np.testing.assert_allclose(s_d.curve_shifts[k], s_o.curve_shifts[k], atol=0.0, rtol=0.0)
+
+    # Carteira MultiAsset 100% heterogênea sem contratos duplicados
+    pos = []
+    for i in range(40):
+        mat_fi = (base_dt + datetime.timedelta(days=120 + i * 30)).isoformat()
+        pos.append({"ticker": f"LTN_{i}", "instrument": LTN(mat_fi), "discount_rate": crv_pre, "quantity": 10.0 + i, "curve_key": "PRE"})
+        pos.append({"ticker": f"DI1_{i}", "instrument": DI1Future(f"DI1_{i}", mat_fi), "rate_or_curve": crv_pre, "contracts": -2.0 - (i % 3), "curve_key": "PRE"})
+        pos.append({"ticker": f"EQ_{i}", "instrument": EquityOption(f"EQ_{i}", "2026-09-18", 35.0 + i * 0.25, "CALL"), "spot": 42.0, "pre_rate_or_curve": crv_pre, "vol": 0.28 + i * 0.002, "quantity": 100.0, "curve_key": "PRE", "spot_key": "PETR4", "vol_key": "PETR4"})
+        pos.append({"ticker": f"CORP_{i}", "instrument": OffshoreBond("2030-05-15", coupon_rate=0.04 + i * 0.0005), "discount_rate": 0.06, "quantity": 50.0, "curve_key": "USD", "credit_key": "CORP"})
+
+    cp = PortfolioPricer.compile(pos, base_dt, crr_steps=100)
+    res_1 = cp.stress_scenarios(s_d, n_jobs=1, use_cache=True)
+    res_4 = cp.stress_scenarios(s_d, n_jobs=4, use_cache=False)
+    np.testing.assert_allclose(res_1["pv_matrix"], res_4["pv_matrix"], atol=1e-12, rtol=1e-12)
+    np.testing.assert_allclose(res_1["total_pv_by_scenario"], res_4["total_pv_by_scenario"], atol=1e-11, rtol=1e-12)
+
+    # Verifica CDS com grade DF x Hazard intercalada
+    cds = CDS.from_tenor("BRAZ_5Y", base_dt, tenor_years=5.0, running_coupon=0.01, notional=2_000_000.0, side="BUY_PROTECTION")
+    crv_cds = SimpleCurve(np.array([90.0, 365.0, 1095.0, 1825.0]), np.array([0.04, 0.043, 0.046, 0.048]), LogLinearDiscountInterpolator())
+    p_cds = cds.price(base_dt, crv_cds, 0.015)
+    assert np.isfinite(p_cds)
