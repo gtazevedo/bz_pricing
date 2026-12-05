@@ -645,3 +645,58 @@ def test_secondary_fi_parallel_curve_base_and_credit_cashflows_parity():
     )
     assert met_di[0] > 0.0
     np.testing.assert_allclose(pv_di, fl_di / df_di, atol=1e-12, rtol=1e-12)
+
+
+def test_compiled_portfolio_base_pv_only_cache_and_american_parallel_parity():
+    from bz_pricing import CallableBond, CapFloor, PutableBond
+
+    base_dt = datetime.date(2026, 3, 18)
+    crv_usd = FlatCurve(0.045, day_count="ACT/365", compounding="continuous")
+    pos = [
+        {"ticker": "LTN", "instrument": LTN("2027-07-01"), "discount_rate": 0.125, "quantity": 100.0},
+        {"ticker": "NTNF", "instrument": NTNF("2029-01-02", coupon_rate=0.10), "discount_rate": 0.130, "quantity": 50.0},
+        {"ticker": "DI1", "instrument": DI1Future("DI1F28", "2028-01-03"), "rate_or_curve": 0.125, "contracts": 5.0},
+        {"ticker": "SOFR", "instrument": SOFRFuture("SR3Z27", "2027-12-15", "2028-03-15"), "sofr_curve": 0.042, "contracts": 2.0, "sigma_n": 0.009},
+        {"ticker": "EQ_E", "instrument": EquityOption("PETR4_C", "2026-09-18", 38.0, "CALL"), "spot": 40.0, "pre_rate_or_curve": 0.12, "vol": 0.30, "quantity": 25.0, "spot_key": "EQ", "vol_key": "EQ"},
+        {"ticker": "EQ_A", "instrument": EquityOption("VALE3_P", "2026-12-18", 58.0, "PUT", exercise="AMERICAN"), "spot": 55.0, "pre_rate_or_curve": 0.12, "carry_or_div_yield": 0.02, "vol": 0.32, "quantity": 15.0, "spot_key": "EQ2", "vol_key": "EQ2"},
+        {"ticker": "FX", "instrument": FXOption("USDBRL_C", "2026-09-18", 5.20, "CALL"), "spot_ptax": 5.15, "pre_rate_or_curve": 0.12, "cupom_limpo_or_curve": 0.04, "vol": 0.15, "quantity": 20.0},
+        {"ticker": "SWP_N", "instrument": Swaption("SWP_N", "2027-10-30", swap_maturity_date="2032-10-30", strike_rate=0.045, option_type="PAYER", notional=1_000_000.0, calendar_name="US", day_count="ACT/360"), "model": "bachelier", "pre_rate_or_curve": 0.044, "vol": 0.0085, "quantity": 1.0},
+        {"ticker": "SWP_B", "instrument": Swaption("SWP_B", "2027-10-30", swap_maturity_date="2030-10-30", strike_rate=0.115, option_type="RECEIVER", notional=1_000_000.0), "model": "black76", "pre_rate_or_curve": 0.120, "vol": 0.22, "quantity": 1.0},
+        {"ticker": "CAP_B", "instrument": CapFloor("CAP_B", ["2027-01-04", "2027-04-01"], ["2027-04-01", "2027-07-01"], strike_rate=0.115, option_type="CAP"), "model": "black76", "pre_rate_or_curve": 0.122, "vol": 0.24, "quantity": 1.0},
+        {"ticker": "FLR_N", "instrument": CapFloor("FLR_N", ["2027-01-04", "2027-04-01"], ["2027-04-01", "2027-07-01"], strike_rate=0.042, option_type="FLOOR", calendar_name="US", day_count="ACT/360"), "model": "bachelier", "pre_rate_or_curve": 0.041, "vol": 0.009, "quantity": 1.0},
+        {"ticker": "CDS0", "instrument": CDS.from_tenor("CDS0", base_dt, tenor_years=5.0, running_coupon=0.01, notional=1_000_000.0), "discount_curve": crv_usd, "spread": 0.015, "quantity": 1.0},
+        {"ticker": "CB0", "instrument": CallableBond(maturity_date="2031-06-15", coupon_rate=0.06, issue_date="2026-03-18", call_schedule=[("2028-06-15", 100.0)], day_count="ACT/365", calendar_name="WeekendsOnly"), "discount_curve": 0.05, "quantity": 5.0, "sigma": 0.012, "grid_steps": 60},
+        {"ticker": "PB0", "instrument": PutableBond(maturity_date="2031-06-15", coupon_rate=0.045, issue_date="2026-03-18", put_schedule=[("2028-06-15", 99.5)], day_count="ACT/365", calendar_name="WeekendsOnly"), "discount_curve": 0.05, "quantity": 4.0, "sigma": 0.012, "grid_steps": 60},
+    ]
+    cp = PortfolioPricer.compile(pos, base_dt, crr_steps=120)
+    clear_caches()
+    with cache_context(enabled=True):
+        pv_nocache = cp._base_pv_vec(use_cache=False)
+        np.testing.assert_allclose(pv_nocache, cp._eval_arrays(0.0)[1], atol=1e-11, rtol=1e-12)
+        pv_cached_1 = cp._base_pv_vec(use_cache=True)
+        assert cp._base_pv_cache is not None
+        pv_cached_2 = cp._base_pv_vec(use_cache=True)
+        assert pv_cached_2 is pv_cached_1
+        np.testing.assert_allclose(pv_cached_2, pv_nocache, atol=0.0, rtol=0.0)
+        clear_caches()
+        pv_after_clear = cp._base_pv_vec(use_cache=True)
+        assert pv_after_clear is not pv_cached_1
+        np.testing.assert_allclose(pv_after_clear, pv_nocache, atol=0.0, rtol=0.0)
+
+    # Verifica despacho paralelo para opções americanas CRR em bsm_soa
+    am_pos = [
+        {"ticker": f"AM_{i}", "instrument": EquityOption(f"AM_{i}", "2026-12-18", 35.0 + i * 0.5, "PUT", exercise="AMERICAN"), "spot": 40.0, "pre_rate_or_curve": 0.12, "vol": 0.30, "quantity": 10.0, "spot_key": f"S_{i % 3}", "vol_key": f"S_{i % 3}"}
+        for i in range(10)
+    ]
+    cp_am = PortfolioPricer.compile(am_pos, base_dt, crr_steps=120)
+    rng = np.random.default_rng(888)
+    m = 30
+    scen = ScenarioSet(
+        names=[f"S_{k}" for k in range(m)],
+        rate_shift=rng.normal(0.0, 0.01, m),
+        spot_shocks={f"S_{k}": rng.normal(0.0, 0.04, m) for k in range(3)},
+    )
+    r1 = cp_am.stress_scenarios(scen, n_jobs=1, use_cache=False)
+    r4 = cp_am.stress_scenarios(scen, n_jobs=4, use_cache=False)
+    np.testing.assert_allclose(r1["pv_matrix"], r4["pv_matrix"], atol=1e-12, rtol=1e-12)
+    np.testing.assert_allclose(r1["base_pv"], r4["base_pv"], atol=1e-12, rtol=1e-12)
