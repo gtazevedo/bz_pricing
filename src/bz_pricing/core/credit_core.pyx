@@ -55,11 +55,16 @@ cpdef tuple compute_credit_cashflows(
     cdef int du, du_p, prev_du_di = 0, ev
     cdef double r_desc, r_di, f_di_acum, di_d, df_val, taxa_desc_eff
     cdef double prev_f_di = 1.0, saldo_vna = vna
-    cdef double di_d_rem, f_pct_acum, f_cupom, f_cupom_raw, r_cupom
+    cdef double f_pct_acum, f_cupom, f_cupom_raw, r_cupom
     cdef double f_di_p, f_spr_rem, f_spr_p
     cdef double valor_fluxo, pv_val, base_amort, p_val
     cdef double total_pv = 0.0, sum_du_pv = 0.0, sum_t_pv = 0.0
     cdef double sum_dmod_pv = 0.0, sum_conv_pv = 0.0, t_ano
+    cdef bint has_prev_di = False, has_prev_desc = False, has_prev_cup = False
+    cdef double prev_r_di = 0.0, ln_r_di = 0.0, di_d_cached = 0.0
+    cdef double prev_r_desc = 0.0, ln_r_desc = 0.0
+    cdef double prev_r_cup = 0.0, ln_r_cup = 0.0
+    cdef double inv_252 = 1.0 / 252.0
 
     with nogil:
         for i in range(n):
@@ -70,18 +75,27 @@ cpdef tuple compute_credit_cashflows(
 
             if is_di:
                 r_di = r_di_arr[i]
-                f_di_acum = pow(1.0 + r_di, du / 252.0)
+                if (not has_prev_di) or r_di != prev_r_di:
+                    prev_r_di = r_di
+                    ln_r_di = log(1.0 + r_di) if (1.0 + r_di) > 1e-12 else log(1e-12)
+                    di_d_cached = exp(inv_252 * ln_r_di) - 1.0
+                    has_prev_di = True
+                f_di_acum = exp((du * inv_252) * ln_r_di)
+                di_d = di_d_cached
                 if is_pct_di:
-                    di_d = pow(1.0 + r_di, 1.0 / 252.0) - 1.0
                     df_val = trunc(pow(1.0 + di_d * r_desc, du) * 1e14) / 1e14
                 else:
-                    df_val = trunc((f_di_acum * pow(1.0 + r_desc, du / 252.0)) * 1e14) / 1e14
+                    if (not has_prev_desc) or r_desc != prev_r_desc:
+                        prev_r_desc = r_desc
+                        ln_r_desc = log(1.0 + r_desc) if (1.0 + r_desc) > 1e-12 else log(1e-12)
+                        has_prev_desc = True
+                    df_val = trunc((f_di_acum * exp((du * inv_252) * ln_r_desc)) * 1e14) / 1e14
                 if du > 0:
-                    taxa_desc_eff = pow(df_val, 252.0 / du) - 1.0
+                    taxa_desc_eff = exp((252.0 / du) * log(df_val if df_val > 1e-12 else 1e-12)) - 1.0
                 else:
                     taxa_desc_eff = 0.0
             else:
-                df_val = compounding_factor_c(r_desc, du / 252.0, EXPONENTIAL_B3, 1, 14)
+                df_val = compounding_factor_c(r_desc, du * inv_252, EXPONENTIAL_B3, 1, 14)
                 taxa_desc_eff = r_desc
 
             if ev == 0:
@@ -97,19 +111,27 @@ cpdef tuple compute_credit_cashflows(
                         prev_f_di = f_pct_acum
                     else:
                         r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
+                        if (not has_prev_cup) or r_cupom != prev_r_cup:
+                            prev_r_cup = r_cupom
+                            ln_r_cup = log(1.0 + r_cupom) if (1.0 + r_cupom) > 1e-12 else log(1e-12)
+                            has_prev_cup = True
                         if prev_du_di == 0:
-                            f_spr_rem = pow(1.0 + r_cupom, du / 252.0)
+                            f_spr_rem = exp((du * inv_252) * ln_r_cup)
                             f_cupom = (fator_acruado_di * f_di_acum * f_spr_rem) - 1.0
                         else:
                             du_p = du - prev_du_di
                             f_di_p = f_di_acum / prev_f_di
-                            f_spr_p = pow(1.0 + r_cupom, du_p / 252.0)
+                            f_spr_p = exp((du_p * inv_252) * ln_r_cup)
                             f_cupom = (f_di_p * f_spr_p) - 1.0
                         prev_du_di = du
                         prev_f_di = f_di_acum
                 else:
                     r_cupom = (p_val / 100.0) if p_val > 0.0 else coupon_rate
-                    f_cupom_raw = pow(1.0 + r_cupom, yf_period[i]) - 1.0
+                    if (not has_prev_cup) or r_cupom != prev_r_cup:
+                        prev_r_cup = r_cupom
+                        ln_r_cup = log(1.0 + r_cupom) if (1.0 + r_cupom) > 1e-12 else log(1e-12)
+                        has_prev_cup = True
+                    f_cupom_raw = exp(yf_period[i] * ln_r_cup) - 1.0
                     if is_cricra:
                         f_cupom = round(f_cupom_raw * 1e9) / 1e9
                     else:

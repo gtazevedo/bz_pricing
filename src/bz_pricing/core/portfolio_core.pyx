@@ -134,96 +134,23 @@ cpdef tuple price_cashflow_scenarios_csr(
 ):
     """
     Reavalia uma carteira CSR completa sob múltiplos choques paralelos de taxa em Cython (`nogil`),
-    retornando a matriz de valores presentes por cenário (n_scenarios, n_bonds) e os totais por cenário.
+    delegando para `price_cashflow_matrix_scenarios_csr` com deduplicação de fluxos e templates.
     """
     cdef Py_ssize_t n_bonds = offsets.shape[0] - 1
-    cdef Py_ssize_t n_flows = times.shape[0]
     cdef Py_ssize_t n_scen = rate_shifts.shape[0]
-    cdef np.ndarray[np.float64_t, ndim=2] out_mat = np.zeros((n_scen, n_bonds), dtype=np.float64)
-    cdef np.ndarray[np.float64_t, ndim=1] out_tot = np.zeros(n_scen, dtype=np.float64)
     if n_scen == 0 or n_bonds == 0:
-        return (out_mat, out_tot)
-
-    cdef double *taus = <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
-    if taus == NULL:
-        raise MemoryError("Falha ao alocar taus no kernel CSR.")
-
-    cdef Py_ssize_t s, k
-    cdef int idx, start_i, end_i, comp, freq, df_tr, fl_tr, pv_tr, fin_tr
-    cdef bint fl_is_tr, has_prev
-    cdef bint has_post = post_scales is not None
-    cdef bint has_fin = final_truncs is not None
-    cdef double shift, basis, inv_basis, qty, tau, r_eff, prev_r, ln1pr, base, comp_f, pv_i, total_pv, pu, pv_pos, scen_sum, p_scale
-
-    with nogil:
-        for k in range(n_bonds):
-            basis = day_count_bases[k]
-            inv_basis = 1.0 / (basis if basis > 0.0 else 252.0)
-            start_i = offsets[k]
-            end_i = offsets[k + 1]
-            for idx in range(start_i, end_i):
-                taus[idx] = times[idx] * inv_basis
-
-        for s in range(n_scen):
-            shift = rate_shifts[s]
-            scen_sum = 0.0
-            for k in range(n_bonds):
-                start_i = offsets[k]
-                end_i = offsets[k + 1]
-                comp = compoundings[k]
-                freq = freqs[k] if freqs[k] > 0 else 1
-                df_tr = df_truncs[k]
-                fl_tr = flow_truncs[k]
-                fl_is_tr = (flow_is_truncs[k] != 0)
-                pv_tr = pv_truncs[k]
-                fin_tr = final_truncs[k] if has_fin else -1
-                p_scale = post_scales[k] if has_post else 1.0
-                qty = quantities[k]
-
-                total_pv = 0.0
-                if comp == EXPONENTIAL_B3:
-                    has_prev = False
-                    prev_r = 0.0
-                    ln1pr = 0.0
-                    for idx in range(start_i, end_i):
-                        tau = taus[idx]
-                        if tau <= 0.0:
-                            continue
-                        r_eff = rates[idx] + shift
-                        if not has_prev or r_eff != prev_r:
-                            base = 1.0 + r_eff
-                            ln1pr = log(base if base > 1e-12 else 1e-12)
-                            prev_r = r_eff
-                            has_prev = True
-                        if df_tr < 0:
-                            pv_i = cashflows[idx] * exp(-tau * ln1pr)
-                        else:
-                            comp_f = apply_precision_inline_c(exp(tau * ln1pr), df_tr, True)
-                            pv_i = cashflows[idx] / comp_f
-                        if fl_tr >= 0:
-                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
-                        total_pv += pv_i
-                else:
-                    for idx in range(start_i, end_i):
-                        tau = taus[idx]
-                        if tau <= 0.0:
-                            continue
-                        comp_f = compounding_factor_inline_c(rates[idx] + shift, tau, comp, freq, df_tr)
-                        pv_i = cashflows[idx] / comp_f
-                        if fl_tr >= 0:
-                            pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
-                        total_pv += pv_i
-
-                pu = apply_precision_inline_c(total_pv, pv_tr, True) if pv_tr >= 0 else total_pv
-                if p_scale != 1.0 or fin_tr >= 0:
-                    pu = apply_precision_inline_c(pu * p_scale, fin_tr, True) if fin_tr >= 0 else (pu * p_scale)
-                pv_pos = pu * qty
-                out_mat[s, k] = pv_pos
-                scen_sum += pv_pos
-            out_tot[s] = scen_sum
-
-    free(taus)
-    return (out_mat, out_tot)
+        return (
+            np.zeros((n_scen, n_bonds), dtype=np.float64),
+            np.zeros(n_scen, dtype=np.float64),
+        )
+    cdef np.ndarray[np.float64_t, ndim=2] shifts_2d = np.ascontiguousarray(rate_shifts, dtype=np.float64).reshape(-1, 1)
+    cdef np.ndarray[np.int32_t, ndim=1] zero_gids = np.zeros(n_bonds, dtype=np.int32)
+    return price_cashflow_matrix_scenarios_csr(
+        offsets, times, cashflows, rates, day_count_bases, compoundings, freqs,
+        df_truncs, flow_truncs, flow_is_truncs, pv_truncs, quantities,
+        shifts_2d, post_scales, final_truncs, None, zero_gids,
+        None, None, None, None, None, None, None, None, None, True, None,
+    )
 
 
 cpdef tuple price_cashflow_matrix_scenarios_csr(

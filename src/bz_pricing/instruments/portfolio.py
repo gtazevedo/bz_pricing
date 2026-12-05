@@ -336,6 +336,8 @@ class CompiledFixedIncomePortfolio:
         self._credit_key_groups: Dict[str, np.ndarray] = _group_key_indices(self.credit_keys)
         self._ticker_idx: Dict[str, int] = {tk: idx for idx, tk in enumerate(self.tickers)}
         self._credit_idx: np.ndarray = np.flatnonzero(self.is_credit != 0)
+        self._zero_gids: np.ndarray = np.zeros(self.n_instruments, dtype=np.int32)
+        self._base_pv_cache: Optional[Tuple[int, np.ndarray]] = None
 
     def _sync_cache_gen(self) -> None:
         gen = get_cache_generation()
@@ -343,7 +345,36 @@ class CompiledFixedIncomePortfolio:
             self._reinterp_plan_cache.clear()
             self._matrix_dedup_cache.clear()
             self._shift_group_cache.clear()
+            self._base_pv_cache = None
             self._cache_gen = gen
+
+    def _base_pv_vec(self, use_cache: Optional[bool] = None) -> np.ndarray:
+        """Calcula apenas o vetor de PVs base em Cython sem custo de duration/convexidade."""
+        n_b = self.n_instruments
+        if n_b == 0:
+            return np.empty(0, dtype=np.float64)
+        cache_on = is_cache_enabled(use_cache)
+        r_sig = hash(self.rates.tobytes()) if cache_on else 0
+        if cache_on:
+            self._sync_cache_gen()
+            if self._base_pv_cache is not None and self._base_pv_cache[0] == r_sig:
+                return self._base_pv_cache[1]
+        pre_f2u, pre_rep, pre_tau, pre_r, pre_dftr, uniq_b, b2u, _ = self._get_matrix_dedup_plan(
+            self._zero_gids, use_cache=use_cache
+        )
+        zero_sh = np.zeros((1, 1), dtype=np.float64)
+        mat, _ = price_cashflow_matrix_scenarios_csr(
+            self.offsets, self.times, self.cashflows, self.rates,
+            self.day_count_bases, self.compoundings, self.freqs,
+            self.df_truncs, self.flow_truncs, self.flow_is_truncs, self.pv_truncs,
+            self.quantities, zero_sh, self.post_scales, self.final_truncs,
+            None, self._zero_gids, pre_f2u, pre_rep, pre_tau, pre_r, pre_dftr,
+            uniq_b, b2u, None, None, True, None,
+        )
+        pv_vec = mat[0]
+        if cache_on:
+            self._base_pv_cache = (r_sig, pv_vec)
+        return pv_vec
 
     def _dedup_bond_templates(
         self,
@@ -694,9 +725,20 @@ class CompiledFixedIncomePortfolio:
             raise ValueError("y_nodes_scenarios deve possuir shape (n_scenarios, len(curve.t_nodes)).")
         m = int(y_mat.shape[0])
         n_b = self.n_instruments
-
-        base_arg = curve if curve_key is None else {curve_key: curve}
-        base_pv_vec = self.reprice_with_curve(base_arg, return_df=False, use_cache=use_cache)[1]
+        flow_mask, pre_uniq_t, pre_f2u, uniq_b, b2u, eval_flows = self._get_reinterp_plan(curve_key, use_cache=use_cache)
+        if n_b == 0:
+            base_pv_vec = np.empty(0, dtype=np.float64)
+        else:
+            y_base = np.ascontiguousarray(curve.y_nodes, dtype=np.float64)[None, :]
+            base_mat, _ = reinterpolate_and_price_curve_scenarios_csr(
+                self.offsets, self.times, self.cashflows, self.rates,
+                self.day_count_bases, self.compoundings, self.freqs,
+                self.df_truncs, self.flow_truncs, self.flow_is_truncs, self.pv_truncs,
+                self.quantities, flow_mask, t_nodes, y_base, interp,
+                t_sec, rd, rm == "trunc", self.post_scales, self.final_truncs,
+                None, pre_uniq_t, pre_f2u, uniq_b, b2u,
+            )
+            base_pv_vec = base_mat[0]
         base_pv = float(np.sum(base_pv_vec))
 
         if m == 0 or n_b == 0:
@@ -709,8 +751,6 @@ class CompiledFixedIncomePortfolio:
                 "pnl_by_scenario": np.zeros(m, dtype=np.float64),
                 "base_pv": base_pv,
             }
-
-        flow_mask, pre_uniq_t, pre_f2u, uniq_b, b2u, eval_flows = self._get_reinterp_plan(curve_key, use_cache=use_cache)
         extra_mat = (
             np.ascontiguousarray(bond_extra_shifts, dtype=np.float64)
             if bond_extra_shifts is not None
@@ -901,111 +941,29 @@ class CompiledFixedIncomePortfolio:
             arrays = self._run_csr(np.ascontiguousarray(rates_eff, dtype=np.float64), 0.0)
         return self._build_df(arrays) if return_df else arrays
 
-    def stress_parallel(self, shifts: Sequence[float]) -> Dict[str, Any]:
-        """Avalia múltiplos choques paralelos de taxa sobre a carteira compilada em Cython."""
-        shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
-        mat, totals = price_cashflow_scenarios_csr(
-            self.offsets,
-            self.times,
-            self.cashflows,
-            self.rates,
-            self.day_count_bases,
-            self.compoundings,
-            self.freqs,
-            self.df_truncs,
-            self.flow_truncs,
-            self.flow_is_truncs,
-            self.pv_truncs,
-            self.quantities,
-            shifts_arr,
-            self.post_scales,
-            self.final_truncs,
-        )
-        base_pv = float(np.sum(self.price_arrays(0.0)[1]))
-        return {
-            "shifts": shifts_arr,
-            "pv_matrix": mat,
-            "total_pv_by_scenario": totals,
-            "pnl_by_scenario": totals - base_pv,
-            "base_pv": base_pv,
-        }
-
-    def _stress_scenarios_into(
+    def _run_matrix_plan(
         self,
-        scen_set: ScenarioSet,
+        shifts_c: np.ndarray,
+        shift_group_ids: Optional[np.ndarray],
+        shifts_by_group: bool,
         out_mat_buf: Optional[np.ndarray],
         col_indices: Optional[np.ndarray],
         n_jobs: int = 1,
         mp_batches: int = 1,
         use_cache: Optional[bool] = None,
     ) -> Tuple[np.ndarray, np.ndarray]:
-        m = scen_set.n_scenarios
+        m = int(shifts_c.shape[0])
         n_b = self.n_instruments
         workers = resolve_num_threads(n_jobs)
         pv_mat = out_mat_buf if out_mat_buf is not None else np.empty((m, n_b), dtype=np.float64)
         totals = np.empty(m, dtype=np.float64)
-
-        sp_base = scen_set.spread_shift
-        has_sp_base = bool(np.any(sp_base != 0.0))
-        active_c_keys = frozenset(scen_set.curve_shifts.keys()) if scen_set.curve_shifts else frozenset()
-        active_s_keys = frozenset(scen_set.spread_shifts.keys()) if scen_set.spread_shifts else frozenset()
-
-        shift_group_ids: Optional[np.ndarray] = None
-        group_specs: List[Tuple[Any, ...]] = []
-        if n_b >= 2:
-            shift_group_ids, group_specs = self._get_shift_group_plan(
-                active_c_keys, active_s_keys, has_sp_base, use_cache=use_cache
-            )
-
-        if shift_group_ids is not None and group_specs:
-            n_grp = len(group_specs)
-            shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_grp)).copy()
-            for g_i, (ck, crk, tk_k, cred_flag) in enumerate(group_specs):
-                if ck is not None:
-                    shifts_mat[:, g_i] = scen_set.curve_shifts[ck]
-                if has_sp_base and (cred_flag or crk is not None or tk_k is not None):
-                    shifts_mat[:, g_i] += sp_base
-                if crk is not None:
-                    shifts_mat[:, g_i] += scen_set.spread_shifts[crk]
-                elif tk_k is not None:
-                    shifts_mat[:, g_i] += scen_set.spread_shifts[tk_k]
-            shifts_by_group = True
-        else:
-            shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_b)).copy()
-            if scen_set.curve_shifts:
-                for ck, sh_vec in scen_set.curve_shifts.items():
-                    cols = self._curve_key_groups.get(ck)
-                    if cols is not None:
-                        shifts_mat[:, cols] = sh_vec[:, None]
-            applied_mask = np.zeros(n_b, dtype=bool)
-            if len(self._credit_idx) > 0:
-                applied_mask[self._credit_idx] = True
-                if has_sp_base:
-                    shifts_mat[:, self._credit_idx] += sp_base[:, None]
-            if scen_set.spread_shifts:
-                for ck_cred, sp_vec in scen_set.spread_shifts.items():
-                    cols = self._credit_key_groups.get(ck_cred)
-                    if cols is not None:
-                        if has_sp_base and not np.all(applied_mask[cols]):
-                            unmarked = cols[~applied_mask[cols]]
-                            shifts_mat[:, unmarked] += sp_base[:, None]
-                            applied_mask[unmarked] = True
-                        shifts_mat[:, cols] += sp_vec[:, None]
-                for tk, sp_vec in scen_set.spread_shifts.items():
-                    k_tk = self._ticker_idx.get(tk)
-                    if k_tk is not None:
-                        ck_cred = self.credit_keys[k_tk]
-                        if ck_cred is None or ck_cred not in scen_set.spread_shifts:
-                            if has_sp_base and not applied_mask[k_tk]:
-                                shifts_mat[:, k_tk] += sp_base
-                                applied_mask[k_tk] = True
-                            shifts_mat[:, k_tk] += sp_vec
-            shifts_by_group = False
-
+        if m == 0 or n_b == 0:
+            if n_b == 0:
+                totals.fill(0.0)
+            return pv_mat, totals
         pre_f2u, pre_rep, pre_tau, pre_r, pre_dftr, uniq_b, b2u, eval_flows = self._get_matrix_dedup_plan(
             shift_group_ids, use_cache=use_cache
         )
-        shifts_c = np.ascontiguousarray(shifts_mat, dtype=np.float64)
         work_units = m * max(eval_flows, n_b)
         if workers > 1 and m >= 2 and work_units >= 150_000:
             eff_workers = min(workers, m, max(1, work_units // 75_000))
@@ -1067,6 +1025,116 @@ class CompiledFixedIncomePortfolio:
             )
         return pv_mat, totals
 
+    def stress_parallel(
+        self,
+        shifts: Sequence[float],
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Avalia múltiplos choques paralelos de taxa sobre a carteira compilada em Cython."""
+        shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
+        shifts_2d = shifts_arr.reshape(-1, 1)
+        mat, totals = self._run_matrix_plan(
+            shifts_2d,
+            self._zero_gids,
+            True,
+            None,
+            None,
+            n_jobs=n_jobs,
+            mp_batches=mp_batches,
+            use_cache=use_cache,
+        )
+        base_pv = float(np.sum(self._base_pv_vec(use_cache=use_cache)))
+        return {
+            "shifts": shifts_arr,
+            "pv_matrix": mat,
+            "total_pv_by_scenario": totals,
+            "pnl_by_scenario": totals - base_pv,
+            "base_pv": base_pv,
+        }
+
+    def _stress_scenarios_into(
+        self,
+        scen_set: ScenarioSet,
+        out_mat_buf: Optional[np.ndarray],
+        col_indices: Optional[np.ndarray],
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        m = scen_set.n_scenarios
+        n_b = self.n_instruments
+
+        sp_base = scen_set.spread_shift
+        has_sp_base = bool(np.any(sp_base != 0.0))
+        active_c_keys = frozenset(scen_set.curve_shifts.keys()) if scen_set.curve_shifts else frozenset()
+        active_s_keys = frozenset(scen_set.spread_shifts.keys()) if scen_set.spread_shifts else frozenset()
+
+        shift_group_ids: Optional[np.ndarray] = None
+        group_specs: List[Tuple[Any, ...]] = []
+        if n_b >= 2:
+            shift_group_ids, group_specs = self._get_shift_group_plan(
+                active_c_keys, active_s_keys, has_sp_base, use_cache=use_cache
+            )
+
+        if shift_group_ids is not None and group_specs:
+            n_grp = len(group_specs)
+            shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_grp)).copy()
+            for g_i, (ck, crk, tk_k, cred_flag) in enumerate(group_specs):
+                if ck is not None:
+                    shifts_mat[:, g_i] = scen_set.curve_shifts[ck]
+                if has_sp_base and (cred_flag or crk is not None or tk_k is not None):
+                    shifts_mat[:, g_i] += sp_base
+                if crk is not None:
+                    shifts_mat[:, g_i] += scen_set.spread_shifts[crk]
+                elif tk_k is not None:
+                    shifts_mat[:, g_i] += scen_set.spread_shifts[tk_k]
+            shifts_by_group = True
+        else:
+            shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_b)).copy()
+            if scen_set.curve_shifts:
+                for ck, sh_vec in scen_set.curve_shifts.items():
+                    cols = self._curve_key_groups.get(ck)
+                    if cols is not None:
+                        shifts_mat[:, cols] = sh_vec[:, None]
+            applied_mask = np.zeros(n_b, dtype=bool)
+            if len(self._credit_idx) > 0:
+                applied_mask[self._credit_idx] = True
+                if has_sp_base:
+                    shifts_mat[:, self._credit_idx] += sp_base[:, None]
+            if scen_set.spread_shifts:
+                for ck_cred, sp_vec in scen_set.spread_shifts.items():
+                    cols = self._credit_key_groups.get(ck_cred)
+                    if cols is not None:
+                        if has_sp_base and not np.all(applied_mask[cols]):
+                            unmarked = cols[~applied_mask[cols]]
+                            shifts_mat[:, unmarked] += sp_base[:, None]
+                            applied_mask[unmarked] = True
+                        shifts_mat[:, cols] += sp_vec[:, None]
+                for tk, sp_vec in scen_set.spread_shifts.items():
+                    k_tk = self._ticker_idx.get(tk)
+                    if k_tk is not None:
+                        ck_cred = self.credit_keys[k_tk]
+                        if ck_cred is None or ck_cred not in scen_set.spread_shifts:
+                            if has_sp_base and not applied_mask[k_tk]:
+                                shifts_mat[:, k_tk] += sp_base
+                                applied_mask[k_tk] = True
+                            shifts_mat[:, k_tk] += sp_vec
+            shifts_by_group = False
+
+        shifts_c = np.ascontiguousarray(shifts_mat, dtype=np.float64)
+        return self._run_matrix_plan(
+            shifts_c,
+            shift_group_ids,
+            shifts_by_group,
+            out_mat_buf,
+            col_indices,
+            n_jobs=n_jobs,
+            mp_batches=mp_batches,
+            use_cache=use_cache,
+        )
+
     def stress_scenarios(
         self,
         scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
@@ -1081,7 +1149,7 @@ class CompiledFixedIncomePortfolio:
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
         m = scen_set.n_scenarios
         n_b = self.n_instruments
-        base_pv_vec = self.price_arrays(0.0)[1]
+        base_pv_vec = self._base_pv_vec(use_cache=use_cache)
         base_pv = float(np.sum(base_pv_vec))
         if m == 0 or n_b == 0:
             mat_empty = np.zeros((m, n_b), dtype=np.float64)

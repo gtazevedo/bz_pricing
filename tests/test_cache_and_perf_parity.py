@@ -582,3 +582,66 @@ def test_capfloor_direct_csr_reduction_and_dedup_parity():
             r_m, v_add, scen.vol_rel_shift, is_bach,
         )
         np.testing.assert_allclose(res_1["pv_matrix"][:, blk["indices"]], direct, atol=1e-11, rtol=1e-12)
+
+
+def test_secondary_fi_parallel_curve_base_and_credit_cashflows_parity():
+    from bz_pricing.core.credit_core import compute_credit_cashflows
+    from bz_pricing.core.portfolio_core import price_cashflow_portfolio_csr, price_cashflow_scenarios_csr
+
+    base_dt = datetime.date(2026, 3, 18)
+    t_nodes = np.array([21.0, 126.0, 252.0, 504.0, 1008.0], dtype=np.float64)
+    y_nodes = np.array([0.132, 0.128, 0.125, 0.122, 0.119], dtype=np.float64)
+    crv_ff = SimpleCurve(t_nodes, y_nodes, FlatForward252Interpolator(1, 1))
+    crv_mc = SimpleCurve(t_nodes, y_nodes, MonotoneConvexInterpolator())
+
+    pos = [
+        {"ticker": f"L_{i}", "instrument": LTN(["2027-01-04", "2028-01-03", "2029-01-02"][i % 3]), "discount_rate": crv_ff, "quantity": 15.0 + (i % 5)}
+        for i in range(60)
+    ] + [
+        {"ticker": f"F_{i}", "instrument": NTNF(["2027-07-01", "2029-01-02"][i % 2], coupon_rate=0.10), "discount_rate": crv_ff, "quantity": 8.0 + (i % 3)}
+        for i in range(60)
+    ]
+    cfip = PortfolioPricer.compile_fixed_income(pos, base_dt)
+
+    shifts = np.linspace(-0.015, 0.015, 25, dtype=np.float64)
+    r_par1 = cfip.stress_parallel(shifts, n_jobs=1, use_cache=True)
+    r_par4 = cfip.stress_parallel(shifts, n_jobs=4, use_cache=False)
+    np.testing.assert_allclose(r_par1["pv_matrix"], r_par4["pv_matrix"], atol=1e-12, rtol=1e-12)
+    assert abs(r_par1["base_pv"] - float(np.sum(cfip.price_arrays(0.0)[1]))) < 1e-10
+
+    # Valida delegação direta de price_cashflow_scenarios_csr contra price_cashflow_portfolio_csr
+    direct_m, direct_t = price_cashflow_scenarios_csr(
+        cfip.offsets, cfip.times, cfip.cashflows, cfip.rates,
+        cfip.day_count_bases, cfip.compoundings, cfip.freqs,
+        cfip.df_truncs, cfip.flow_truncs, cfip.flow_is_truncs, cfip.pv_truncs,
+        cfip.quantities, shifts, cfip.post_scales, cfip.final_truncs,
+    )
+    np.testing.assert_allclose(r_par1["pv_matrix"], direct_m, atol=0.0, rtol=0.0)
+    for s_i, sh in enumerate(shifts[::6]):
+        ref_pv = price_cashflow_portfolio_csr(
+            cfip.offsets, cfip.times, cfip.cashflows, cfip.rates,
+            cfip.day_count_bases, cfip.compoundings, cfip.freqs,
+            cfip.df_truncs, cfip.flow_truncs, cfip.flow_is_truncs, cfip.pv_truncs,
+            cfip.quantities, float(sh), cfip.post_scales, cfip.final_truncs,
+        )[1]
+        np.testing.assert_allclose(direct_m[s_i * 6], ref_pv, atol=1e-11, rtol=1e-12)
+
+    # Valida base_pv em stress_curve_scenarios consistente com reprice_with_curve
+    y_sc = y_nodes[None, :] + np.array([[0.0], [0.005], [-0.005]], dtype=np.float64)
+    for crv in (crv_ff, crv_mc):
+        res_c = cfip.stress_curve_scenarios(crv, y_sc, n_jobs=1, use_cache=True)
+        np.testing.assert_allclose(res_c["pnl_matrix"][0], 0.0, atol=1e-12)
+        ref_b = cfip.reprice_with_curve(crv, return_df=False)[1]
+        np.testing.assert_allclose(res_c["pv_matrix"][0], ref_b, atol=1e-11, rtol=1e-12)
+
+    # Verifica compute_credit_cashflows (DI+ e IPCA/PRE)
+    du_d = np.array([21, 147, 273, 399], dtype=np.int32)
+    yf_p = np.array([21, 126, 126, 126], dtype=np.float64) / 252.0
+    perc = np.array([0.0, 0.0, 0.0, 100.0], dtype=np.float64)
+    ev_c = np.array([0, 0, 0, 2], dtype=np.int32)
+    _, fl_di, _, df_di, pv_di, met_di = compute_credit_cashflows(
+        du_d, yf_p, perc, ev_c, np.full(4, 0.02), np.full(4, 0.125),
+        1000.0, 1.01, 0.02, 1.0, 1e8, False, True, False, False,
+    )
+    assert met_di[0] > 0.0
+    np.testing.assert_allclose(pv_di, fl_di / df_di, atol=1e-12, rtol=1e-12)
