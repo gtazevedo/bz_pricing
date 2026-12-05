@@ -5,20 +5,30 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 
+from bz_pricing.core.cache import cache_context, get_cache_generation, is_cache_enabled
 from bz_pricing.core.credit_core import price_cds_batch, price_cds_scenarios_batch
 from bz_pricing.core.curves import Curve, SimpleCurve
-from bz_pricing.core.derivatives_core import price_di1_batch, price_sofr_futures_batch
+from bz_pricing.core.derivatives_core import (
+    price_di1_batch,
+    price_di1_scenarios_batch,
+    price_sofr_futures_batch,
+    price_sofr_futures_scenarios_batch,
+)
 from bz_pricing.core.discount import Compounding, coerce_compounding, resolve_day_count_basis
 from bz_pricing.core.options_core import (
     price_bachelier_batch,
+    price_bachelier_scenarios_batch,
     price_black76_batch,
+    price_black76_scenarios_batch,
+    price_capfloor_scenarios_batch,
     price_options_batch,
+    price_options_scenarios_batch,
 )
 from bz_pricing.core.parallel import lin_parts, process_jobs, resolve_num_threads
 from bz_pricing.core.portfolio_core import (
     price_cashflow_matrix_scenarios_csr,
     price_cashflow_portfolio_csr,
-    price_cashflow_scenarios_csr,
+    reinterpolate_and_price_curve_scenarios_csr,
 )
 from bz_pricing.core.short_rate_core import hw1f_bond_risk_metrics, hw1f_bond_scenarios_batch
 from bz_pricing.instruments._portfolio_adapters import (
@@ -28,6 +38,7 @@ from bz_pricing.instruments._portfolio_adapters import (
     coerce_cashflow_spec,
     eval_duck_typed,
     extract_curve_rates,
+    rate_source,
 )
 from bz_pricing.instruments._portfolio_compilers import (
     compile_callable_bonds_soa,
@@ -53,32 +64,117 @@ from bz_pricing.instruments.options import (
     Swaption,
 )
 from bz_pricing.instruments.scenarios import MarketShock, ScenarioSet, compute_var_metrics
+from bz_pricing.instruments.tpf import LFT, LTN, NTNB, NTNBPrincipal, NTNC, NTNF
 
 
-def _run_krdv01_molecule(
+def _group_key_indices(keys: Sequence[Optional[str]]) -> Dict[str, np.ndarray]:
+    grouped: Dict[str, List[int]] = {}
+    for idx, key in enumerate(keys):
+        if key is not None:
+            grouped.setdefault(key, []).append(idx)
+    return {k: np.asarray(v, dtype=np.intp) for k, v in grouped.items()}
+
+
+def _factor_unique_mapping(items: Sequence[Any]) -> Tuple[List[Any], np.ndarray]:
+    u_items: List[Any] = []
+    idx_map: Dict[Any, int] = {}
+    col_idx = np.empty(len(items), dtype=np.int32)
+    for i, item in enumerate(items):
+        gid = idx_map.get(item)
+        if gid is None:
+            gid = len(u_items)
+            idx_map[item] = gid
+            u_items.append(item)
+        col_idx[i] = gid
+    return u_items, col_idx
+
+
+def _dedup_rows_by_signature(
+    n: int,
+    sig_fn: Callable[[int], Tuple[Any, ...]],
+) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+    """Agrupa linhas estruturalmente idênticas de um bloco SoA preservando paridade exata."""
+    if n <= 1:
+        return None, None
+    tmpl_map: Dict[Tuple[Any, ...], int] = {}
+    uniq_indices: List[int] = []
+    row_to_uniq = np.empty(n, dtype=np.int32)
+    for i in range(n):
+        sig = sig_fn(i)
+        uid = tmpl_map.get(sig)
+        if uid is None:
+            uid = len(uniq_indices)
+            tmpl_map[sig] = uid
+            uniq_indices.append(i)
+        row_to_uniq[i] = uid
+    if len(uniq_indices) < n:
+        return np.asarray(uniq_indices, dtype=np.int32), row_to_uniq
+    return None, None
+
+
+def _run_fi_reinterp_molecule(
     portfolio: "CompiledFixedIncomePortfolio",
+    flow_mask: np.ndarray,
     t_nodes: np.ndarray,
-    y_nodes: np.ndarray,
+    y_chunk: np.ndarray,
     interp: Any,
     t_sec: Any,
     rd: int,
     rm: str,
-    curve_key: Optional[str],
-    base_pv: float,
-    bump: float,
-    scale_bp: float,
-    node_indices: Sequence[int],
-) -> List[Dict[str, float]]:
-    """Avalia Key-Rate DV01 para uma molécula de vértices sobre o buffer CSR já compilado."""
-    rows: List[Dict[str, float]] = []
-    for idx_node in node_indices:
-        y_bumped = y_nodes.copy()
-        y_bumped[idx_node] += float(bump)
-        crv_bumped = SimpleCurve(t_nodes, y_bumped, interp, t_sec, rd, rm)
-        bump_arg = crv_bumped if curve_key is None else {curve_key: crv_bumped}
-        pv_up = float(np.sum(portfolio.reprice_with_curve(bump_arg, return_df=False)[1]))
-        rows.append({"vertex": float(t_nodes[idx_node]), "krdv01": (base_pv - pv_up) * scale_bp})
-    return rows
+    pv_mat: np.ndarray,
+    totals: np.ndarray,
+    s0: int,
+    s1: int,
+    extra_chunk: Optional[np.ndarray] = None,
+    pre_uniq_t: Optional[np.ndarray] = None,
+    pre_flow_to_uniq: Optional[np.ndarray] = None,
+    uniq_bond_indices: Optional[np.ndarray] = None,
+    bond_to_uniq: Optional[np.ndarray] = None,
+    col_indices: Optional[np.ndarray] = None,
+) -> None:
+    """Executa reinterpolação de curva + reprecificação CSR `nogil` escrevendo direto em `[s0:s1]`."""
+    reinterpolate_and_price_curve_scenarios_csr(
+        portfolio.offsets,
+        portfolio.times,
+        portfolio.cashflows,
+        portfolio.rates,
+        portfolio.day_count_bases,
+        portfolio.compoundings,
+        portfolio.freqs,
+        portfolio.df_truncs,
+        portfolio.flow_truncs,
+        portfolio.flow_is_truncs,
+        portfolio.pv_truncs,
+        portfolio.quantities,
+        flow_mask,
+        t_nodes,
+        np.ascontiguousarray(y_chunk, dtype=np.float64),
+        interp,
+        t_sec,
+        int(rd),
+        str(rm) == "trunc",
+        portfolio.post_scales,
+        portfolio.final_truncs,
+        extra_chunk,
+        pre_uniq_t,
+        pre_flow_to_uniq,
+        uniq_bond_indices,
+        bond_to_uniq,
+        pv_mat[s0:s1, :],
+        totals[s0:s1],
+        col_indices,
+    )
+
+
+def _run_fi_raw_shocks_molecule(
+    portfolio: "CompiledFixedIncomePortfolio",
+    shocks_chunk: Sequence[MarketShock],
+    pv_mat: np.ndarray,
+    s0: int,
+) -> None:
+    """Avalia lote de choques com curvas em paralelo (`nogil` na reinterpolação e no CSR)."""
+    for i, sh in enumerate(shocks_chunk):
+        pv_mat[s0 + i, :] = portfolio.price_with_shock(sh, return_df=False)[1]
 
 
 def _run_fi_scenarios_molecule(
@@ -88,9 +184,19 @@ def _run_fi_scenarios_molecule(
     totals: np.ndarray,
     s0: int,
     s1: int,
+    shift_group_ids: Optional[np.ndarray] = None,
+    pre_flow_to_u: Optional[np.ndarray] = None,
+    pre_u_rep_bond: Optional[np.ndarray] = None,
+    pre_u_tau: Optional[np.ndarray] = None,
+    pre_u_base_r: Optional[np.ndarray] = None,
+    pre_u_df_tr: Optional[np.ndarray] = None,
+    uniq_bond_indices: Optional[np.ndarray] = None,
+    bond_to_uniq: Optional[np.ndarray] = None,
+    shifts_by_group: bool = False,
+    col_indices: Optional[np.ndarray] = None,
 ) -> None:
-    """Executa reprecificação CSR `nogil` para uma molécula `[s0:s1]` de cenários."""
-    sub_mat, sub_tot = price_cashflow_matrix_scenarios_csr(
+    """Executa reprecificação CSR `nogil` para uma molécula `[s0:s1]` escrevendo direto no destino."""
+    price_cashflow_matrix_scenarios_csr(
         portfolio.offsets,
         portfolio.times,
         portfolio.cashflows,
@@ -106,9 +212,20 @@ def _run_fi_scenarios_molecule(
         bond_shifts_chunk,
         portfolio.post_scales,
         portfolio.final_truncs,
+        None,
+        shift_group_ids,
+        pre_flow_to_u,
+        pre_u_rep_bond,
+        pre_u_tau,
+        pre_u_base_r,
+        pre_u_df_tr,
+        uniq_bond_indices,
+        bond_to_uniq,
+        pv_mat[s0:s1, :],
+        totals[s0:s1],
+        shifts_by_group,
+        col_indices,
     )
-    pv_mat[s0:s1, :] = sub_mat
-    totals[s0:s1] = sub_tot
 
 
 def _run_compiled_chunk_molecule(
@@ -117,9 +234,10 @@ def _run_compiled_chunk_molecule(
     pv_mat: np.ndarray,
     s0: int,
     s1: int,
+    prepared: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Avalia uma molécula `[s0:s1]` de cenários não-RF em núcleos Cython `nogil`."""
-    portfolio._run_scenarios_chunk(scen, pv_mat, s0, s1)
+    portfolio._run_scenarios_chunk(scen, pv_mat, s0, s1, prepared=prepared)
 
 
 def _run_fallback_molecule(
@@ -209,6 +327,244 @@ class CompiledFixedIncomePortfolio:
             else np.zeros(self.n_instruments, dtype=np.int32)
         )
         self._flow_curve_idx_cache: Optional[Dict[str, np.ndarray]] = None
+        self._cache_gen: int = get_cache_generation()
+        self._reinterp_plan_cache: Dict[Optional[str], Tuple[Any, ...]] = {}
+        self._matrix_dedup_cache: Dict[bytes, Tuple[Any, ...]] = {}
+        self._shift_group_cache: Dict[Tuple[Any, ...], Tuple[Optional[np.ndarray], List[Tuple[Any, ...]]]] = {}
+        self._curve_key_groups: Dict[str, np.ndarray] = _group_key_indices(self.curve_keys)
+        self._credit_key_groups: Dict[str, np.ndarray] = _group_key_indices(self.credit_keys)
+        self._ticker_idx: Dict[str, int] = {tk: idx for idx, tk in enumerate(self.tickers)}
+        self._credit_idx: np.ndarray = np.flatnonzero(self.is_credit != 0)
+        self._zero_gids: np.ndarray = np.zeros(self.n_instruments, dtype=np.int32)
+        self._base_pv_cache: Optional[Tuple[int, np.ndarray]] = None
+
+    def _sync_cache_gen(self) -> None:
+        gen = get_cache_generation()
+        if gen != self._cache_gen:
+            self._reinterp_plan_cache.clear()
+            self._matrix_dedup_cache.clear()
+            self._shift_group_cache.clear()
+            self._base_pv_cache = None
+            self._cache_gen = gen
+
+    def _base_pv_vec(self, use_cache: Optional[bool] = None) -> np.ndarray:
+        """Calcula apenas o vetor de PVs base em Cython sem custo de duration/convexidade."""
+        n_b = self.n_instruments
+        if n_b == 0:
+            return np.empty(0, dtype=np.float64)
+        cache_on = is_cache_enabled(use_cache)
+        r_sig = hash(self.rates.tobytes()) if cache_on else 0
+        if cache_on:
+            self._sync_cache_gen()
+            if self._base_pv_cache is not None and self._base_pv_cache[0] == r_sig:
+                return self._base_pv_cache[1]
+        pre_f2u, pre_rep, pre_tau, pre_r, pre_dftr, uniq_b, b2u, _ = self._get_matrix_dedup_plan(
+            self._zero_gids, use_cache=use_cache
+        )
+        zero_sh = np.zeros((1, 1), dtype=np.float64)
+        mat, _ = price_cashflow_matrix_scenarios_csr(
+            self.offsets, self.times, self.cashflows, self.rates,
+            self.day_count_bases, self.compoundings, self.freqs,
+            self.df_truncs, self.flow_truncs, self.flow_is_truncs, self.pv_truncs,
+            self.quantities, zero_sh, self.post_scales, self.final_truncs,
+            None, self._zero_gids, pre_f2u, pre_rep, pre_tau, pre_r, pre_dftr,
+            uniq_b, b2u, None, None, True, None,
+        )
+        pv_vec = mat[0]
+        if cache_on:
+            self._base_pv_cache = (r_sig, pv_vec)
+        return pv_vec
+
+    def _dedup_bond_templates(
+        self,
+        extra_bond_keys: Optional[Sequence[int]] = None,
+        flow_mask: Optional[np.ndarray] = None,
+    ) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+        """Agrupa títulos estruturalmente idênticos preservando paridade exata de PU."""
+        n_b = self.n_instruments
+        if n_b <= 1:
+            return None, None
+        has_fm = flow_mask is not None
+        has_extra_k = extra_bond_keys is not None
+        offsets = self.offsets
+        times = self.times
+        cashflows = self.cashflows
+        rates = self.rates
+        bases = self.day_count_bases
+        comps = self.compoundings
+        freqs = self.freqs
+        df_trs = self.df_truncs
+        fl_trs = self.flow_truncs
+        fl_is_trs = self.flow_is_truncs
+        pv_trs = self.pv_truncs
+        p_scales = self.post_scales
+        fin_trs = self.final_truncs
+
+        def _sig(k: int) -> Tuple[Any, ...]:
+            s_i = int(offsets[k])
+            e_i = int(offsets[k + 1])
+            return (
+                float(bases[k]),
+                int(comps[k]),
+                int(freqs[k]),
+                int(df_trs[k]),
+                int(fl_trs[k]),
+                int(fl_is_trs[k]),
+                int(pv_trs[k]),
+                float(p_scales[k]),
+                int(fin_trs[k]),
+                int(extra_bond_keys[k]) if has_extra_k else 0,
+                times[s_i:e_i].tobytes(),
+                cashflows[s_i:e_i].tobytes(),
+                rates[s_i:e_i].tobytes(),
+                flow_mask[s_i:e_i].tobytes() if has_fm else b"",
+            )
+
+        return _dedup_rows_by_signature(n_b, _sig)
+
+    def _get_reinterp_plan(self, curve_key: Optional[str], use_cache: Optional[bool] = None) -> Tuple[Any, ...]:
+        cache_on = is_cache_enabled(use_cache)
+        if cache_on:
+            self._sync_cache_gen()
+            cached = self._reinterp_plan_cache.get(curve_key)
+            if cached is not None:
+                return cached
+        flow_mask = self._build_flow_mask(curve_key)
+        n_flows = len(self.times)
+        masked_pos = np.flatnonzero((flow_mask != 0) & (self.times > 0.0))
+        if len(masked_pos) > 0:
+            uniq_t, inv_idx = np.unique(self.times[masked_pos], return_inverse=True)
+            uniq_t = np.ascontiguousarray(uniq_t, dtype=np.float64)
+            flow_to_uniq = np.full(n_flows, -1, dtype=np.int32)
+            flow_to_uniq[masked_pos] = inv_idx.astype(np.int32, copy=False)
+        else:
+            uniq_t = np.empty(0, dtype=np.float64)
+            flow_to_uniq = np.full(n_flows, -1, dtype=np.int32)
+        uniq_b, b2u = self._dedup_bond_templates(flow_mask=flow_mask)
+        if uniq_b is not None:
+            eval_flows = int(np.sum(self.offsets[uniq_b + 1] - self.offsets[uniq_b]))
+        else:
+            eval_flows = n_flows
+        plan = (flow_mask, uniq_t, flow_to_uniq, uniq_b, b2u, eval_flows)
+        if cache_on:
+            if len(self._reinterp_plan_cache) >= 32:
+                self._reinterp_plan_cache.clear()
+            self._reinterp_plan_cache[curve_key] = plan
+        return plan
+
+    def _get_matrix_dedup_plan(
+        self,
+        shift_group_ids: Optional[np.ndarray],
+        use_cache: Optional[bool] = None,
+    ) -> Tuple[Any, ...]:
+        n_flows = len(self.times)
+        if shift_group_ids is None:
+            return (None, None, None, None, None, None, None, n_flows)
+        cache_on = is_cache_enabled(use_cache)
+        cache_key = shift_group_ids.tobytes() if cache_on else b""
+        if cache_on:
+            self._sync_cache_gen()
+            cached = self._matrix_dedup_cache.get(cache_key)
+            if cached is not None:
+                return cached
+        uniq_b, b2u = self._dedup_bond_templates(extra_bond_keys=shift_group_ids)
+        exp_code = int(coerce_compounding("exponential"))
+        offsets = self.offsets
+        times = self.times
+        rates = self.rates
+        bases = self.day_count_bases
+        comps = self.compoundings
+        df_trs = self.df_truncs
+        bonds_iter = uniq_b if uniq_b is not None else range(self.n_instruments)
+        eval_flows = 0
+        n_exp_flows = 0
+        key_map: Dict[Tuple[int, float, float, int], int] = {}
+        rep_list: List[int] = []
+        tau_list: List[float] = []
+        rate_list: List[float] = []
+        dftr_list: List[int] = []
+        flow_to_u = np.full(n_flows, -1, dtype=np.int32)
+        for k in bonds_iter:
+            k_i = int(k)
+            s_i = int(offsets[k_i])
+            e_i = int(offsets[k_i + 1])
+            eval_flows += (e_i - s_i)
+            if int(comps[k_i]) != exp_code:
+                continue
+            basis = float(bases[k_i])
+            inv_basis = 1.0 / (basis if basis > 0.0 else 252.0)
+            g_k = int(shift_group_ids[k_i])
+            df_tr = int(df_trs[k_i])
+            for idx in range(s_i, e_i):
+                tau = float(times[idx]) * inv_basis
+                if tau > 0.0:
+                    n_exp_flows += 1
+                    r_v = float(rates[idx])
+                    d_key = (g_k, tau, r_v, df_tr)
+                    uid = key_map.get(d_key)
+                    if uid is None:
+                        uid = len(rep_list)
+                        key_map[d_key] = uid
+                        rep_list.append(k_i)
+                        tau_list.append(tau)
+                        rate_list.append(r_v)
+                        dftr_list.append(df_tr)
+                    flow_to_u[idx] = uid
+        if 0 < len(rep_list) < n_exp_flows:
+            plan = (
+                flow_to_u,
+                np.asarray(rep_list, dtype=np.int32),
+                np.asarray(tau_list, dtype=np.float64),
+                np.asarray(rate_list, dtype=np.float64),
+                np.asarray(dftr_list, dtype=np.int32),
+                uniq_b,
+                b2u,
+                eval_flows,
+            )
+        else:
+            plan = (None, None, None, None, None, uniq_b, b2u, eval_flows)
+        if cache_on:
+            if len(self._matrix_dedup_cache) >= 16:
+                self._matrix_dedup_cache.clear()
+            self._matrix_dedup_cache[cache_key] = plan
+        return plan
+
+    def _get_shift_group_plan(
+        self,
+        active_c_keys: frozenset,
+        active_s_keys: frozenset,
+        has_sp_base: bool,
+        use_cache: Optional[bool] = None,
+    ) -> Tuple[Optional[np.ndarray], List[Tuple[Any, ...]]]:
+        n_b = self.n_instruments
+        cache_on = is_cache_enabled(use_cache)
+        skey = (active_c_keys, active_s_keys, bool(has_sp_base))
+        if cache_on:
+            self._sync_cache_gen()
+            cached = self._shift_group_cache.get(skey)
+            if cached is not None:
+                return cached
+        gid_map: Dict[Tuple[Any, ...], int] = {}
+        group_specs: List[Tuple[Any, ...]] = []
+        g_ids = np.empty(n_b, dtype=np.int32)
+        for k in range(n_b):
+            ck = self.curve_keys[k] if self.curve_keys[k] in active_c_keys else None
+            crk = self.credit_keys[k] if (self.credit_keys[k] in active_s_keys) else None
+            tk_k = self.tickers[k] if (crk is None and self.tickers[k] in active_s_keys) else None
+            cred_flag = bool(self.is_credit[k]) if has_sp_base else False
+            g_key = (ck, crk, tk_k, cred_flag)
+            gid = gid_map.get(g_key)
+            if gid is None:
+                gid = len(group_specs)
+                gid_map[g_key] = gid
+                group_specs.append(g_key)
+            g_ids[k] = gid
+        res = (g_ids, group_specs) if len(group_specs) < n_b else (None, [])
+        if cache_on:
+            if len(self._shift_group_cache) >= 16:
+                self._shift_group_cache.clear()
+            self._shift_group_cache[skey] = res
+        return res
 
     def _get_flow_indices_by_curve_key(self) -> Dict[str, np.ndarray]:
         if self._flow_curve_idx_cache is not None:
@@ -277,6 +633,7 @@ class CompiledFixedIncomePortfolio:
         curve_or_map: Union[Curve, float, Dict[str, Union[float, Curve]]],
         rate_shift: float = 0.0,
         return_df: bool = True,
+        use_cache: Optional[bool] = None,
     ) -> Union[pd.DataFrame, Tuple[np.ndarray, ...]]:
         """
         Reavalia os fluxos CSR já compilados contra uma nova curva ou mapa `{curve_key: curva}`
@@ -285,17 +642,184 @@ class CompiledFixedIncomePortfolio:
         if len(self.times) == 0:
             rates_new = self.rates
         elif isinstance(curve_or_map, (Curve, int, float)):
-            rates_new = extract_curve_rates(self.times, curve_or_map)
+            if isinstance(curve_or_map, Curve) and len(self.times) >= 64:
+                _, uniq_t, f2u, _, _, _ = self._get_reinterp_plan(None, use_cache=use_cache)
+                if len(uniq_t) > 0 and len(uniq_t) < len(self.times):
+                    uniq_r = extract_curve_rates(uniq_t, curve_or_map, use_cache=use_cache)
+                    rates_new = np.zeros(len(self.times), dtype=np.float64)
+                    pos_m = f2u >= 0
+                    rates_new[pos_m] = uniq_r[f2u[pos_m]]
+                else:
+                    rates_new = extract_curve_rates(self.times, curve_or_map, use_cache=use_cache)
+            else:
+                rates_new = extract_curve_rates(self.times, curve_or_map, use_cache=use_cache)
         elif isinstance(curve_or_map, dict):
             rates_new = self.rates.copy()
             for ck, f_idx in self._get_flow_indices_by_curve_key().items():
                 if ck in curve_or_map:
-                    rates_new[f_idx] = extract_curve_rates(self.times[f_idx], curve_or_map[ck])
+                    c_obj = curve_or_map[ck]
+                    if isinstance(c_obj, Curve) and len(f_idx) >= 64:
+                        _, uniq_t, f2u, _, _, _ = self._get_reinterp_plan(ck, use_cache=use_cache)
+                        if len(uniq_t) > 0 and len(uniq_t) < len(f_idx):
+                            uniq_r = extract_curve_rates(uniq_t, c_obj, use_cache=use_cache)
+                            sub_u = f2u[f_idx]
+                            pos_m = sub_u >= 0
+                            sub_out = np.zeros(len(f_idx), dtype=np.float64)
+                            sub_out[pos_m] = uniq_r[sub_u[pos_m]]
+                            rates_new[f_idx] = sub_out
+                            continue
+                    rates_new[f_idx] = extract_curve_rates(self.times[f_idx], c_obj, use_cache=use_cache)
         else:
             raise TypeError(f"Tipo não suportado em reprice_with_curve: {type(curve_or_map)}")
 
         arrays = self._run_csr(rates_new, rate_shift)
         return self._build_df(arrays) if return_df else arrays
+
+    def _build_flow_mask(self, curve_key: Optional[str]) -> np.ndarray:
+        n_flows = len(self.times)
+        if n_flows == 0:
+            return np.empty(0, dtype=np.int32)
+        if curve_key is None:
+            return np.ones(n_flows, dtype=np.int32)
+        mask = np.zeros(n_flows, dtype=np.int32)
+        f_idx = self._get_flow_indices_by_curve_key().get(curve_key)
+        if f_idx is not None and len(f_idx) > 0:
+            mask[f_idx] = 1
+        return mask
+
+    def stress_curve_scenarios(
+        self,
+        curve: SimpleCurve,
+        y_nodes_scenarios: Union[Sequence[Sequence[float]], np.ndarray],
+        curve_key: Optional[str] = None,
+        scenario_names: Optional[Sequence[str]] = None,
+        bond_extra_shifts: Optional[np.ndarray] = None,
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """
+        Reinterpola uma `SimpleCurve` para M cenários de nós e reavalia toda a carteira CSR
+        em Cython `nogil`, eliminando gargalos de GIL no Full Repricing com choques por vértice.
+        """
+        if not isinstance(curve, SimpleCurve):
+            raise TypeError("stress_curve_scenarios requer uma instância de SimpleCurve.")
+        t_nodes = np.ascontiguousarray(curve.t_nodes, dtype=np.float64)
+        t_sec = curve.t_sec_nodes
+        if t_sec is not None:
+            t_sec = np.ascontiguousarray(t_sec, dtype=np.float64)
+        interp = curve.interpolator
+        rd, rm = int(curve.round_decimals), str(curve.round_mode)
+        y_mat = np.ascontiguousarray(y_nodes_scenarios, dtype=np.float64)
+        if y_mat.ndim != 2 or y_mat.shape[1] != len(t_nodes):
+            raise ValueError("y_nodes_scenarios deve possuir shape (n_scenarios, len(curve.t_nodes)).")
+        m = int(y_mat.shape[0])
+        n_b = self.n_instruments
+        flow_mask, pre_uniq_t, pre_f2u, uniq_b, b2u, eval_flows = self._get_reinterp_plan(curve_key, use_cache=use_cache)
+        if n_b == 0:
+            base_pv_vec = np.empty(0, dtype=np.float64)
+        else:
+            y_base = np.ascontiguousarray(curve.y_nodes, dtype=np.float64)[None, :]
+            base_mat, _ = reinterpolate_and_price_curve_scenarios_csr(
+                self.offsets, self.times, self.cashflows, self.rates,
+                self.day_count_bases, self.compoundings, self.freqs,
+                self.df_truncs, self.flow_truncs, self.flow_is_truncs, self.pv_truncs,
+                self.quantities, flow_mask, t_nodes, y_base, interp,
+                t_sec, rd, rm == "trunc", self.post_scales, self.final_truncs,
+                None, pre_uniq_t, pre_f2u, uniq_b, b2u,
+            )
+            base_pv_vec = base_mat[0]
+        base_pv = float(np.sum(base_pv_vec))
+
+        if m == 0 or n_b == 0:
+            mat_empty = np.zeros((m, n_b), dtype=np.float64)
+            return {
+                "scenario_names": list(scenario_names) if scenario_names is not None else [],
+                "pv_matrix": mat_empty,
+                "pnl_matrix": mat_empty.copy(),
+                "total_pv_by_scenario": np.zeros(m, dtype=np.float64),
+                "pnl_by_scenario": np.zeros(m, dtype=np.float64),
+                "base_pv": base_pv,
+            }
+        extra_mat = (
+            np.ascontiguousarray(bond_extra_shifts, dtype=np.float64)
+            if bond_extra_shifts is not None
+            else None
+        )
+        uniq_b_use = uniq_b if extra_mat is None else None
+        b2u_use = b2u if extra_mat is None else None
+        eff_flows = eval_flows if extra_mat is None else len(self.times)
+        work_units = m * max(eff_flows, n_b)
+        workers = resolve_num_threads(n_jobs)
+        if workers > 1 and m >= 2 and work_units >= 150_000:
+            eff_workers = min(workers, m, max(1, work_units // 75_000))
+            pv_mat = np.empty((m, n_b), dtype=np.float64)
+            totals = np.empty(m, dtype=np.float64)
+            parts = lin_parts(m, eff_workers * max(1, int(mp_batches)))
+            jobs = [
+                {
+                    "func": _run_fi_reinterp_molecule,
+                    "portfolio": self,
+                    "flow_mask": flow_mask,
+                    "t_nodes": t_nodes,
+                    "y_chunk": y_mat[int(parts[i - 1]) : int(parts[i])],
+                    "interp": interp,
+                    "t_sec": t_sec,
+                    "rd": rd,
+                    "rm": rm,
+                    "pv_mat": pv_mat,
+                    "totals": totals,
+                    "s0": int(parts[i - 1]),
+                    "s1": int(parts[i]),
+                    "extra_chunk": extra_mat[int(parts[i - 1]) : int(parts[i])] if extra_mat is not None else None,
+                    "pre_uniq_t": pre_uniq_t,
+                    "pre_flow_to_uniq": pre_f2u,
+                    "uniq_bond_indices": uniq_b_use,
+                    "bond_to_uniq": b2u_use,
+                }
+                for i in range(1, len(parts))
+                if parts[i] > parts[i - 1]
+            ]
+            process_jobs(jobs, task="fi_reinterp_scenarios", num_threads=eff_workers, backend="thread")
+        else:
+            pv_mat, totals = reinterpolate_and_price_curve_scenarios_csr(
+                self.offsets,
+                self.times,
+                self.cashflows,
+                self.rates,
+                self.day_count_bases,
+                self.compoundings,
+                self.freqs,
+                self.df_truncs,
+                self.flow_truncs,
+                self.flow_is_truncs,
+                self.pv_truncs,
+                self.quantities,
+                flow_mask,
+                t_nodes,
+                y_mat,
+                interp,
+                t_sec,
+                rd,
+                rm == "trunc",
+                self.post_scales,
+                self.final_truncs,
+                extra_mat,
+                pre_uniq_t,
+                pre_f2u,
+                uniq_b_use,
+                b2u_use,
+            )
+
+        names = list(scenario_names) if scenario_names is not None else [f"SCEN_{i}" for i in range(m)]
+        return {
+            "scenario_names": names,
+            "pv_matrix": pv_mat,
+            "pnl_matrix": pv_mat - base_pv_vec[None, :],
+            "total_pv_by_scenario": totals,
+            "pnl_by_scenario": totals - base_pv,
+            "base_pv": base_pv,
+        }
 
     def key_rate_dv01(
         self,
@@ -305,59 +829,43 @@ class CompiledFixedIncomePortfolio:
         curve_key: Optional[str] = None,
         n_jobs: int = 1,
         mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
     ) -> pd.DataFrame:
         """
-        Calcula o Key-Rate DV01 por vértice de uma `SimpleCurve` reaproveitando o buffer CSR
-        compilado via `reprice_with_curve`, com particionamento paralelo opcional via `n_jobs`.
+        Calcula o Key-Rate DV01 por vértice de uma `SimpleCurve` reinterpolando e reavaliando
+        os fluxos CSR diretamente em Cython (`nogil`), com particionamento paralelo via `n_jobs`.
         """
         if not isinstance(curve, SimpleCurve):
             raise TypeError("key_rate_dv01 requer uma instância de SimpleCurve com nós explícitos.")
-        t_nodes = np.asarray(curve.t_nodes, dtype=np.float64)
-        y_nodes = np.asarray(curve.y_nodes, dtype=np.float64)
-        t_sec = curve.t_sec_nodes
-        interp = curve.interpolator
-        rd, rm = int(curve.round_decimals), str(curve.round_mode)
-
-        base_arg = curve if curve_key is None else {curve_key: curve}
-        base_pv = float(np.sum(self.reprice_with_curve(base_arg, return_df=False)[1]))
+        t_nodes = np.ascontiguousarray(curve.t_nodes, dtype=np.float64)
+        y_nodes = np.ascontiguousarray(curve.y_nodes, dtype=np.float64)
 
         if vertices is None:
             node_indices = list(range(len(t_nodes)))
         else:
             node_indices = list(dict.fromkeys(int(np.argmin(np.abs(t_nodes - float(v)))) for v in vertices))
 
-        scale_bp = 1e-4 / float(bump)
-        workers = resolve_num_threads(n_jobs)
-        if workers <= 1 or len(node_indices) < 2:
-            rows = _run_krdv01_molecule(
-                self, t_nodes, y_nodes, interp, t_sec, rd, rm,
-                curve_key, base_pv, float(bump), scale_bp, node_indices,
-            )
-            return pd.DataFrame(rows)
+        if not node_indices:
+            return pd.DataFrame(columns=["vertex", "krdv01"])
 
-        parts = lin_parts(len(node_indices), workers * max(1, int(mp_batches)))
-        jobs = [
-            {
-                "func": _run_krdv01_molecule,
-                "portfolio": self,
-                "t_nodes": t_nodes,
-                "y_nodes": y_nodes,
-                "interp": interp,
-                "t_sec": t_sec,
-                "rd": rd,
-                "rm": rm,
-                "curve_key": curve_key,
-                "base_pv": base_pv,
-                "bump": float(bump),
-                "scale_bp": scale_bp,
-                "node_indices": node_indices[int(parts[i - 1]) : int(parts[i])],
-            }
-            for i in range(1, len(parts))
-            if parts[i] > parts[i - 1]
-        ]
-        chunk_rows = process_jobs(jobs, task="key_rate_dv01", num_threads=workers, backend="thread")
-        rows = [row for chunk in chunk_rows for row in chunk]
-        return pd.DataFrame(rows)
+        y_bumped = np.repeat(y_nodes[None, :], len(node_indices), axis=0)
+        for row_i, idx_node in enumerate(node_indices):
+            y_bumped[row_i, idx_node] += float(bump)
+
+        res = self.stress_curve_scenarios(
+            curve=curve,
+            y_nodes_scenarios=y_bumped,
+            curve_key=curve_key,
+            n_jobs=n_jobs,
+            mp_batches=mp_batches,
+            use_cache=use_cache,
+        )
+        scale_bp = 1e-4 / float(bump)
+        krdv01_vals = (res["base_pv"] - res["total_pv_by_scenario"]) * scale_bp
+        return pd.DataFrame({
+            "vertex": t_nodes[np.asarray(node_indices, dtype=np.intp)].astype(np.float64),
+            "krdv01": np.asarray(krdv01_vals, dtype=np.float64),
+        })
 
     def _resolve_shock_arrays(self, shock: MarketShock) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Converte um `MarketShock` em vetores de deslocamento por título e opcionalmente por fluxo."""
@@ -423,27 +931,111 @@ class CompiledFixedIncomePortfolio:
             arrays = self._run_csr(np.ascontiguousarray(rates_eff, dtype=np.float64), 0.0)
         return self._build_df(arrays) if return_df else arrays
 
-    def stress_parallel(self, shifts: Sequence[float]) -> Dict[str, Any]:
+    def _run_matrix_plan(
+        self,
+        shifts_c: np.ndarray,
+        shift_group_ids: Optional[np.ndarray],
+        shifts_by_group: bool,
+        out_mat_buf: Optional[np.ndarray],
+        col_indices: Optional[np.ndarray],
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        m = int(shifts_c.shape[0])
+        n_b = self.n_instruments
+        workers = resolve_num_threads(n_jobs)
+        pv_mat = out_mat_buf if out_mat_buf is not None else np.empty((m, n_b), dtype=np.float64)
+        totals = np.empty(m, dtype=np.float64)
+        if m == 0 or n_b == 0:
+            if n_b == 0:
+                totals.fill(0.0)
+            return pv_mat, totals
+        pre_f2u, pre_rep, pre_tau, pre_r, pre_dftr, uniq_b, b2u, eval_flows = self._get_matrix_dedup_plan(
+            shift_group_ids, use_cache=use_cache
+        )
+        work_units = m * max(eval_flows, n_b)
+        if workers > 1 and m >= 2 and work_units >= 150_000:
+            eff_workers = min(workers, m, max(1, work_units // 75_000))
+            parts = lin_parts(m, eff_workers * max(1, int(mp_batches)))
+            jobs = [
+                {
+                    "func": _run_fi_scenarios_molecule,
+                    "portfolio": self,
+                    "bond_shifts_chunk": shifts_c[int(parts[i - 1]) : int(parts[i])],
+                    "pv_mat": pv_mat,
+                    "totals": totals,
+                    "s0": int(parts[i - 1]),
+                    "s1": int(parts[i]),
+                    "shift_group_ids": shift_group_ids,
+                    "pre_flow_to_u": pre_f2u,
+                    "pre_u_rep_bond": pre_rep,
+                    "pre_u_tau": pre_tau,
+                    "pre_u_base_r": pre_r,
+                    "pre_u_df_tr": pre_dftr,
+                    "uniq_bond_indices": uniq_b,
+                    "bond_to_uniq": b2u,
+                    "shifts_by_group": shifts_by_group,
+                    "col_indices": col_indices,
+                }
+                for i in range(1, len(parts))
+                if parts[i] > parts[i - 1]
+            ]
+            process_jobs(jobs, task="fi_stress_scenarios", num_threads=eff_workers, backend="thread")
+        else:
+            price_cashflow_matrix_scenarios_csr(
+                self.offsets,
+                self.times,
+                self.cashflows,
+                self.rates,
+                self.day_count_bases,
+                self.compoundings,
+                self.freqs,
+                self.df_truncs,
+                self.flow_truncs,
+                self.flow_is_truncs,
+                self.pv_truncs,
+                self.quantities,
+                shifts_c,
+                self.post_scales,
+                self.final_truncs,
+                None,
+                shift_group_ids,
+                pre_f2u,
+                pre_rep,
+                pre_tau,
+                pre_r,
+                pre_dftr,
+                uniq_b,
+                b2u,
+                pv_mat,
+                totals,
+                shifts_by_group,
+                col_indices,
+            )
+        return pv_mat, totals
+
+    def stress_parallel(
+        self,
+        shifts: Sequence[float],
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
+    ) -> Dict[str, Any]:
         """Avalia múltiplos choques paralelos de taxa sobre a carteira compilada em Cython."""
         shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
-        mat, totals = price_cashflow_scenarios_csr(
-            self.offsets,
-            self.times,
-            self.cashflows,
-            self.rates,
-            self.day_count_bases,
-            self.compoundings,
-            self.freqs,
-            self.df_truncs,
-            self.flow_truncs,
-            self.flow_is_truncs,
-            self.pv_truncs,
-            self.quantities,
-            shifts_arr,
-            self.post_scales,
-            self.final_truncs,
+        shifts_2d = shifts_arr.reshape(-1, 1)
+        mat, totals = self._run_matrix_plan(
+            shifts_2d,
+            self._zero_gids,
+            True,
+            None,
+            None,
+            n_jobs=n_jobs,
+            mp_batches=mp_batches,
+            use_cache=use_cache,
         )
-        base_pv = float(np.sum(self.price_arrays(0.0)[1]))
+        base_pv = float(np.sum(self._base_pv_vec(use_cache=use_cache)))
         return {
             "shifts": shifts_arr,
             "pv_matrix": mat,
@@ -452,11 +1044,93 @@ class CompiledFixedIncomePortfolio:
             "base_pv": base_pv,
         }
 
+    def _stress_scenarios_into(
+        self,
+        scen_set: ScenarioSet,
+        out_mat_buf: Optional[np.ndarray],
+        col_indices: Optional[np.ndarray],
+        n_jobs: int = 1,
+        mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        m = scen_set.n_scenarios
+        n_b = self.n_instruments
+
+        sp_base = scen_set.spread_shift
+        has_sp_base = bool(np.any(sp_base != 0.0))
+        active_c_keys = frozenset(scen_set.curve_shifts.keys()) if scen_set.curve_shifts else frozenset()
+        active_s_keys = frozenset(scen_set.spread_shifts.keys()) if scen_set.spread_shifts else frozenset()
+
+        shift_group_ids: Optional[np.ndarray] = None
+        group_specs: List[Tuple[Any, ...]] = []
+        if n_b >= 2:
+            shift_group_ids, group_specs = self._get_shift_group_plan(
+                active_c_keys, active_s_keys, has_sp_base, use_cache=use_cache
+            )
+
+        if shift_group_ids is not None and group_specs:
+            n_grp = len(group_specs)
+            shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_grp)).copy()
+            for g_i, (ck, crk, tk_k, cred_flag) in enumerate(group_specs):
+                if ck is not None:
+                    shifts_mat[:, g_i] = scen_set.curve_shifts[ck]
+                if has_sp_base and (cred_flag or crk is not None or tk_k is not None):
+                    shifts_mat[:, g_i] += sp_base
+                if crk is not None:
+                    shifts_mat[:, g_i] += scen_set.spread_shifts[crk]
+                elif tk_k is not None:
+                    shifts_mat[:, g_i] += scen_set.spread_shifts[tk_k]
+            shifts_by_group = True
+        else:
+            shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_b)).copy()
+            if scen_set.curve_shifts:
+                for ck, sh_vec in scen_set.curve_shifts.items():
+                    cols = self._curve_key_groups.get(ck)
+                    if cols is not None:
+                        shifts_mat[:, cols] = sh_vec[:, None]
+            applied_mask = np.zeros(n_b, dtype=bool)
+            if len(self._credit_idx) > 0:
+                applied_mask[self._credit_idx] = True
+                if has_sp_base:
+                    shifts_mat[:, self._credit_idx] += sp_base[:, None]
+            if scen_set.spread_shifts:
+                for ck_cred, sp_vec in scen_set.spread_shifts.items():
+                    cols = self._credit_key_groups.get(ck_cred)
+                    if cols is not None:
+                        if has_sp_base and not np.all(applied_mask[cols]):
+                            unmarked = cols[~applied_mask[cols]]
+                            shifts_mat[:, unmarked] += sp_base[:, None]
+                            applied_mask[unmarked] = True
+                        shifts_mat[:, cols] += sp_vec[:, None]
+                for tk, sp_vec in scen_set.spread_shifts.items():
+                    k_tk = self._ticker_idx.get(tk)
+                    if k_tk is not None:
+                        ck_cred = self.credit_keys[k_tk]
+                        if ck_cred is None or ck_cred not in scen_set.spread_shifts:
+                            if has_sp_base and not applied_mask[k_tk]:
+                                shifts_mat[:, k_tk] += sp_base
+                                applied_mask[k_tk] = True
+                            shifts_mat[:, k_tk] += sp_vec
+            shifts_by_group = False
+
+        shifts_c = np.ascontiguousarray(shifts_mat, dtype=np.float64)
+        return self._run_matrix_plan(
+            shifts_c,
+            shift_group_ids,
+            shifts_by_group,
+            out_mat_buf,
+            col_indices,
+            n_jobs=n_jobs,
+            mp_batches=mp_batches,
+            use_cache=use_cache,
+        )
+
     def stress_scenarios(
         self,
         scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
         n_jobs: int = 1,
         mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """
         Avalia cenários multi-fator heterogêneos sobre a carteira CSR em Cython (`nogil`),
@@ -465,7 +1139,7 @@ class CompiledFixedIncomePortfolio:
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
         m = scen_set.n_scenarios
         n_b = self.n_instruments
-        base_pv_vec = self.price_arrays(0.0)[1]
+        base_pv_vec = self._base_pv_vec(use_cache=use_cache)
         base_pv = float(np.sum(base_pv_vec))
         if m == 0 or n_b == 0:
             mat_empty = np.zeros((m, n_b), dtype=np.float64)
@@ -478,63 +1152,36 @@ class CompiledFixedIncomePortfolio:
                 "base_pv": base_pv,
             }
 
+        workers = resolve_num_threads(n_jobs)
         if scen_set.raw_shocks is not None:
             pv_mat = np.empty((m, n_b), dtype=np.float64)
-            for s, sh in enumerate(scen_set.raw_shocks):
-                pv_mat[s, :] = self.price_with_shock(sh, return_df=False)[1]
+            if workers > 1 and m >= 8:
+                parts_r = lin_parts(m, workers * max(1, int(mp_batches)))
+                jobs_r = [
+                    {
+                        "func": _run_fi_raw_shocks_molecule,
+                        "portfolio": self,
+                        "shocks_chunk": scen_set.raw_shocks[int(parts_r[i - 1]) : int(parts_r[i])],
+                        "pv_mat": pv_mat,
+                        "s0": int(parts_r[i - 1]),
+                    }
+                    for i in range(1, len(parts_r))
+                    if parts_r[i] > parts_r[i - 1]
+                ]
+                process_jobs(jobs_r, task="fi_raw_shocks", num_threads=workers, backend="thread")
+            else:
+                for s, sh in enumerate(scen_set.raw_shocks):
+                    pv_mat[s, :] = self.price_with_shock(sh, return_df=False)[1]
             totals = np.sum(pv_mat, axis=1)
         else:
-            bond_shifts_mat = np.broadcast_to(scen_set.rate_shift[:, None], (m, n_b)).copy()
-            for k in range(n_b):
-                ck = self.curve_keys[k]
-                if ck in scen_set.curve_shifts:
-                    bond_shifts_mat[:, k] = scen_set.curve_shifts[ck]
-                ck_cred = self.credit_keys[k]
-                has_sp = bool((ck_cred and ck_cred in scen_set.spread_shifts) or (self.tickers[k] in scen_set.spread_shifts))
-                if bool(self.is_credit[k]) or has_sp:
-                    bond_shifts_mat[:, k] += scen_set.spread_shift
-                    if ck_cred and ck_cred in scen_set.spread_shifts:
-                        bond_shifts_mat[:, k] += scen_set.spread_shifts[ck_cred]
-                    elif self.tickers[k] in scen_set.spread_shifts:
-                        bond_shifts_mat[:, k] += scen_set.spread_shifts[self.tickers[k]]
-            bond_shifts_c = np.ascontiguousarray(bond_shifts_mat, dtype=np.float64)
-            workers = resolve_num_threads(n_jobs)
-            if workers > 1 and m >= 128:
-                pv_mat = np.empty((m, n_b), dtype=np.float64)
-                totals = np.empty(m, dtype=np.float64)
-                parts = lin_parts(m, workers * max(1, int(mp_batches)))
-                jobs = [
-                    {
-                        "func": _run_fi_scenarios_molecule,
-                        "portfolio": self,
-                        "bond_shifts_chunk": np.ascontiguousarray(bond_shifts_c[int(parts[i - 1]) : int(parts[i])]),
-                        "pv_mat": pv_mat,
-                        "totals": totals,
-                        "s0": int(parts[i - 1]),
-                        "s1": int(parts[i]),
-                    }
-                    for i in range(1, len(parts))
-                    if parts[i] > parts[i - 1]
-                ]
-                process_jobs(jobs, task="fi_stress_scenarios", num_threads=workers, backend="thread")
-            else:
-                pv_mat, totals = price_cashflow_matrix_scenarios_csr(
-                    self.offsets,
-                    self.times,
-                    self.cashflows,
-                    self.rates,
-                    self.day_count_bases,
-                    self.compoundings,
-                    self.freqs,
-                    self.df_truncs,
-                    self.flow_truncs,
-                    self.flow_is_truncs,
-                    self.pv_truncs,
-                    self.quantities,
-                    bond_shifts_c,
-                    self.post_scales,
-                    self.final_truncs,
-                )
+            pv_mat, totals = self._stress_scenarios_into(
+                scen_set,
+                out_mat_buf=None,
+                col_indices=None,
+                n_jobs=n_jobs,
+                mp_batches=mp_batches,
+                use_cache=use_cache,
+            )
 
         return {
             "scenario_names": list(scen_set.names),
@@ -615,6 +1262,235 @@ class CompiledPortfolio:
         self.ust_futures_items = list(ust_futures_items or [])
         self.custom_batches = list(custom_batches or [])
         self.duck_items = list(duck_items or [])
+        self._cache_gen: int = get_cache_generation()
+        self._base_pv_cache: Optional[np.ndarray] = None
+        self._n_american_bsm: int = (
+            int(np.count_nonzero(self.bsm_soa["is_american"])) if self.bsm_soa is not None else 0
+        )
+
+        for blk in (self.di1_soa, self.sofr_soa, self.bsm_soa, self.b76_soa, self.cds_soa, self.callable_soa):
+            if blk is not None:
+                self._attach_soa_groups(blk)
+        for nested in (self.swaption_soa, self.capfloor_soa):
+            if nested is not None:
+                for blk in nested.values():
+                    if blk is not None:
+                        self._attach_soa_groups(blk)
+        self._init_soa_templates()
+
+    @staticmethod
+    def _attach_soa_groups(blk: Dict[str, Any]) -> None:
+        if "indices" in blk and blk["indices"] is not None:
+            blk["indices_i32"] = np.ascontiguousarray(blk["indices"], dtype=np.int32)
+        if "zeros" in blk and blk["zeros"] is not None:
+            blk["zeros_i32"] = np.zeros(len(blk["zeros"]), dtype=np.int32)
+        if blk.get("curve_keys") is not None:
+            u_ck, ck_idx = _factor_unique_mapping(blk["curve_keys"])
+            blk["u_curve_keys"] = u_ck
+            blk["curve_col_idx"] = ck_idx
+        if blk.get("spot_keys") is not None:
+            is_fx = blk.get("is_fx")
+            sp_items = [
+                (int(is_fx[i] != 0) if is_fx is not None else 0, sk)
+                for i, sk in enumerate(blk["spot_keys"])
+            ]
+            u_sp, sp_idx = _factor_unique_mapping(sp_items)
+            blk["u_spot_specs"] = u_sp
+            blk["spot_col_idx"] = sp_idx
+        if blk.get("vol_keys") is not None:
+            base_v = blk.get("sigma") if blk.get("sigma") is not None else blk.get("vol")
+            if base_v is not None and len(base_v) == len(blk["vol_keys"]):
+                vl_items = [(float(base_v[i]), blk["vol_keys"][i]) for i in range(len(blk["vol_keys"]))]
+                u_vl, vl_idx = _factor_unique_mapping(vl_items)
+                blk["u_vol_specs"] = u_vl
+                blk["vol_col_idx"] = vl_idx
+            else:
+                u_vk, vk_idx = _factor_unique_mapping(blk["vol_keys"])
+                blk["u_vol_keys"] = u_vk
+                blk["vol_add_col_idx"] = vk_idx
+        if blk.get("credit_keys") is not None:
+            u_cr, cr_idx = _factor_unique_mapping(blk["credit_keys"])
+            blk["u_credit_keys"] = u_cr
+            blk["credit_col_idx"] = cr_idx
+
+    def _init_soa_templates(self) -> None:
+        if self.di1_soa is not None:
+            d = self.di1_soa
+            u_i, i2u = _dedup_rows_by_signature(
+                len(d["rates"]),
+                lambda j: (d["curve_keys"][j], float(d["rates"][j]), int(d["dus"][j])),
+            )
+            d["uniq_inst_indices"], d["inst_to_uniq"] = u_i, i2u
+        if self.sofr_soa is not None:
+            sf = self.sofr_soa
+            u_i, i2u = _dedup_rows_by_signature(
+                len(sf["t1"]),
+                lambda j: (
+                    sf["curve_keys"][j],
+                    float(sf["t1"][j]),
+                    float(sf["t2"][j]),
+                    float(sf["df_start"][j]),
+                    float(sf["df_end"][j]),
+                    float(sf["accrued"][j]),
+                    float(sf["sigma_n"][j]),
+                    int(sf["is_sr1"][j]),
+                    float(sf["tau"][j]),
+                ),
+            )
+            sf["uniq_inst_indices"], sf["inst_to_uniq"] = u_i, i2u
+        if self.bsm_soa is not None:
+            o = self.bsm_soa
+            fx_arr = o.get("is_fx")
+            u_i, i2u = _dedup_rows_by_signature(
+                len(o["S"]),
+                lambda j: (
+                    o["curve_keys"][j],
+                    o["spot_keys"][j],
+                    o["vol_keys"][j],
+                    int(fx_arr[j] != 0) if fx_arr is not None else 0,
+                    int(o["is_call"][j]),
+                    int(o["is_american"][j]),
+                    float(o["S"][j]),
+                    float(o["K"][j]),
+                    float(o["r"][j]),
+                    float(o["q"][j]),
+                    float(o["T"][j]),
+                    float(o["sigma"][j]),
+                ),
+            )
+            o["uniq_inst_indices"], o["inst_to_uniq"] = u_i, i2u
+        if self.b76_soa is not None:
+            b7 = self.b76_soa
+            u_i, i2u = _dedup_rows_by_signature(
+                len(b7["K"]),
+                lambda j: (
+                    b7["curve_keys"][j],
+                    b7["spot_keys"][j],
+                    b7["vol_keys"][j],
+                    int(b7["is_call"][j]),
+                    int(b7["is_idi"][j]),
+                    float(b7["spot_idi"][j]),
+                    float(b7["F"][j]),
+                    float(b7["K"][j]),
+                    float(b7["r"][j]),
+                    float(b7["T"][j]),
+                    float(b7["sigma"][j]),
+                ),
+            )
+            b7["uniq_inst_indices"], b7["inst_to_uniq"] = u_i, i2u
+        if self.swaption_soa is not None:
+            for mk in ("bachelier", "black76"):
+                blk = self.swaption_soa.get(mk)
+                if blk is None:
+                    continue
+                u_i, i2u = _dedup_rows_by_signature(
+                    len(blk["F"]),
+                    lambda j, blk=blk: (
+                        blk["curve_keys"][j],
+                        blk["vol_keys"][j],
+                        int(blk["is_call"][j]),
+                        float(blk["F"][j]),
+                        float(blk["K"][j]),
+                        float(blk["T"][j]),
+                        float(blk["vol"][j]),
+                    ),
+                )
+                blk["uniq_inst_indices"], blk["inst_to_uniq"] = u_i, i2u
+        if self.callable_soa is not None:
+            cb_blk = self.callable_soa
+            cb_items = cb_blk["items"]
+            vl_specs = [(float(cb_items[j]["sigma"]), cb_blk["vol_keys"][j]) for j in range(len(cb_items))]
+            u_vl, vl_idx = _factor_unique_mapping(vl_specs)
+            cb_blk["u_vol_specs"] = u_vl
+            cb_blk["vol_col_idx"] = vl_idx
+            n_cb = len(cb_items)
+            u_i, i2u = _dedup_rows_by_signature(
+                n_cb,
+                lambda j: (
+                    cb_blk["curve_keys"][j],
+                    cb_blk["credit_keys"][j],
+                    cb_blk["vol_keys"][j],
+                    bool(cb_items[j]["empty"]),
+                    float(cb_items[j]["mean_reversion"]),
+                    float(cb_items[j]["sigma"]),
+                    float(cb_items[j]["oas"]),
+                    cb_items[j]["t_grid"].tobytes(),
+                    cb_items[j]["dfs_grid"].tobytes(),
+                    cb_items[j]["cf_grid"].tobytes(),
+                    cb_items[j]["call_active"].tobytes(),
+                    cb_items[j]["call_dirty"].tobytes(),
+                    cb_items[j]["put_active"].tobytes(),
+                    cb_items[j]["put_dirty"].tobytes(),
+                ),
+            )
+            rep_list = list(u_i) if u_i is not None else list(range(n_cb))
+            uniq_cb = [
+                {
+                    "item": cb_items[rep_j],
+                    "r_gid": int(cb_blk["curve_col_idx"][rep_j]),
+                    "sp_gid": int(cb_blk["credit_col_idx"][rep_j]),
+                    "v_gid": int(vl_idx[rep_j]),
+                    "members": [],
+                }
+                for rep_j in rep_list
+            ]
+            for j, item in enumerate(cb_items):
+                uid = int(i2u[j]) if i2u is not None else j
+                uniq_cb[uid]["members"].append((int(item["idx"]), float(item["qty"])))
+            cb_blk["uniq_items"] = uniq_cb
+        if self.capfloor_soa is not None:
+            for mk in ("bachelier", "black76"):
+                blk = self.capfloor_soa.get(mk)
+                if blk is None:
+                    continue
+                off = blk["offsets"]
+                u_i, i2u = _dedup_rows_by_signature(
+                    len(blk["indices"]),
+                    lambda j, blk=blk, off=off: (
+                        blk["curve_keys"][j],
+                        blk["vol_keys"][j],
+                        blk["is_call"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["F"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["K"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["df_pay"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["t_fix"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["vol"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["scale"][int(off[j]):int(off[j + 1])].tobytes(),
+                    ),
+                )
+                blk["uniq_inst_indices"], blk["inst_to_uniq"] = u_i, i2u
+        if self.cds_soa is not None:
+            cs = self.cds_soa
+            n_cs = len(cs["indices"])
+            cs["rec_col_idx"] = np.zeros(n_cs, dtype=np.int32)
+            sc_off = cs["sched_offsets"]
+            df_off = cs["df_offsets"]
+            hz_off = cs["hz_offsets"]
+            u_i, i2u = _dedup_rows_by_signature(
+                n_cs,
+                lambda j: (
+                    cs["curve_keys"][j],
+                    cs["credit_keys"][j],
+                    float(cs["notional_eff"][j]),
+                    float(cs["running_coupon"][j]),
+                    float(cs["recovery_rate"][j]),
+                    float(cs["t_prot_start"][j]),
+                    float(cs["t_prot_end"][j]),
+                    float(cs["t_settle"][j]),
+                    float(cs["acc_alpha"][j]),
+                    float(cs["base_par_spread"][j]),
+                    int(cs["accrued_on_default"][j]),
+                    int(cs["half_day_bias"][j]),
+                    cs["sched_t_start"][int(sc_off[j]):int(sc_off[j + 1])].tobytes(),
+                    cs["sched_t_end"][int(sc_off[j]):int(sc_off[j + 1])].tobytes(),
+                    cs["sched_alpha"][int(sc_off[j]):int(sc_off[j + 1])].tobytes(),
+                    cs["df_t_grid"][int(df_off[j]):int(df_off[j + 1])].tobytes(),
+                    cs["df_vals"][int(df_off[j]):int(df_off[j + 1])].tobytes(),
+                    cs["hz_t_nodes"][int(hz_off[j]):int(hz_off[j + 1])].tobytes(),
+                    cs["hz_lambdas"][int(hz_off[j]):int(hz_off[j + 1])].tobytes(),
+                ),
+            )
+            cs["uniq_inst_indices"], cs["inst_to_uniq"] = u_i, i2u
 
     @staticmethod
     def _coerce_shock(rate_shift: float, shock: Optional[Union[MarketShock, Dict[str, Any]]]) -> MarketShock:
@@ -685,51 +1561,6 @@ class CompiledPortfolio:
                 if ck in shock.spread_shifts:
                     out[i] += float(shock.spread_shifts[ck])
         return out
-
-    @staticmethod
-    def _mat_rate_shift(curve_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
-        c = s1 - s0
-        n = len(curve_keys)
-        mat = np.broadcast_to(scen.rate_shift[s0:s1, None], (c, n)).copy()
-        if scen.curve_shifts:
-            for i, ck in enumerate(curve_keys):
-                if ck in scen.curve_shifts:
-                    mat[:, i] = scen.curve_shifts[ck][s0:s1]
-        return np.ascontiguousarray(mat, dtype=np.float64)
-
-    @staticmethod
-    def _mat_spot_mult(spot_keys: Sequence[str], is_fx: Optional[np.ndarray], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
-        c = s1 - s0
-        n = len(spot_keys)
-        if is_fx is not None:
-            mat = np.where(is_fx[None, :] != 0, scen.fx_shock[s0:s1, None], scen.equity_shock[s0:s1, None]).copy()
-        else:
-            mat = np.broadcast_to(scen.equity_shock[s0:s1, None], (c, n)).copy()
-        if scen.spot_shocks:
-            for i, sk in enumerate(spot_keys):
-                if sk in scen.spot_shocks:
-                    mat[:, i] = scen.spot_shocks[sk][s0:s1]
-        return np.ascontiguousarray(np.maximum(1e-8, 1.0 + mat), dtype=np.float64)
-
-    @staticmethod
-    def _mat_vol(base_vol: np.ndarray, vol_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
-        mat = base_vol[None, :] * (1.0 + scen.vol_rel_shift[s0:s1, None]) + scen.vol_shift[s0:s1, None]
-        if scen.vol_shifts:
-            for i, vk in enumerate(vol_keys):
-                if vk in scen.vol_shifts:
-                    mat[:, i] += scen.vol_shifts[vk][s0:s1]
-        return np.ascontiguousarray(np.maximum(1e-6, mat), dtype=np.float64)
-
-    @staticmethod
-    def _mat_spread_shift(credit_keys: Sequence[str], scen: ScenarioSet, s0: int, s1: int) -> np.ndarray:
-        c = s1 - s0
-        n = len(credit_keys)
-        mat = np.broadcast_to(scen.spread_shift[s0:s1, None], (c, n)).copy()
-        if scen.spread_shifts:
-            for i, ck in enumerate(credit_keys):
-                if ck in scen.spread_shifts:
-                    mat[:, i] += scen.spread_shifts[ck][s0:s1]
-        return np.ascontiguousarray(mat, dtype=np.float64)
 
     def _fill_fixed_income(self, shock: MarketShock, pu_all: np.ndarray, pv_all: np.ndarray, dv01_all: np.ndarray) -> None:
         if self.fixed_income is None or self.fi_indices is None:
@@ -1083,195 +1914,299 @@ class CompiledPortfolio:
             "cs01_total": cs01_sh,
         })
 
-    def _run_scenarios_chunk(self, scen: ScenarioSet, pv_mat: np.ndarray, s0: int, s1: int) -> None:
+    @staticmethod
+    def _mat_rate_shift_compact(
+        u_curve_keys: Sequence[str],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+    ) -> np.ndarray:
         c = s1 - s0
+        ng = len(u_curve_keys)
+        mat = np.broadcast_to(scen.rate_shift[s0:s1, None], (c, ng)).copy()
+        if scen.curve_shifts:
+            for g_i, ck in enumerate(u_curve_keys):
+                if ck in scen.curve_shifts:
+                    mat[:, g_i] = scen.curve_shifts[ck][s0:s1]
+        return np.ascontiguousarray(mat, dtype=np.float64)
 
+    @staticmethod
+    def _mat_spot_mult_compact(
+        u_spot_specs: Sequence[Tuple[int, str]],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+    ) -> np.ndarray:
+        c = s1 - s0
+        ng = len(u_spot_specs)
+        mat = np.empty((c, ng), dtype=np.float64)
+        fx_v = scen.fx_shock[s0:s1]
+        eq_v = scen.equity_shock[s0:s1]
+        st_sh = scen.spot_shocks
+        for g_i, (is_fx_f, sk) in enumerate(u_spot_specs):
+            if st_sh and sk in st_sh:
+                mat[:, g_i] = st_sh[sk][s0:s1]
+            else:
+                mat[:, g_i] = fx_v if is_fx_f else eq_v
+        mat += 1.0
+        np.maximum(mat, 1e-8, out=mat)
+        return mat
+
+    @staticmethod
+    def _mat_vol_compact(
+        u_vol_specs: Sequence[Tuple[float, str]],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+    ) -> np.ndarray:
+        c = s1 - s0
+        ng = len(u_vol_specs)
+        mat = np.empty((c, ng), dtype=np.float64)
+        v_rel = scen.vol_rel_shift[s0:s1]
+        v_sh = scen.vol_shift[s0:s1]
+        vl_map = scen.vol_shifts
+        for g_i, (base_v, vk) in enumerate(u_vol_specs):
+            col = base_v * (1.0 + v_rel) + v_sh
+            if vl_map and vk in vl_map:
+                col += vl_map[vk][s0:s1]
+            mat[:, g_i] = col
+        np.maximum(mat, 1e-6, out=mat)
+        return mat
+
+    @staticmethod
+    def _mat_additive_shift_compact(
+        u_keys: Sequence[str],
+        base_arr: np.ndarray,
+        shift_map: Optional[Dict[str, np.ndarray]],
+        s0: int,
+        s1: int,
+    ) -> np.ndarray:
+        c = s1 - s0
+        ng = len(u_keys)
+        mat = np.broadcast_to(base_arr[s0:s1, None], (c, ng)).copy()
+        if shift_map:
+            for g_i, key in enumerate(u_keys):
+                if key in shift_map:
+                    mat[:, g_i] += shift_map[key][s0:s1]
+        return np.ascontiguousarray(mat, dtype=np.float64)
+
+    def _prepare_soa_scenario_matrices(self, scen: ScenarioSet, s0: int, s1: int) -> Dict[str, Any]:
+        prep: Dict[str, Any] = {}
+        c = s1 - s0
         if self.cds_soa is not None:
             cs = self.cds_soa
-            r_mat = self._mat_rate_shift(cs["curve_keys"], scen, s0, s1)
-            sp_mat = self._mat_spread_shift(cs["credit_keys"], scen, s0, s1)
-            rec_mat = np.broadcast_to(scen.recovery_shift[s0:s1, None], (c, len(cs["indices"]))).copy()
-            cd_mat, _ = price_cds_scenarios_batch(
+            prep["cds"] = {
+                "r": self._mat_rate_shift_compact(cs["u_curve_keys"], scen, s0, s1),
+                "sp": self._mat_additive_shift_compact(cs["u_credit_keys"], scen.spread_shift, scen.spread_shifts, s0, s1),
+                "rec": np.ascontiguousarray(scen.recovery_shift[s0:s1, None], dtype=np.float64),
+            }
+        if self.callable_soa is not None:
+            cb_blk = self.callable_soa
+            r_T = np.ascontiguousarray(self._mat_rate_shift_compact(cb_blk["u_curve_keys"], scen, s0, s1).T, dtype=np.float64)
+            sp_T = np.ascontiguousarray(
+                self._mat_additive_shift_compact(cb_blk["u_credit_keys"], scen.spread_shift, scen.spread_shifts, s0, s1).T,
+                dtype=np.float64,
+            )
+            u_vl = cb_blk["u_vol_specs"]
+            v_T = np.empty((len(u_vl), c), dtype=np.float64)
+            v_rel = scen.vol_rel_shift[s0:s1]
+            v_sh = scen.vol_shift[s0:s1]
+            vl_map = scen.vol_shifts
+            for g_i, (sig_v, vk) in enumerate(u_vl):
+                row_v = sig_v * v_rel + v_sh
+                if vl_map and vk in vl_map:
+                    row_v = row_v + vl_map[vk][s0:s1]
+                np.maximum(row_v, 1e-8 - sig_v, out=v_T[g_i])
+            prep["callable"] = {"r_T": r_T, "sp_T": sp_T, "v_T": v_T}
+        if self.di1_soa is not None:
+            d = self.di1_soa
+            prep["di1"] = {"r": self._mat_rate_shift_compact(d["u_curve_keys"], scen, s0, s1)}
+        if self.sofr_soa is not None:
+            sf = self.sofr_soa
+            prep["sofr"] = {"r": self._mat_rate_shift_compact(sf["u_curve_keys"], scen, s0, s1)}
+        if self.bsm_soa is not None:
+            o = self.bsm_soa
+            prep["bsm"] = {
+                "r": self._mat_rate_shift_compact(o["u_curve_keys"], scen, s0, s1),
+                "sp": self._mat_spot_mult_compact(o["u_spot_specs"], scen, s0, s1),
+                "v": self._mat_vol_compact(o["u_vol_specs"], scen, s0, s1),
+            }
+        if self.b76_soa is not None:
+            b7 = self.b76_soa
+            prep["b76"] = {
+                "r": self._mat_rate_shift_compact(b7["u_curve_keys"], scen, s0, s1),
+                "sp": self._mat_spot_mult_compact(b7["u_spot_specs"], scen, s0, s1),
+                "v": self._mat_vol_compact(b7["u_vol_specs"], scen, s0, s1),
+            }
+        if self.swaption_soa is not None:
+            for mk in ("bachelier", "black76"):
+                blk = self.swaption_soa.get(mk)
+                if blk is not None:
+                    prep[f"swp_{mk}"] = {
+                        "r": self._mat_rate_shift_compact(blk["u_curve_keys"], scen, s0, s1),
+                        "v": self._mat_vol_compact(blk["u_vol_specs"], scen, s0, s1),
+                    }
+        if self.capfloor_soa is not None:
+            for mk in ("bachelier", "black76"):
+                blk = self.capfloor_soa.get(mk)
+                if blk is not None and len(blk["indices"]) > 0:
+                    prep[f"cf_{mk}"] = {
+                        "r": self._mat_rate_shift_compact(blk["u_curve_keys"], scen, s0, s1),
+                        "v_add": self._mat_additive_shift_compact(
+                            blk["u_vol_keys"], scen.vol_shift, scen.vol_shifts, s0, s1
+                        ),
+                    }
+        return prep
+
+    def _run_scenarios_chunk(
+        self,
+        scen: ScenarioSet,
+        pv_mat: np.ndarray,
+        s0: int,
+        s1: int,
+        prepared: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        c = s1 - s0
+        if prepared is None:
+            prep = self._prepare_soa_scenario_matrices(scen, s0, s1)
+            ls0, ls1 = 0, c
+        else:
+            prep = prepared
+            ls0, ls1 = s0, s1
+
+        dst_buf = pv_mat[s0:s1, :]
+        if self.cds_soa is not None:
+            cs = self.cds_soa
+            cp_ = prep["cds"]
+            price_cds_scenarios_batch(
                 cs["notional_eff"], cs["qty"], cs["running_coupon"], cs["recovery_rate"], cs["side_sign"],
                 cs["t_prot_start"], cs["t_prot_end"], cs["t_settle"], cs["acc_alpha"], cs["base_par_spread"],
                 cs["accrued_on_default"], cs["half_day_bias"],
                 cs["sched_offsets"], cs["sched_t_start"], cs["sched_t_end"], cs["sched_alpha"],
                 cs["df_offsets"], cs["df_t_grid"], cs["df_vals"],
                 cs["hz_offsets"], cs["hz_t_nodes"], cs["hz_lambdas"],
-                r_mat, sp_mat, np.ascontiguousarray(rec_mat, dtype=np.float64),
+                cp_["r"][ls0:ls1], cp_["sp"][ls0:ls1], cp_["rec"][ls0:ls1],
+                cs["curve_col_idx"], cs["credit_col_idx"], cs["rec_col_idx"],
+                cs.get("uniq_inst_indices"), cs.get("inst_to_uniq"),
+                cs["indices_i32"], dst_buf,
             )
-            pv_mat[s0:s1, cs["indices"]] = cd_mat
 
         if self.callable_soa is not None:
             cb_blk = self.callable_soa
-            r_mat = self._mat_rate_shift(cb_blk["curve_keys"], scen, s0, s1)
-            sp_mat = self._mat_spread_shift(cb_blk["credit_keys"], scen, s0, s1)
-            v_rel = scen.vol_rel_shift[s0:s1]
-            v_sh = scen.vol_shift[s0:s1]
-            for j, item in enumerate(cb_blk["items"]):
-                idx = item["idx"]
+            cb_p = prep["callable"]
+            r_T = cb_p["r_T"]
+            sp_T = cb_p["sp_T"]
+            v_T = cb_p["v_T"]
+            for ug in cb_blk["uniq_items"]:
+                item = ug["item"]
+                members = ug["members"]
                 if item["empty"]:
-                    pv_mat[s0:s1, idx] = 0.0
+                    for idx_m, _ in members:
+                        dst_buf[:, idx_m] = 0.0
                     continue
-                vk = cb_blk["vol_keys"][j]
-                v_spec = scen.vol_shifts[vk][s0:s1] if (scen.vol_shifts and vk in scen.vol_shifts) else 0.0
-                v_tot = item["sigma"] * v_rel + v_sh + v_spec
-                if item["sigma"] + np.min(v_tot) < 1e-8:
-                    v_tot = np.maximum(1e-8 - item["sigma"], v_tot)
-                px_vec = hw1f_bond_scenarios_batch(
-                    item["t_grid"], item["dfs_grid"], item["cf_grid"],
-                    item["call_active"], item["call_dirty"],
-                    item["put_active"], item["put_dirty"],
-                    item["mean_reversion"], item["sigma"], item["oas"],
-                    np.ascontiguousarray(r_mat[:, j], dtype=np.float64),
-                    np.ascontiguousarray(sp_mat[:, j], dtype=np.float64),
-                    np.ascontiguousarray(v_tot, dtype=np.float64),
-                )
-                pv_mat[s0:s1, idx] = px_vec * item["qty"]
+                r_row = r_T[ug["r_gid"], ls0:ls1]
+                sp_row = sp_T[ug["sp_gid"], ls0:ls1]
+                v_row = v_T[ug["v_gid"], ls0:ls1]
+                if len(members) == 1:
+                    idx_m, qty_m = members[0]
+                    hw1f_bond_scenarios_batch(
+                        item["t_grid"], item["dfs_grid"], item["cf_grid"],
+                        item["call_active"], item["call_dirty"],
+                        item["put_active"], item["put_dirty"],
+                        item["mean_reversion"], item["sigma"], item["oas"],
+                        r_row, sp_row, v_row, qty_m, dst_buf, idx_m,
+                    )
+                else:
+                    px_vec = hw1f_bond_scenarios_batch(
+                        item["t_grid"], item["dfs_grid"], item["cf_grid"],
+                        item["call_active"], item["call_dirty"],
+                        item["put_active"], item["put_dirty"],
+                        item["mean_reversion"], item["sigma"], item["oas"],
+                        r_row, sp_row, v_row,
+                    )
+                    for idx_m, qty_m in members:
+                        dst_buf[:, idx_m] = px_vec * qty_m
 
         if self.di1_soa is not None:
             d = self.di1_soa
-            n_d = len(d["indices"])
-            r_mat = self._mat_rate_shift(d["curve_keys"], scen, s0, s1)
-            rates_flat = np.ascontiguousarray((d["rates"][None, :] + r_mat).ravel(), dtype=np.float64)
-            dus_flat = np.tile(d["dus"], c)
-            qty_flat = np.tile(d["qty"], c)
-            pus_flat, _ = price_di1_batch(rates_flat, dus_flat, qty_flat)
-            pv_mat[s0:s1, d["indices"]] = pus_flat.reshape(c, n_d) * d["qty"][None, :]
+            dp = prep["di1"]
+            price_di1_scenarios_batch(
+                d["rates"], d["dus"], d["qty"], dp["r"][ls0:ls1],
+                d["curve_col_idx"], d.get("uniq_inst_indices"), d.get("inst_to_uniq"),
+                d["indices_i32"], dst_buf,
+            )
 
         if self.sofr_soa is not None:
             sf = self.sofr_soa
-            n_sf = len(sf["indices"])
-            r_mat = self._mat_rate_shift(sf["curve_keys"], scen, s0, s1)
-            df_end_mat = sf["df_start"][None, :] / np.maximum(
-                1e-12, (sf["df_start"][None, :] / np.maximum(1e-15, sf["df_end"][None, :])) + r_mat * sf["tau"][None, :]
+            sp_ = prep["sofr"]
+            price_sofr_futures_scenarios_batch(
+                sf["t1"], sf["t2"], sf["df_start"], sf["df_end"], sf["accrued"],
+                sf["sigma_n"], sf["is_sr1"], sf["mult"], sf["qty"], sf["tau"], sp_["r"][ls0:ls1], 0.0,
+                sf["curve_col_idx"], sf.get("uniq_inst_indices"), sf.get("inst_to_uniq"),
+                sf["indices_i32"], dst_buf,
             )
-            _, px_sf, _, _ = price_sofr_futures_batch(
-                np.tile(sf["t1"], c),
-                np.tile(sf["t2"], c),
-                np.tile(sf["df_start"], c),
-                np.ascontiguousarray(df_end_mat.ravel(), dtype=np.float64),
-                np.tile(sf["accrued"], c),
-                np.tile(sf["sigma_n"], c),
-                np.tile(sf["is_sr1"], c),
-                np.tile(sf["mult"], c),
-                np.tile(sf["qty"], c),
-                0.0,
-                np.tile(sf["tau"], c),
-            )
-            pv_mat[s0:s1, sf["indices"]] = px_sf.reshape(c, n_sf) * (sf["mult"] * sf["qty"])[None, :]
 
         if self.bsm_soa is not None:
             o = self.bsm_soa
-            n_o = len(o["indices"])
-            r_mat = o["r"][None, :] + self._mat_rate_shift(o["curve_keys"], scen, s0, s1)
-            s_mat = o["S"][None, :] * self._mat_spot_mult(o["spot_keys"], o["is_fx"], scen, s0, s1)
-            sig_mat = self._mat_vol(o["sigma"], o["vol_keys"], scen, s0, s1)
-            pb, _, _, _, _, _ = price_options_batch(
-                np.tile(o["is_call"], c),
-                np.tile(o["is_american"], c),
-                np.ascontiguousarray(s_mat.ravel(), dtype=np.float64),
-                np.tile(o["K"], c),
-                np.ascontiguousarray(r_mat.ravel(), dtype=np.float64),
-                np.tile(o["q"], c),
-                np.tile(o["T"], c),
-                np.ascontiguousarray(sig_mat.ravel(), dtype=np.float64),
-                o["crr_steps"],
+            op = prep["bsm"]
+            price_options_scenarios_batch(
+                o["is_call"], o["is_american"], o["S"], o["K"], o["r"], o["q"], o["T"], o["qty"],
+                op["sp"][ls0:ls1], op["r"][ls0:ls1], op["v"][ls0:ls1], o["crr_steps"],
+                o["curve_col_idx"], o["spot_col_idx"], o["vol_col_idx"],
+                o.get("uniq_inst_indices"), o.get("inst_to_uniq"),
+                o["indices_i32"], dst_buf,
             )
-            pv_mat[s0:s1, o["indices"]] = pb.reshape(c, n_o) * o["qty"][None, :]
 
         if self.b76_soa is not None:
             b7 = self.b76_soa
-            n_b7 = len(b7["indices"])
-            r_mat = b7["r"][None, :] + self._mat_rate_shift(b7["curve_keys"], scen, s0, s1)
-            sp_mat = self._mat_spot_mult(b7["spot_keys"], None, scen, s0, s1)
-            sig_mat = self._mat_vol(b7["sigma"], b7["vol_keys"], scen, s0, s1)
-            f_mat = np.where(
-                b7["is_idi"][None, :] != 0,
-                b7["spot_idi"][None, :] * sp_mat * np.exp(r_mat * b7["T"][None, :]),
-                b7["F"][None, :],
+            bp = prep["b76"]
+            price_black76_scenarios_batch(
+                b7["is_call"], b7["F"], b7["spot_idi"], b7["is_idi"], b7["K"], b7["r"], b7["T"],
+                b7["scale"], b7["qty"], bp["sp"][ls0:ls1], bp["r"][ls0:ls1], bp["v"][ls0:ls1], 0,
+                b7["curve_col_idx"], b7["spot_col_idx"], b7["vol_col_idx"],
+                b7.get("uniq_inst_indices"), b7.get("inst_to_uniq"),
+                b7["indices_i32"], dst_buf,
             )
-            pb, _, _, _, _, _ = price_black76_batch(
-                np.tile(b7["is_call"], c),
-                np.ascontiguousarray(f_mat.ravel(), dtype=np.float64),
-                np.tile(b7["K"], c),
-                np.ascontiguousarray(r_mat.ravel(), dtype=np.float64),
-                np.tile(b7["T"], c),
-                np.ascontiguousarray(sig_mat.ravel(), dtype=np.float64),
-                np.tile(b7["scale"], c),
-            )
-            pv_mat[s0:s1, b7["indices"]] = pb.reshape(c, n_b7) * b7["qty"][None, :]
 
         if self.swaption_soa is not None:
             for model_key, blk in (("bachelier", self.swaption_soa.get("bachelier")), ("black76", self.swaption_soa.get("black76"))):
                 if blk is None:
                     continue
-                n_sw = len(blk["indices"])
-                f_mat = blk["F"][None, :] + self._mat_rate_shift(blk["curve_keys"], scen, s0, s1)
-                v_mat = self._mat_vol(blk["vol"], blk["vol_keys"], scen, s0, s1)
+                sp_blk = prep[f"swp_{model_key}"]
+                r_c = sp_blk["r"][ls0:ls1]
+                v_c = sp_blk["v"][ls0:ls1]
                 if model_key == "bachelier":
-                    bp, _, _, _, _ = price_bachelier_batch(
-                        np.tile(blk["is_call"], c),
-                        np.ascontiguousarray(f_mat.ravel(), dtype=np.float64),
-                        np.tile(blk["K"], c),
-                        np.tile(blk["df"], c),
-                        np.tile(blk["T"], c),
-                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
-                        np.tile(blk["scale"], c),
+                    price_bachelier_scenarios_batch(
+                        blk["is_call"], blk["F"], blk["K"], blk["df"], blk["T"], blk["scale"], blk["qty"], r_c, v_c,
+                        blk["curve_col_idx"], blk["vol_col_idx"],
+                        blk.get("uniq_inst_indices"), blk.get("inst_to_uniq"),
+                        blk["indices_i32"], dst_buf,
                     )
                 else:
-                    bp, _, _, _, _, _ = price_black76_batch(
-                        np.tile(blk["is_call"], c),
-                        np.ascontiguousarray(np.maximum(1e-8, f_mat).ravel(), dtype=np.float64),
-                        np.tile(blk["K"], c),
-                        np.tile(blk["zeros"], c),
-                        np.tile(blk["T"], c),
-                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
-                        np.tile(blk["scale"], c),
+                    price_black76_scenarios_batch(
+                        blk["is_call"], blk["F"], blk["zeros"], blk["zeros_i32"],
+                        blk["K"], blk["zeros"], blk["T"], blk["scale"], blk["qty"],
+                        r_c, r_c, v_c, 1,
+                        blk["curve_col_idx"], blk["curve_col_idx"], blk["vol_col_idx"],
+                        blk.get("uniq_inst_indices"), blk.get("inst_to_uniq"),
+                        blk["indices_i32"], dst_buf,
                     )
-                pv_mat[s0:s1, blk["indices"]] = bp.reshape(c, n_sw) * blk["qty"][None, :]
 
         if self.capfloor_soa is not None:
+            v_rel_slice = scen.vol_rel_shift[s0:s1]
             for model_key, blk in (("bachelier", self.capfloor_soa.get("bachelier")), ("black76", self.capfloor_soa.get("black76"))):
                 if blk is None or len(blk["indices"]) == 0:
                     continue
-                offsets = blk["offsets"]
-                counts = np.diff(offsets)
-                n_cf_pos = len(blk["indices"])
-                n_caplets = len(blk["F"])
-                r_mat = np.repeat(self._mat_rate_shift(blk["curve_keys"], scen, s0, s1), counts, axis=1)
-                v_add = scen.vol_shift[s0:s1, None] + np.zeros((c, n_cf_pos), dtype=np.float64)
-                if scen.vol_shifts:
-                    for i_v, vk in enumerate(blk["vol_keys"]):
-                        if vk in scen.vol_shifts:
-                            v_add[:, i_v] += scen.vol_shifts[vk][s0:s1]
-                v_rel = scen.vol_rel_shift[s0:s1, None]
-                v_add_cap = np.repeat(v_add, counts, axis=1)
-                f_mat = blk["F"][None, :] + r_mat
-                v_mat = np.maximum(1e-6, blk["vol"][None, :] * (1.0 + v_rel) + v_add_cap)
-                if model_key == "bachelier":
-                    cp_p, _, _, _, _ = price_bachelier_batch(
-                        np.tile(blk["is_call"], c),
-                        np.ascontiguousarray(f_mat.ravel(), dtype=np.float64),
-                        np.tile(blk["K"], c),
-                        np.tile(blk["df_pay"], c),
-                        np.tile(blk["t_fix"], c),
-                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
-                        np.tile(blk["scale"], c),
-                    )
-                else:
-                    cp_p, _, _, _, _, _ = price_black76_batch(
-                        np.tile(blk["is_call"], c),
-                        np.ascontiguousarray(np.maximum(1e-8, f_mat).ravel(), dtype=np.float64),
-                        np.tile(blk["K"], c),
-                        np.tile(blk["zeros"], c),
-                        np.tile(blk["t_fix"], c),
-                        np.ascontiguousarray(v_mat.ravel(), dtype=np.float64),
-                        np.tile(blk["scale"], c),
-                    )
-                    cp_p = cp_p * np.tile(blk["df_pay"], c)
-                cap_mat = np.add.reduceat(cp_p.reshape(c, n_caplets), offsets[:-1], axis=1)
-                pv_mat[s0:s1, blk["indices"]] = cap_mat * blk["qty"][None, :]
+                cf_p = prep[f"cf_{model_key}"]
+                price_capfloor_scenarios_batch(
+                    blk["offsets"], blk["is_call"], blk["F"], blk["K"], blk["df_pay"],
+                    blk["t_fix"], blk["scale"], blk["vol"], blk["qty"],
+                    cf_p["r"][ls0:ls1], cf_p["v_add"][ls0:ls1], v_rel_slice,
+                    model_key == "bachelier",
+                    blk["curve_col_idx"], blk["vol_add_col_idx"],
+                    blk.get("uniq_inst_indices"), blk.get("inst_to_uniq"),
+                    blk["indices_i32"], dst_buf,
+                )
 
     def _run_scenarios_vectorized(
         self,
@@ -1280,16 +2215,30 @@ class CompiledPortfolio:
         chunk_size: int = 1024,
         n_jobs: int = 1,
         mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
     ) -> None:
         m = scen.n_scenarios
         workers = resolve_num_threads(n_jobs)
         n_batches = max(1, int(mp_batches))
 
         if self.fixed_income is not None and self.fi_indices is not None:
-            fi_res = self.fixed_income.stress_scenarios(scen, n_jobs=n_jobs, mp_batches=n_batches)
-            pv_mat[:, self.fi_indices] = fi_res["pv_matrix"]
+            self.fixed_income._stress_scenarios_into(
+                scen,
+                out_mat_buf=pv_mat,
+                col_indices=self.fi_indices,
+                n_jobs=n_jobs,
+                mp_batches=n_batches,
+                use_cache=use_cache,
+            )
 
-        if workers > 1 and m >= 128:
+        prepared = self._prepare_soa_scenario_matrices(scen, 0, m)
+        non_fi_pos = self.n_positions - (len(self.fi_indices) if self.fi_indices is not None else 0)
+        heavy_soa = (
+            (self.cds_soa is not None and m * len(self.cds_soa["indices"]) >= 500)
+            or (self.callable_soa is not None and m * len(self.callable_soa["indices"]) >= 200)
+            or (self._n_american_bsm > 0 and m * self._n_american_bsm >= 200)
+        )
+        if workers > 1 and m >= 2 and (m * max(1, non_fi_pos) >= 50_000 or heavy_soa):
             parts = lin_parts(m, workers * n_batches)
             jobs = [
                 {
@@ -1299,6 +2248,7 @@ class CompiledPortfolio:
                     "pv_mat": pv_mat,
                     "s0": int(parts[i - 1]),
                     "s1": int(parts[i]),
+                    "prepared": prepared,
                 }
                 for i in range(1, len(parts))
                 if parts[i] > parts[i - 1]
@@ -1306,7 +2256,7 @@ class CompiledPortfolio:
             process_jobs(jobs, task="portfolio_scenarios_chunk", num_threads=workers, backend="thread")
         else:
             for s0 in range(0, m, chunk_size):
-                self._run_scenarios_chunk(scen, pv_mat, s0, min(m, s0 + chunk_size))
+                self._run_scenarios_chunk(scen, pv_mat, s0, min(m, s0 + chunk_size), prepared=prepared)
 
         has_fallback = bool(self.options_items or self.ust_futures_items or self.custom_batches or self.duck_items)
         if has_fallback:
@@ -1349,17 +2299,38 @@ class CompiledPortfolio:
         if self.custom_batches or self.duck_items:
             self._fill_custom(shock, dummy_pu, pv_row, dummy_dv)
 
+    def _base_pv_vec(self, use_cache: Optional[bool] = None) -> np.ndarray:
+        """Calcula apenas o vetor de PVs base da carteira sem computar gregas descartadas."""
+        if self.n_positions == 0:
+            return np.zeros(0, dtype=np.float64)
+        cache_on = is_cache_enabled(use_cache)
+        if cache_on:
+            gen = get_cache_generation()
+            if gen != self._cache_gen:
+                self._base_pv_cache = None
+                self._cache_gen = gen
+            elif self._base_pv_cache is not None:
+                return self._base_pv_cache
+        zero_scen = ScenarioSet(names=["BASE"], rate_shift=np.zeros(1, dtype=np.float64))
+        buf = np.zeros((1, self.n_positions), dtype=np.float64)
+        self._run_scenarios_vectorized(zero_scen, buf, n_jobs=1, use_cache=use_cache)
+        pv_vec = buf[0]
+        if cache_on:
+            self._base_pv_cache = pv_vec
+        return pv_vec
+
     def stress_scenarios(
         self,
         scenarios: Union[ScenarioSet, Sequence[Union[MarketShock, Dict[str, Any]]]],
         chunk_size: int = 1024,
         n_jobs: int = 1,
         mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Executa estresse multi-fator com reprecificação integral em lotes Cython (`nogil`) sem DataFrames por cenário."""
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
         m = scen_set.n_scenarios
-        _, base_pv_vec, _ = self._eval_arrays(0.0)
+        base_pv_vec = self._base_pv_vec(use_cache=use_cache)
         base_pv = float(np.sum(base_pv_vec))
         pv_mat = np.zeros((m, self.n_positions), dtype=np.float64)
 
@@ -1375,6 +2346,7 @@ class CompiledPortfolio:
                     chunk_size=chunk_size,
                     n_jobs=n_jobs,
                     mp_batches=mp_batches,
+                    use_cache=use_cache,
                 )
 
         totals = np.sum(pv_mat, axis=1)
@@ -1393,6 +2365,7 @@ class CompiledPortfolio:
         shifts: Sequence[float],
         n_jobs: int = 1,
         mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Avalia choques paralelos sem alocar DataFrames por cenário."""
         shifts_arr = np.ascontiguousarray(shifts, dtype=np.float64)
@@ -1400,7 +2373,7 @@ class CompiledPortfolio:
             names=[f"SHIFT_{sh}" for sh in shifts_arr],
             rate_shift=shifts_arr,
         )
-        res = self.stress_scenarios(scen_set, n_jobs=n_jobs, mp_batches=mp_batches)
+        res = self.stress_scenarios(scen_set, n_jobs=n_jobs, mp_batches=mp_batches, use_cache=use_cache)
         res["shifts"] = shifts_arr
         return res
 
@@ -1411,10 +2384,11 @@ class CompiledPortfolio:
         weights: Optional[Sequence[float]] = None,
         n_jobs: int = 1,
         mp_batches: int = 1,
+        use_cache: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Calcula VaR, CVaR (Expected Shortfall) e contribuições marginais por reprecificação integral."""
         scen_set = scenarios if isinstance(scenarios, ScenarioSet) else ScenarioSet.from_shocks(scenarios)
-        res_stress = self.stress_scenarios(scen_set, n_jobs=n_jobs, mp_batches=mp_batches)
+        res_stress = self.stress_scenarios(scen_set, n_jobs=n_jobs, mp_batches=mp_batches, use_cache=use_cache)
         w_use = np.asarray(weights, dtype=np.float64) / np.sum(weights) if weights is not None else scen_set.weights
         return compute_var_metrics(
             res_stress["pnl_matrix"],
@@ -1540,10 +2514,34 @@ class PortfolioPricer:
         return hasattr(inst, "to_csr_spec") or hasattr(inst, "to_cashflows")
 
     @classmethod
+    def _spec_memo_key(cls, inst: Any, pos: Dict[str, Any]) -> Optional[Tuple[Any, ...]]:
+        if inst is None:
+            return None
+        cls_t = type(inst)
+        if cls_t not in (LTN, NTNF, NTNB, NTNBPrincipal, NTNC, LFT):
+            return None
+        if cls._lookup_mro(cls._cashflow_adapters, cls_t) is not BUILTIN_CASHFLOW_ADAPTERS.get(cls_t):
+            return None
+        r_src = rate_source(pos)
+        r_key = ("curve", id(r_src)) if isinstance(r_src, Curve) else ("scalar", float(r_src))
+        vna_v = pos.get("vna")
+        return (
+            cls_t,
+            getattr(inst, "maturity_date", None),
+            getattr(inst, "face_value", None),
+            getattr(inst, "coupon_rate", None),
+            id(getattr(inst, "calendar", None)),
+            None if vna_v is None else float(vna_v),
+            bool(pos.get("allow_download", True)),
+            r_key,
+        )
+
+    @classmethod
     def compile_fixed_income(
         cls,
         positions: Sequence[Dict[str, Any]],
         base_date: Union[datetime.date, str],
+        use_cache: Optional[bool] = None,
     ) -> CompiledFixedIncomePortfolio:
         """Compila posições de renda fixa em `CompiledFixedIncomePortfolio` com arrays CSR contíguos."""
         base_dt = _to_date(base_date)
@@ -1551,35 +2549,43 @@ class PortfolioPricer:
         times_chunks, cf_chunks, rate_chunks = [], [], []
         bases, comps, freqs, df_trs, fl_trs, fl_is_trs, pv_trs = [], [], [], [], [], [], []
         post_scales, fin_trs, qtys, tickers, classes, curve_keys, credit_keys, is_credit = [], [], [], [], [], [], [], []
+        memo_on = is_cache_enabled(use_cache)
+        local_spec_memo: Dict[Tuple[Any, ...], CashflowSpec] = {}
 
-        for idx, pos in enumerate(positions):
-            inst = pos.get("instrument")
-            spec = cls._to_cashflow_spec(inst, pos, base_dt)
-            times_chunks.append(spec.times)
-            cf_chunks.append(spec.cashflows)
-            rate_chunks.append(spec.rates)
-            offsets.append(offsets[-1] + len(spec.times))
-            bases.append(spec.day_count_basis)
-            comps.append(spec.compounding)
-            freqs.append(spec.freq)
-            df_trs.append(spec.df_trunc)
-            fl_trs.append(spec.flow_trunc)
-            fl_is_trs.append(spec.flow_is_trunc)
-            pv_trs.append(spec.pv_trunc)
-            post_scales.append(spec.post_scale)
-            fin_trs.append(spec.final_trunc)
-            qtys.append(float(pos.get("quantity", 1.0)))
-            tk = str(pos.get("ticker", getattr(inst, "ticker", f"ASSET_{idx}")))
-            tickers.append(tk)
-            classes.append(str(pos.get("classe", inst.__class__.__name__ if inst is not None else "Cashflow")))
-            curve_keys.append(str(pos.get("curve_key", "default")))
-            has_cred = bool(
-                isinstance(inst, (Debenture, OffshoreBond))
-                or pos.get("credit_key") is not None
-                or pos.get("has_credit_spread", False)
-            )
-            is_credit.append(1 if has_cred else 0)
-            credit_keys.append(pos.get("credit_key", pos.get("issuer", tk if has_cred else None)))
+        with cache_context(enabled=use_cache):
+            for idx, pos in enumerate(positions):
+                inst = pos.get("instrument")
+                m_key = cls._spec_memo_key(inst, pos) if memo_on else None
+                spec = local_spec_memo.get(m_key) if m_key is not None else None
+                if spec is None:
+                    spec = cls._to_cashflow_spec(inst, pos, base_dt)
+                    if m_key is not None:
+                        local_spec_memo[m_key] = spec
+                times_chunks.append(spec.times)
+                cf_chunks.append(spec.cashflows)
+                rate_chunks.append(spec.rates)
+                offsets.append(offsets[-1] + len(spec.times))
+                bases.append(spec.day_count_basis)
+                comps.append(spec.compounding)
+                freqs.append(spec.freq)
+                df_trs.append(spec.df_trunc)
+                fl_trs.append(spec.flow_trunc)
+                fl_is_trs.append(spec.flow_is_trunc)
+                pv_trs.append(spec.pv_trunc)
+                post_scales.append(spec.post_scale)
+                fin_trs.append(spec.final_trunc)
+                qtys.append(float(pos.get("quantity", 1.0)))
+                tk = str(pos.get("ticker", getattr(inst, "ticker", f"ASSET_{idx}")))
+                tickers.append(tk)
+                classes.append(str(pos.get("classe", inst.__class__.__name__ if inst is not None else "Cashflow")))
+                curve_keys.append(str(pos.get("curve_key", "default")))
+                has_cred = bool(
+                    isinstance(inst, (Debenture, OffshoreBond))
+                    or pos.get("credit_key") is not None
+                    or pos.get("has_credit_spread", False)
+                )
+                is_credit.append(1 if has_cred else 0)
+                credit_keys.append(pos.get("credit_key", pos.get("issuer", tk if has_cred else None)))
 
         return CompiledFixedIncomePortfolio(
             offsets=np.asarray(offsets, dtype=np.int32),
@@ -1692,90 +2698,92 @@ class PortfolioPricer:
         positions: Sequence[Dict[str, Any]],
         base_date: Union[datetime.date, str],
         crr_steps: int = 200,
+        use_cache: Optional[bool] = None,
     ) -> CompiledPortfolio:
         """
         Compila uma carteira multi-asset heterogênea em um `CompiledPortfolio` com buffers
         CSR/SoA contíguos, despachando adaptadores nativos, registradores e tipos do usuário.
         """
         base_dt = _to_date(base_date)
-        fi_positions, fi_indices = [], []
-        di1_items, sofr_items, swaption_items, capfloor_items, cds_items, callable_items = [], [], [], [], [], []
-        bsm_items, b76_items, exotic_items, ust_fut_items, duck_items = [], [], [], [], []
-        batch_groups: Dict[Callable[..., pd.DataFrame], List[Tuple[int, Dict[str, Any]]]] = {}
-        tickers_all, classes_all, qtys_all = [], [], []
+        with cache_context(enabled=use_cache):
+            fi_positions, fi_indices = [], []
+            di1_items, sofr_items, swaption_items, capfloor_items, cds_items, callable_items = [], [], [], [], [], []
+            bsm_items, b76_items, exotic_items, ust_fut_items, duck_items = [], [], [], [], []
+            batch_groups: Dict[Callable[..., pd.DataFrame], List[Tuple[int, Dict[str, Any]]]] = {}
+            tickers_all, classes_all, qtys_all = [], [], []
 
-        for ix, pos in enumerate(positions):
-            inst = pos.get("instrument")
-            qty_raw = (
-                float(pos.get("quantity", 1.0)) * float(inst.multiplier)
-                if hasattr(inst, "multiplier") and hasattr(inst, "option_type")
-                else float(pos.get("contracts", pos.get("quantity", 1.0)))
-            )
-            tickers_all.append(str(pos.get("ticker", getattr(inst, "ticker", f"ASSET_{ix}" if inst is None else inst.__class__.__name__))))
-            classes_all.append(str(pos.get("classe", inst.__class__.__name__ if inst is not None else "Cashflow")))
-            qtys_all.append(qty_raw)
+            for ix, pos in enumerate(positions):
+                inst = pos.get("instrument")
+                qty_raw = (
+                    float(pos.get("quantity", 1.0)) * float(inst.multiplier)
+                    if hasattr(inst, "multiplier") and hasattr(inst, "option_type")
+                    else float(pos.get("contracts", pos.get("quantity", 1.0)))
+                )
+                tickers_all.append(str(pos.get("ticker", getattr(inst, "ticker", f"ASSET_{ix}" if inst is None else inst.__class__.__name__))))
+                classes_all.append(str(pos.get("classe", inst.__class__.__name__ if inst is not None else "Cashflow")))
+                qtys_all.append(qty_raw)
 
-            if callable(pos.get("pricer")):
-                duck_items.append((ix, pos))
-                continue
-
-            if inst is not None:
-                batch_fn = cls._lookup_mro(cls._batch_pricers, type(inst))
-                if batch_fn is not None:
-                    batch_groups.setdefault(batch_fn, []).append((ix, pos))
+                if callable(pos.get("pricer")):
+                    duck_items.append((ix, pos))
                     continue
 
-            if isinstance(inst, CallableBond):
-                callable_items.append((ix, pos))
-            elif cls._supports_csr(inst, pos):
-                fi_indices.append(ix)
-                fi_positions.append(pos)
-            elif isinstance(inst, CDS):
-                cds_items.append((ix, pos))
-            elif isinstance(inst, DI1Future):
-                di1_items.append((ix, pos))
-            elif isinstance(inst, SOFRFuture):
-                sofr_items.append((ix, pos))
-            elif isinstance(inst, USTreasuryFuture):
-                ust_fut_items.append((ix, pos))
-            elif isinstance(inst, Swaption):
-                swaption_items.append((ix, pos))
-            elif isinstance(inst, CapFloor):
-                capfloor_items.append((ix, pos))
-            elif isinstance(inst, FXOption):
-                bsm_items.append((ix, pos))
-            elif isinstance(inst, EquityOption):
-                has_divs = bool(inst.discrete_dividends or inst.prop_dividends or pos.get("discrete_dividends") or pos.get("prop_dividends"))
-                (exotic_items if has_divs else bsm_items).append((ix, pos))
-            elif isinstance(inst, (IDIOption, DI1Option)):
-                b76_items.append((ix, pos))
-            elif hasattr(inst, "option_type"):
-                exotic_items.append((ix, pos))
-            else:
-                duck_items.append((ix, pos))
+                if inst is not None:
+                    batch_fn = cls._lookup_mro(cls._batch_pricers, type(inst))
+                    if batch_fn is not None:
+                        batch_groups.setdefault(batch_fn, []).append((ix, pos))
+                        continue
 
-        bsm_soa, b76_soa = compile_vanilla_options_soa(bsm_items, b76_items, base_dt, crr_steps=crr_steps)
-        return CompiledPortfolio(
-            base_date=base_dt,
-            n_positions=len(positions),
-            tickers=tickers_all,
-            classes=classes_all,
-            quantities=np.asarray(qtys_all, dtype=np.float64),
-            fixed_income=cls.compile_fixed_income(fi_positions, base_dt) if fi_positions else None,
-            fi_indices=np.asarray(fi_indices, dtype=np.int32) if fi_indices else None,
-            di1_soa=compile_di1_soa(di1_items, base_dt) if di1_items else None,
-            sofr_soa=compile_sofr_soa(sofr_items, base_dt) if sofr_items else None,
-            swaption_soa=compile_swaptions_soa(swaption_items, base_dt) if swaption_items else None,
-            capfloor_soa=compile_capfloors_soa(capfloor_items, base_dt) if capfloor_items else None,
-            bsm_soa=bsm_soa,
-            b76_soa=b76_soa,
-            cds_soa=compile_cds_soa(cds_items, base_dt) if cds_items else None,
-            callable_soa=compile_callable_bonds_soa(callable_items, base_dt) if callable_items else None,
-            options_items=exotic_items,
-            ust_futures_items=ust_fut_items,
-            custom_batches=list(batch_groups.items()),
-            duck_items=duck_items,
-        )
+                if isinstance(inst, CallableBond):
+                    callable_items.append((ix, pos))
+                elif cls._supports_csr(inst, pos):
+                    fi_indices.append(ix)
+                    fi_positions.append(pos)
+                elif isinstance(inst, CDS):
+                    cds_items.append((ix, pos))
+                elif isinstance(inst, DI1Future):
+                    di1_items.append((ix, pos))
+                elif isinstance(inst, SOFRFuture):
+                    sofr_items.append((ix, pos))
+                elif isinstance(inst, USTreasuryFuture):
+                    ust_fut_items.append((ix, pos))
+                elif isinstance(inst, Swaption):
+                    swaption_items.append((ix, pos))
+                elif isinstance(inst, CapFloor):
+                    capfloor_items.append((ix, pos))
+                elif isinstance(inst, FXOption):
+                    bsm_items.append((ix, pos))
+                elif isinstance(inst, EquityOption):
+                    has_divs = bool(inst.discrete_dividends or inst.prop_dividends or pos.get("discrete_dividends") or pos.get("prop_dividends"))
+                    (exotic_items if has_divs else bsm_items).append((ix, pos))
+                elif isinstance(inst, (IDIOption, DI1Option)):
+                    b76_items.append((ix, pos))
+                elif hasattr(inst, "option_type"):
+                    exotic_items.append((ix, pos))
+                else:
+                    duck_items.append((ix, pos))
+
+            bsm_soa, b76_soa = compile_vanilla_options_soa(bsm_items, b76_items, base_dt, crr_steps=crr_steps)
+            return CompiledPortfolio(
+                base_date=base_dt,
+                n_positions=len(positions),
+                tickers=tickers_all,
+                classes=classes_all,
+                quantities=np.asarray(qtys_all, dtype=np.float64),
+                fixed_income=cls.compile_fixed_income(fi_positions, base_dt, use_cache=use_cache) if fi_positions else None,
+                fi_indices=np.asarray(fi_indices, dtype=np.int32) if fi_indices else None,
+                di1_soa=compile_di1_soa(di1_items, base_dt) if di1_items else None,
+                sofr_soa=compile_sofr_soa(sofr_items, base_dt) if sofr_items else None,
+                swaption_soa=compile_swaptions_soa(swaption_items, base_dt) if swaption_items else None,
+                capfloor_soa=compile_capfloors_soa(capfloor_items, base_dt) if capfloor_items else None,
+                bsm_soa=bsm_soa,
+                b76_soa=b76_soa,
+                cds_soa=compile_cds_soa(cds_items, base_dt) if cds_items else None,
+                callable_soa=compile_callable_bonds_soa(callable_items, base_dt) if callable_items else None,
+                options_items=exotic_items,
+                ust_futures_items=ust_fut_items,
+                custom_batches=list(batch_groups.items()),
+                duck_items=duck_items,
+            )
 
     @classmethod
     def price_mixed(

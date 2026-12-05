@@ -7,10 +7,12 @@ e multithreading com balanceamento por `mp_batches` (`process_jobs`, `mp_pandas_
 incremental (`process_jobs_redux`).
 """
 
+import atexit
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 import logging
 import math
 import os
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -18,6 +20,48 @@ import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+_THREAD_POOL: Optional[ThreadPoolExecutor] = None
+_THREAD_POOL_MAX_WORKERS: int = 0
+_THREAD_POOL_LOCK = threading.Lock()
+_THREAD_LOCAL = threading.local()
+
+
+def _shutdown_shared_thread_pool() -> None:
+    """Encerra o pool de threads compartilhado no término do interpretador."""
+    global _THREAD_POOL, _THREAD_POOL_MAX_WORKERS
+    with _THREAD_POOL_LOCK:
+        if _THREAD_POOL is not None:
+            _THREAD_POOL.shutdown(wait=False)
+            _THREAD_POOL = None
+            _THREAD_POOL_MAX_WORKERS = 0
+
+
+atexit.register(_shutdown_shared_thread_pool)
+
+
+def _get_shared_thread_pool(min_workers: int) -> ThreadPoolExecutor:
+    """Obtém ou expande o pool de threads reutilizável para cargas multithread `nogil`."""
+    global _THREAD_POOL, _THREAD_POOL_MAX_WORKERS
+    req = max(1, int(min_workers))
+    with _THREAD_POOL_LOCK:
+        if _THREAD_POOL is None or _THREAD_POOL_MAX_WORKERS < req:
+            if _THREAD_POOL is not None:
+                _THREAD_POOL.shutdown(wait=False)
+            cap = max(req, int(os.cpu_count() or 1))
+            _THREAD_POOL = ThreadPoolExecutor(max_workers=cap)
+            _THREAD_POOL_MAX_WORKERS = cap
+        return _THREAD_POOL
+
+
+def _run_in_shared_pool(job: Dict[str, Any]) -> Any:
+    """Sinaliza execução dentro do pool compartilhado para evitar deadlocks em chamadas aninhadas."""
+    prev = getattr(_THREAD_LOCAL, "in_shared_pool", False)
+    _THREAD_LOCAL.in_shared_pool = True
+    try:
+        return expand_call(job)
+    finally:
+        _THREAD_LOCAL.in_shared_pool = prev
 
 _WORKER_THREAD_ENV_VARS = (
     "OMP_NUM_THREADS",
@@ -158,26 +202,40 @@ def process_jobs(
     if n_workers <= 1 or len(job_list) <= 1:
         return process_jobs_(job_list)
 
-    pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
-    pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, len(job_list))}
-    if bk == "process":
-        pool_kwargs["initializer"] = _init_worker_process
     task_label = task or getattr(job_list[0].get("func"), "__name__", "process_jobs")
     t0 = time.perf_counter()
     results: List[Any] = [None] * len(job_list)
+    total = len(job_list)
+    use_shared_pool = (bk == "thread") and not getattr(_THREAD_LOCAL, "in_shared_pool", False)
 
-    with pool_cls(**pool_kwargs) as pool:
+    if use_shared_pool:
+        pool = _get_shared_thread_pool(min(n_workers, total))
         future_map = {
-            pool.submit(expand_call, job): idx for idx, job in enumerate(job_list)
+            pool.submit(_run_in_shared_pool, job): idx for idx, job in enumerate(job_list)
         }
         completed = 0
-        total = len(job_list)
         for fut in as_completed(future_map):
             idx = future_map[fut]
             results[idx] = fut.result()
             completed += 1
             if progress:
                 _log_progress(completed, total, t0, task_label)
+    else:
+        pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
+        pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, total)}
+        if bk == "process":
+            pool_kwargs["initializer"] = _init_worker_process
+        with pool_cls(**pool_kwargs) as pool:
+            future_map = {
+                pool.submit(expand_call, job): idx for idx, job in enumerate(job_list)
+            }
+            completed = 0
+            for fut in as_completed(future_map):
+                idx = future_map[fut]
+                results[idx] = fut.result()
+                completed += 1
+                if progress:
+                    _log_progress(completed, total, t0, task_label)
 
     return results
 
@@ -211,21 +269,31 @@ def process_jobs_redux(
             acc = item if acc is None else redux(acc, item)
         return acc
 
-    pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
-    pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, len(job_list))}
-    if bk == "process":
-        pool_kwargs["initializer"] = _init_worker_process
     task_label = task or getattr(job_list[0].get("func"), "__name__", "process_jobs_redux")
     t0 = time.perf_counter()
+    total = len(job_list)
+    use_shared_pool = (bk == "thread") and not getattr(_THREAD_LOCAL, "in_shared_pool", False)
 
-    with pool_cls(**pool_kwargs) as pool:
-        futures = [pool.submit(expand_call, job) for job in job_list]
-        total = len(futures)
+    if use_shared_pool:
+        pool = _get_shared_thread_pool(min(n_workers, total))
+        futures = [pool.submit(_run_in_shared_pool, job) for job in job_list]
         for completed, fut in enumerate(as_completed(futures), start=1):
             item = fut.result()
             acc = item if acc is None else redux(acc, item)
             if progress:
                 _log_progress(completed, total, t0, task_label)
+    else:
+        pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
+        pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, total)}
+        if bk == "process":
+            pool_kwargs["initializer"] = _init_worker_process
+        with pool_cls(**pool_kwargs) as pool:
+            futures = [pool.submit(expand_call, job) for job in job_list]
+            for completed, fut in enumerate(as_completed(futures), start=1):
+                item = fut.result()
+                acc = item if acc is None else redux(acc, item)
+                if progress:
+                    _log_progress(completed, total, t0, task_label)
 
     return acc
 

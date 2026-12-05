@@ -4,8 +4,17 @@
 # cython: cdivision=True
 
 from libc.math cimport exp, log, pow, round
+from libc.stdlib cimport malloc, free
 import numpy as np
 cimport numpy as np
+
+from bz_pricing.core._batch_utils cimport (
+    _as_contig_f64,
+    _as_contig_i32,
+    _prepare_dedup_views,
+    _scatter_dedup_row_c,
+    _validate_ext_buf_and_cols,
+)
 
 
 cpdef double pu_di1(double rate, int du, bint round_2=True) noexcept nogil:
@@ -377,3 +386,231 @@ cpdef tuple evaluate_ust_basket_batch(
             out_irr[i] = irr
 
     return (out_inv, out_gb, out_carry, out_nb, out_irr)
+
+
+cpdef np.ndarray price_di1_scenarios_batch(
+    const double[:] base_rates,
+    const int[:] dus,
+    const double[:] qty,
+    const double[:, :] rate_shifts,
+    const int[:] r_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
+):
+    """Avalia matriz (n_scen, n_di1) de cenários de DI1 em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = rate_shifts.shape[0]
+    cdef Py_ssize_t n_inst = base_rates.shape[0]
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+
+    if use_ext_buf:
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_di1_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const double[:] qty_c = _as_contig_f64(qty)
+    cdef const double *qty_ptr = &qty_c[0]
+
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
+
+    cdef double stack_tau[256]
+    cdef double stack_upx[256]
+    cdef double *tau_arr = &stack_tau[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if tau_arr == NULL or uniq_px == NULL:
+        if n_inst > 256:
+            free(tau_arr); free(uniq_px)
+        raise MemoryError("Falha ao alocar tau_arr em price_di1_scenarios_batch.")
+
+    cdef Py_ssize_t s, j
+    cdef double r_eff, r_p1, pu, inv_252 = 1.0 / 252.0
+    n_eval = n_ub if use_dedup else n_inst
+
+    with nogil:
+        for j in range(n_inst):
+            tau_arr[j] = dus[j] * inv_252 if dus[j] > 0 else 0.0
+        for s in range(n_scen):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
+                if dus[j] <= 0:
+                    pu = 100000.0
+                else:
+                    r_eff = base_rates[j] + rate_shifts[s, r_idx_ptr[j] if has_r_idx else j]
+                    r_p1 = 1.0 + r_eff
+                    if r_p1 > 1e-12:
+                        pu = round((100000.0 * exp(-tau_arr[j] * log(r_p1))) * 100.0) / 100.0
+                    else:
+                        pu = pu_di1(r_eff, dus[j], True)
+                if use_dedup:
+                    uniq_px[b_i] = pu
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = pu * qty_ptr[j]
+            if use_dedup:
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_px, i2u_ptr, qty_ptr, use_col_idx, col_idx_ptr)
+    if n_inst > 256:
+        free(tau_arr); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
+
+
+cpdef np.ndarray price_sofr_futures_scenarios_batch(
+    const double[:] t1_arr,
+    const double[:] t2_arr,
+    const double[:] df_start_arr,
+    const double[:] df_end_arr,
+    const double[:] accrued_arr,
+    const double[:] sigma_n_arr,
+    const int[:] is_sr1_arr,
+    const double[:] multipliers,
+    const double[:] qty_arr,
+    const double[:] tau_arr,
+    const double[:, :] rate_shifts,
+    double mean_reversion=0.0,
+    const int[:] r_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
+):
+    """Avalia matriz (n_scen, n_sofr) de cenários SOFR em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = rate_shifts.shape[0]
+    cdef Py_ssize_t n_inst = t1_arr.shape[0]
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+
+    if use_ext_buf:
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_sofr_futures_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
+
+    cdef double stack_tau[256]
+    cdef double stack_inv_tau[256]
+    cdef double stack_br[256]
+    cdef double stack_ca[256]
+    cdef double stack_inv_d[256]
+    cdef double stack_scale[256]
+    cdef double stack_upx[256]
+    cdef double *tau_eff_arr = &stack_tau[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *inv_tau_arr = &stack_inv_tau[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *base_ratio_arr = &stack_br[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *ca_const_arr = &stack_ca[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *inv_delta_arr = &stack_inv_d[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *scale_arr = &stack_scale[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if (tau_eff_arr == NULL or inv_tau_arr == NULL or base_ratio_arr == NULL or
+            ca_const_arr == NULL or inv_delta_arr == NULL or scale_arr == NULL or uniq_px == NULL):
+        if n_inst > 256:
+            free(tau_eff_arr); free(inv_tau_arr); free(base_ratio_arr)
+            free(ca_const_arr); free(inv_delta_arr); free(scale_arr); free(uniq_px)
+        raise MemoryError("Falha ao alocar buffers em price_sofr_futures_scenarios_batch.")
+
+    cdef Py_ssize_t s, j
+    cdef double t1, t2, t1_p, delta, tau, df_s_raw, df_e_base, denom, df_e, ratio, base_r, ca, z_j, fut_px
+    n_eval = n_ub if use_dedup else n_inst
+
+    with nogil:
+        for j in range(n_inst):
+            t1 = t1_arr[j]
+            t2 = t2_arr[j]
+            tau = tau_arr[j]
+            if tau <= 1e-12:
+                tau = 1e-12
+            tau_eff_arr[j] = tau
+            inv_tau_arr[j] = 1.0 / tau
+            df_s_raw = df_start_arr[j]
+            df_e_base = df_end_arr[j] if df_end_arr[j] > 1e-15 else 1e-15
+            base_ratio_arr[j] = df_s_raw / df_e_base
+            scale_arr[j] = multipliers[j] * qty_arr[j]
+            if is_sr1_arr[j]:
+                ca_const_arr[j] = sr1_arithmetic_convexity_adj(t1, t2, sigma_n_arr[j], mean_reversion)
+                inv_delta_arr[j] = 0.0
+            else:
+                t1_p = t1 if t1 > 0.0 else 0.0
+                delta = t2 - t1_p
+                if delta > 0.0 and sigma_n_arr[j] > 0.0:
+                    z_j = sofr_convexity_z_hw(t1_p, t2, sigma_n_arr[j], mean_reversion, True)
+                    ca_const_arr[j] = exp(z_j) - 1.0
+                    inv_delta_arr[j] = 1.0 / delta
+                else:
+                    ca_const_arr[j] = 0.0
+                    inv_delta_arr[j] = 0.0
+
+        for s in range(n_scen):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
+                tau = tau_eff_arr[j]
+                df_s_raw = df_start_arr[j]
+                denom = base_ratio_arr[j] + rate_shifts[s, r_idx_ptr[j] if has_r_idx else j] * tau
+                if denom < 1e-12:
+                    denom = 1e-12
+                df_e = df_s_raw / denom
+                if df_e < 1e-15:
+                    df_e = 1e-15
+                if t1_arr[j] > 0.0:
+                    ratio = df_s_raw / df_e
+                else:
+                    ratio = accrued_arr[j] / df_e
+                if is_sr1_arr[j]:
+                    base_r = log(ratio if ratio > 1e-12 else 1e-12) * inv_tau_arr[j]
+                    ca = ca_const_arr[j]
+                else:
+                    base_r = (ratio - 1.0) * inv_tau_arr[j]
+                    ca = (base_r + inv_delta_arr[j]) * ca_const_arr[j]
+                fut_px = 100.0 * (1.0 - (base_r + ca))
+                if use_dedup:
+                    uniq_px[b_i] = fut_px
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = fut_px * scale_arr[j]
+            if use_dedup:
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_px, i2u_ptr, scale_arr, use_col_idx, col_idx_ptr)
+
+    if n_inst > 256:
+        free(tau_eff_arr); free(inv_tau_arr); free(base_ratio_arr)
+        free(ca_const_arr); free(inv_delta_arr); free(scale_arr); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat

@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, Optional, Union
 import numpy as np
 
 from bz_pricing.core.bonds import GenericCashflowBond
+from bz_pricing.core.cache import cached_curve_rates
 from bz_pricing.core.calendars import bizdays_batch
 from bz_pricing.core.curves import Curve, FlatCurve
 from bz_pricing.core.discount import Compounding, coerce_compounding, resolve_day_count_basis
@@ -50,19 +51,17 @@ def rate_source(pos: Dict[str, Any]) -> Any:
     return 0.0
 
 
-def extract_curve_rates(times: np.ndarray, curve_or_rate: Union[float, Curve]) -> np.ndarray:
-    """Avalia taxas para um vetor de prazos via `Curve.get_rates` em Cython ou valor constante."""
+def extract_curve_rates(
+    times: np.ndarray,
+    curve_or_rate: Union[float, Curve],
+    use_cache: Optional[bool] = None,
+) -> np.ndarray:
+    """Avalia taxas para um vetor de prazos via `Curve.get_rates` com cache opcional limitado em memória."""
     n = len(times)
     if n == 0:
         return np.empty(0, dtype=np.float64)
     if isinstance(curve_or_rate, Curve):
-        t_arr = np.ascontiguousarray(times, dtype=np.float64)
-        out = np.ascontiguousarray(curve_or_rate.get_rates(t_arr), dtype=np.float64)
-        non_pos = t_arr <= 0.0
-        if np.any(non_pos):
-            out = out.copy()
-            out[non_pos] = 0.0
-        return out
+        return cached_curve_rates(curve_or_rate, np.ascontiguousarray(times, dtype=np.float64), use_cache=use_cache)
     return np.full(n, float(curve_or_rate), dtype=np.float64)
 
 

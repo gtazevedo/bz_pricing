@@ -8,6 +8,14 @@ cimport numpy as np
 from libc.math cimport exp, log, sqrt, erf, erfc, fabs, pow, fmax, fmin, NAN, isnan
 from libc.stdlib cimport malloc, free
 
+from bz_pricing.core._batch_utils cimport (
+    _as_contig_f64,
+    _as_contig_i32,
+    _prepare_dedup_views,
+    _scatter_dedup_row_c,
+    _validate_ext_buf_and_cols,
+)
+
 cdef double INV_SQRT_2PI = 0.3989422804014327
 cdef double INV_SQRT_2 = 0.7071067811865475
 
@@ -155,6 +163,30 @@ cdef void _bsm_core(
     out_volga[0] = out_vega[0] * d1 * d2 / sigma
 
 
+cdef inline double _bsm_price_only_c(
+    double S,
+    double K,
+    double r,
+    double T,
+    double sqrt_T,
+    double df_q,
+    double sigma,
+    bint is_call,
+) noexcept nogil:
+    if T <= 0.0 or sigma <= 0.0 or S <= 0.0 or K <= 0.0:
+        if is_call:
+            return fmax(S - K, 0.0)
+        return fmax(K - S, 0.0)
+    cdef double sig_sqrt_T = sigma * sqrt_T
+    cdef double df_r = exp(-r * T)
+    cdef double fwd_disc_q = S * df_q
+    cdef double d1 = (log(fwd_disc_q / (K * df_r)) + 0.5 * sig_sqrt_T * sig_sqrt_T) / sig_sqrt_T
+    cdef double d2 = d1 - sig_sqrt_T
+    if is_call:
+        return fwd_disc_q * _norm_cdf(d1) - K * df_r * _norm_cdf(d2)
+    return K * df_r * _norm_cdf(-d2) - fwd_disc_q * _norm_cdf(-d1)
+
+
 cpdef tuple bsm_price_greeks(
     double S,
     double K,
@@ -204,19 +236,16 @@ cdef double _crr_american_core(
     double* out_gamma,
     double* out_theta,
 ) noexcept nogil:
-    """Núcleo CRR em C puro: calcula preço americano e delta/gamma/theta diretamente da árvore."""
+    """Núcleo CRR em C puro: calcula preço americano e opcionalmente delta/gamma/theta da árvore."""
+    cdef bint want_greeks = (out_delta != NULL) or (out_gamma != NULL) or (out_theta != NULL)
     if T <= 0.0 or sigma <= 0.0 or steps <= 0 or S <= 0.0 or K <= 0.0:
-        out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
-        out_gamma[0] = 0.0
-        out_theta[0] = 0.0
+        if out_delta != NULL:
+            out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
+        if out_gamma != NULL:
+            out_gamma[0] = 0.0
+        if out_theta != NULL:
+            out_theta[0] = 0.0
         return fmax(S - K, 0.0) if is_call else fmax(K - S, 0.0)
-
-    cdef double* values = <double*>malloc((steps + 1) * sizeof(double))
-    if values == NULL:
-        out_delta[0] = 0.0
-        out_gamma[0] = 0.0
-        out_theta[0] = 0.0
-        return 0.0
 
     cdef double dt = T / steps
     cdef double u = exp(sigma * sqrt(dt))
@@ -225,17 +254,34 @@ cdef double _crr_american_core(
     cdef double disc = exp(-r * dt)
     cdef double p = (exp((r - q) * dt) - d) / (u - d)
     if p < 0.0 or p > 1.0:
-        free(values)
-        out_delta[0] = NAN
-        out_gamma[0] = NAN
-        out_theta[0] = NAN
+        if out_delta != NULL:
+            out_delta[0] = NAN
+        if out_gamma != NULL:
+            out_gamma[0] = NAN
+        if out_theta != NULL:
+            out_theta[0] = NAN
         return NAN
-    cdef double one_minus_p = 1.0 - p
+    cdef double disc_p = disc * p
+    cdef double disc_1mp = disc * (1.0 - p)
+    cdef double sign = 1.0 if is_call else -1.0
+
+    cdef double stack_v[513]
+    cdef double* values = &stack_v[0] if steps <= 512 else <double*>malloc((steps + 1) * sizeof(double))
+    if values == NULL:
+        if out_delta != NULL:
+            out_delta[0] = 0.0
+        if out_gamma != NULL:
+            out_gamma[0] = 0.0
+        if out_theta != NULL:
+            out_theta[0] = 0.0
+        return 0.0
 
     cdef int i, j
     cdef double spot_i = S * pow(u, steps)
+    cdef double ex_val
     for i in range(steps + 1):
-        values[i] = fmax(spot_i - K, 0.0) if is_call else fmax(K - spot_i, 0.0)
+        ex_val = sign * (spot_i - K)
+        values[i] = ex_val if ex_val > 0.0 else 0.0
         spot_i *= d_sq
 
     cdef double v20 = 0.0, v21 = 0.0, v22 = 0.0
@@ -246,42 +292,67 @@ cdef double _crr_american_core(
     for j in range(steps - 1, -1, -1):
         spot_i = spot_row_start
         for i in range(j + 1):
-            hold = disc * (p * values[i] + one_minus_p * values[i + 1])
-            exercise = (spot_i - K) if is_call else (K - spot_i)
+            hold = disc_p * values[i] + disc_1mp * values[i + 1]
+            exercise = sign * (spot_i - K)
             values[i] = hold if hold > exercise else exercise
             spot_i *= d_sq
         spot_row_start *= d
-        if j == 2:
-            v20 = values[0]
-            v21 = values[1]
-            v22 = values[2]
-        elif j == 1:
-            v10 = values[0]
-            v11 = values[1]
+        if want_greeks:
+            if j == 2:
+                v20 = values[0]
+                v21 = values[1]
+                v22 = values[2]
+            elif j == 1:
+                v10 = values[0]
+                v11 = values[1]
 
     cdef double val = values[0]
-    free(values)
+    if steps > 512:
+        free(values)
 
-    cdef double su = S * u
-    cdef double sd = S * d
-    if steps >= 1 and fabs(su - sd) > 1e-12:
-        out_delta[0] = (v10 - v11) / (su - sd)
-    else:
-        out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
+    cdef double su, sd, suu, sdd, d1_u, d1_d
+    if want_greeks:
+        su = S * u
+        sd = S * d
+        if out_delta != NULL:
+            if steps >= 1 and fabs(su - sd) > 1e-12:
+                out_delta[0] = (v10 - v11) / (su - sd)
+            else:
+                out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
 
-    cdef double suu, sdd, d1_u, d1_d
-    if steps >= 2 and fabs(su - sd) > 1e-12:
-        suu = S * u * u
-        sdd = S * d * d
-        d1_u = (v20 - v21) / (suu - S)
-        d1_d = (v21 - v22) / (S - sdd)
-        out_gamma[0] = (d1_u - d1_d) / (0.5 * (suu - sdd))
-        out_theta[0] = (v21 - val) / (2.0 * dt)
-    else:
-        out_gamma[0] = 0.0
-        out_theta[0] = 0.0
+        if steps >= 2 and fabs(su - sd) > 1e-12:
+            suu = S * u * u
+            sdd = S * d * d
+            if out_gamma != NULL:
+                d1_u = (v20 - v21) / (suu - S)
+                d1_d = (v21 - v22) / (S - sdd)
+                out_gamma[0] = (d1_u - d1_d) / (0.5 * (suu - sdd))
+            if out_theta != NULL:
+                out_theta[0] = (v21 - val) / (2.0 * dt)
+        else:
+            if out_gamma != NULL:
+                out_gamma[0] = 0.0
+            if out_theta != NULL:
+                out_theta[0] = 0.0
 
     return val
+
+
+cdef inline double _crr_american_smoothed_price_c(
+    double S,
+    double K,
+    double r,
+    double q,
+    double T,
+    double sigma,
+    bint is_call,
+    int steps,
+) noexcept nogil:
+    """Preço americano CRR suavizado por média par-ímpar (N e N+1 passos) sem gregas."""
+    cdef double v1 = _crr_american_core(S, K, r, q, T, sigma, is_call, steps, NULL, NULL, NULL)
+    if steps >= 2:
+        return 0.5 * (v1 + _crr_american_core(S, K, r, q, T, sigma, is_call, steps + 1, NULL, NULL, NULL))
+    return v1
 
 
 cpdef double crr_american_price(
@@ -295,13 +366,10 @@ cpdef double crr_american_price(
     int steps=200,
 ):
     """Árvore binomial Cox-Ross-Rubinstein (CRR) em C puro para opções americanas (média par-ímpar N e N+1)."""
-    cdef double d_tmp, g_tmp, t_tmp, v1, v2
+    cdef double price
     with nogil:
-        v1 = _crr_american_core(S, K, r, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-        if steps >= 2:
-            v2 = _crr_american_core(S, K, r, q, T, sigma, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)
-            return 0.5 * (v1 + v2)
-        return v1
+        price = _crr_american_smoothed_price_c(S, K, r, q, T, sigma, is_call, steps)
+    return price
 
 
 cpdef tuple crr_american_price_greeks(
@@ -317,7 +385,6 @@ cpdef tuple crr_american_price_greeks(
     """Preço americano CRR com suavização par-ímpar e gregas consistentes."""
     cdef double price, delta, gamma, theta, vega, rho
     cdef double p1, d1_t, g1_t, t1_t, p2, d2_t, g2_t, t2_t
-    cdef double d_tmp, g_tmp, t_tmp
     cdef double dv = 1e-4
     cdef double dr = 1e-4
     cdef double p_v_up, p_v_dn, p_r_up, p_r_dn
@@ -337,16 +404,12 @@ cpdef tuple crr_american_price_greeks(
             theta = t1_t
 
         if T > 0.0 and sigma > dv and S > 0.0 and K > 0.0:
-            p1 = _crr_american_core(S, K, r, q, T, sigma + dv, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_v_up = 0.5 * (p1 + _crr_american_core(S, K, r, q, T, sigma + dv, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
-            p1 = _crr_american_core(S, K, r, q, T, sigma - dv, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_v_dn = 0.5 * (p1 + _crr_american_core(S, K, r, q, T, sigma - dv, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
+            p_v_up = _crr_american_smoothed_price_c(S, K, r, q, T, sigma + dv, is_call, steps)
+            p_v_dn = _crr_american_smoothed_price_c(S, K, r, q, T, sigma - dv, is_call, steps)
             vega = (p_v_up - p_v_dn) / (2.0 * dv)
 
-            p1 = _crr_american_core(S, K, r + dr, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_r_up = 0.5 * (p1 + _crr_american_core(S, K, r + dr, q, T, sigma, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
-            p1 = _crr_american_core(S, K, r - dr, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_r_dn = 0.5 * (p1 + _crr_american_core(S, K, r - dr, q, T, sigma, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
+            p_r_up = _crr_american_smoothed_price_c(S, K, r + dr, q, T, sigma, is_call, steps)
+            p_r_dn = _crr_american_smoothed_price_c(S, K, r - dr, q, T, sigma, is_call, steps)
             rho = (p_r_up - p_r_dn) / (2.0 * dr)
         else:
             vega = 0.0
@@ -372,9 +435,8 @@ cdef double _crr_american_discrete_core(
     int n_prop,
 ) noexcept nogil:
     cdef int k, j, i
-    cdef double d_tmp, g_tmp, t_tmp
     if n_div == 0 and n_prop == 0:
-        return _crr_american_core(S, K, r, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
+        return _crr_american_core(S, K, r, q, T, sigma, is_call, steps, NULL, NULL, NULL)
     if T <= 0.0 or sigma <= 0.0 or steps <= 0 or S <= 0.0 or K <= 0.0:
         return fmax(S - K, 0.0) if is_call else fmax(K - S, 0.0)
 
@@ -393,13 +455,21 @@ cdef double _crr_american_discrete_core(
     cdef double p = (growth - d) / (u - d)
     if p < 0.0 or p > 1.0:
         return NAN
-    cdef double one_minus_p = 1.0 - p
+    cdef double disc_p = disc * p
+    cdef double disc_1mp = disc * (1.0 - p)
+    cdef double sign = 1.0 if is_call else -1.0
 
-    cdef double *values = <double *>malloc((steps + 1) * sizeof(double))
-    cdef double *step_pv = <double *>malloc((steps + 1) * sizeof(double))
-    cdef double *step_prop = <double *>malloc((steps + 1) * sizeof(double))
+    cdef double stack_v[513]
+    cdef double stack_pv[513]
+    cdef double stack_prop[513]
+    cdef double *values = &stack_v[0] if steps <= 512 else <double *>malloc((steps + 1) * sizeof(double))
+    cdef double *step_pv = &stack_pv[0] if steps <= 512 else <double *>malloc((steps + 1) * sizeof(double))
+    cdef double *step_prop = &stack_prop[0] if steps <= 512 else <double *>malloc((steps + 1) * sizeof(double))
     if values == NULL or step_pv == NULL or step_prop == NULL:
-        free(values); free(step_pv); free(step_prop)
+        if steps > 512:
+            if values != NULL: free(values)
+            if step_pv != NULL: free(step_pv)
+            if step_prop != NULL: free(step_prop)
         return NAN
 
     cdef double t_j, pv_j, pr_j, y_clip
@@ -418,10 +488,11 @@ cdef double _crr_american_discrete_core(
         step_prop[j] = pr_j
 
     cdef double spot_i = S_star * step_prop[steps] * pow(u, steps)
-    cdef double s_node
+    cdef double s_node, ex_val
     for i in range(steps + 1):
         s_node = spot_i + step_pv[steps]
-        values[i] = fmax(s_node - K, 0.0) if is_call else fmax(K - s_node, 0.0)
+        ex_val = sign * (s_node - K)
+        values[i] = ex_val if ex_val > 0.0 else 0.0
         spot_i *= d_sq
 
     cdef double spot_row_base = S_star * pow(u, steps - 1)
@@ -429,17 +500,18 @@ cdef double _crr_american_discrete_core(
     for j in range(steps - 1, -1, -1):
         spot_i = spot_row_base * step_prop[j]
         for i in range(j + 1):
-            hold = disc * (p * values[i] + one_minus_p * values[i + 1])
+            hold = disc_p * values[i] + disc_1mp * values[i + 1]
             s_node = spot_i + step_pv[j]
-            exercise = (s_node - K) if is_call else (K - s_node)
+            exercise = sign * (s_node - K)
             values[i] = hold if hold > exercise else exercise
             spot_i *= d_sq
         spot_row_base *= d
 
     cdef double val = values[0]
-    free(values)
-    free(step_pv)
-    free(step_prop)
+    if steps > 512:
+        free(values)
+        free(step_pv)
+        free(step_prop)
     return val
 
 
@@ -1031,6 +1103,27 @@ cdef void _bachelier_core(
     out_gamma[0] = df_r * pdf_d / std_dev
     out_vega[0] = df_r * sqrt_T * pdf_d
     out_theta[0] = -df_r * sigma_n * pdf_d / (2.0 * sqrt_T)
+
+
+cdef inline double _bachelier_price_only_c(
+    double F,
+    double K,
+    double T,
+    double sqrt_T,
+    double sigma_n,
+    bint is_call,
+) noexcept nogil:
+    if T <= 0.0 or sigma_n <= 0.0:
+        if is_call:
+            return fmax(F - K, 0.0)
+        return fmax(K - F, 0.0)
+    cdef double std_dev = sigma_n * sqrt_T
+    cdef double d = (F - K) / std_dev
+    cdef double pdf_d = _norm_pdf(d)
+    cdef double cdf_d = _norm_cdf(d)
+    if is_call:
+        return (F - K) * cdf_d + std_dev * pdf_d
+    return (K - F) * (1.0 - cdf_d) + std_dev * pdf_d
 
 
 cpdef tuple bachelier_price_greeks(
@@ -2120,4 +2213,472 @@ cpdef tuple price_bachelier_batch(
             tv[i] = theta * sc
 
     return (out_price, out_delta, out_gamma, out_vega, out_theta)
+
+
+cpdef np.ndarray price_options_scenarios_batch(
+    const int[:] is_call_arr,
+    const int[:] is_american_arr,
+    const double[:] base_S,
+    const double[:] K_arr,
+    const double[:] base_r,
+    const double[:] q_arr,
+    const double[:] T_arr,
+    const double[:] qty_arr,
+    const double[:, :] spot_mult_mat,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_mat,
+    int crr_steps=150,
+    const int[:] r_col_idx=None,
+    const int[:] sp_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
+):
+    """Avalia matriz (n_scen, n_opt) de prêmios BSM/CRR em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = spot_mult_mat.shape[0]
+    cdef Py_ssize_t n_inst = base_S.shape[0]
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+
+    if use_ext_buf:
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_options_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_sp_idx = sp_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
+    cdef const int[:] sp_idx_c = _as_contig_i32(sp_col_idx) if has_sp_idx else None
+    cdef const int[:] v_idx_c = _as_contig_i32(v_col_idx) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *sp_idx_ptr = &sp_idx_c[0] if has_sp_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+    cdef const double[:] qty_c = _as_contig_f64(qty_arr)
+    cdef const double *qty_ptr = &qty_c[0]
+
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
+
+    cdef double stack_sq[256]
+    cdef double stack_dfq[256]
+    cdef double stack_upx[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *df_q_arr = &stack_dfq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or df_q_arr == NULL or uniq_px == NULL:
+        if n_inst > 256:
+            free(sqrt_T_arr); free(df_q_arr); free(uniq_px)
+        raise MemoryError("Falha ao alocar buffers em price_options_scenarios_batch.")
+
+    cdef Py_ssize_t s, j
+    cdef bint call_flag
+    cdef double t_j, s_eff, r_eff, v_eff, px
+    n_eval = n_ub if use_dedup else n_inst
+
+    with nogil:
+        for j in range(n_inst):
+            t_j = T_arr[j]
+            sqrt_T_arr[j] = sqrt(t_j) if t_j > 0.0 else 0.0
+            df_q_arr[j] = exp(-q_arr[j] * t_j) if t_j > 0.0 else 1.0
+
+        for s in range(n_scen):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
+                call_flag = (is_call_arr[j] != 0)
+                s_eff = base_S[j] * spot_mult_mat[s, sp_idx_ptr[j] if has_sp_idx else j]
+                r_eff = base_r[j] + rate_shift_mat[s, r_idx_ptr[j] if has_r_idx else j]
+                v_eff = vol_mat[s, v_idx_ptr[j] if has_v_idx else j]
+                if is_american_arr[j]:
+                    px = _crr_american_smoothed_price_c(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps)
+                else:
+                    px = _bsm_price_only_c(s_eff, K_arr[j], r_eff, T_arr[j], sqrt_T_arr[j], df_q_arr[j], v_eff, call_flag)
+                if use_dedup:
+                    uniq_px[b_i] = px
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = px * qty_ptr[j]
+            if use_dedup:
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_px, i2u_ptr, qty_ptr, use_col_idx, col_idx_ptr)
+
+    if n_inst > 256:
+        free(sqrt_T_arr); free(df_q_arr); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
+
+
+cpdef np.ndarray price_black76_scenarios_batch(
+    const int[:] is_call_arr,
+    const double[:] base_F,
+    const double[:] spot_idi,
+    const int[:] is_idi,
+    const double[:] K_arr,
+    const double[:] base_r,
+    const double[:] T_arr,
+    const double[:] scale_arr,
+    const double[:] qty_arr,
+    const double[:, :] spot_mult_mat,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_mat,
+    int f_mode=0,
+    const int[:] r_col_idx=None,
+    const int[:] sp_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
+):
+    """
+    Avalia matriz (n_scen, n_inst) Black-76 em `nogil` sem alocação `np.tile`.
+    `f_mode`: 0 = usa `is_idi` (`spot_idi * sp_mult * exp(r_eff * T)` ou `base_F`), 1 = `fmax(1e-8, base_F + r_shift)` com `r=0`.
+    """
+    cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
+    cdef Py_ssize_t n_inst = K_arr.shape[0]
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+
+    if use_ext_buf:
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_black76_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_sp_idx = sp_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
+    cdef const int[:] sp_idx_c = _as_contig_i32(sp_col_idx) if has_sp_idx else None
+    cdef const int[:] v_idx_c = _as_contig_i32(v_col_idx) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *sp_idx_ptr = &sp_idx_c[0] if has_sp_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
+
+    cdef double stack_sq[256]
+    cdef double stack_mult[256]
+    cdef double stack_upx[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *eff_mult = &stack_mult[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or eff_mult == NULL or uniq_px == NULL:
+        if n_inst > 256:
+            free(sqrt_T_arr); free(eff_mult); free(uniq_px)
+        raise MemoryError("Falha ao alocar buffers em price_black76_scenarios_batch.")
+
+    cdef Py_ssize_t s, j
+    cdef bint call_flag
+    cdef double t_j, f_eff, r_eff, df_q_val, px
+    n_eval = n_ub if use_dedup else n_inst
+
+    with nogil:
+        for j in range(n_inst):
+            t_j = T_arr[j]
+            sqrt_T_arr[j] = sqrt(t_j) if t_j > 0.0 else 0.0
+            eff_mult[j] = scale_arr[j] * qty_arr[j]
+
+        for s in range(n_scen):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
+                call_flag = (is_call_arr[j] != 0)
+                t_j = T_arr[j]
+                r_eff = rate_shift_mat[s, r_idx_ptr[j] if has_r_idx else j]
+                if f_mode == 1:
+                    f_eff = fmax(1e-8, base_F[j] + r_eff)
+                    r_eff = 0.0
+                    df_q_val = 1.0
+                else:
+                    r_eff = base_r[j] + r_eff
+                    df_q_val = exp(-r_eff * t_j) if t_j > 0.0 else 1.0
+                    if is_idi[j] != 0:
+                        f_eff = spot_idi[j] * spot_mult_mat[s, sp_idx_ptr[j] if has_sp_idx else j] * exp(r_eff * t_j)
+                    else:
+                        f_eff = base_F[j]
+                px = _bsm_price_only_c(
+                    f_eff, K_arr[j], r_eff, t_j, sqrt_T_arr[j], df_q_val,
+                    vol_mat[s, v_idx_ptr[j] if has_v_idx else j], call_flag,
+                )
+                if use_dedup:
+                    uniq_px[b_i] = px
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = px * eff_mult[j]
+            if use_dedup:
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_px, i2u_ptr, eff_mult, use_col_idx, col_idx_ptr)
+
+    if n_inst > 256:
+        free(sqrt_T_arr); free(eff_mult); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
+
+
+cpdef np.ndarray price_bachelier_scenarios_batch(
+    const int[:] is_call_arr,
+    const double[:] base_F,
+    const double[:] K_arr,
+    const double[:] df_arr,
+    const double[:] T_arr,
+    const double[:] scale_arr,
+    const double[:] qty_arr,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_mat,
+    const int[:] r_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
+):
+    """Avalia matriz (n_scen, n_inst) Normal de Bachelier em `nogil` sem alocação `np.tile`."""
+    cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
+    cdef Py_ssize_t n_inst = K_arr.shape[0]
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+
+    if use_ext_buf:
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_bachelier_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
+    cdef const int[:] v_idx_c = _as_contig_i32(v_col_idx) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
+
+    cdef double stack_sq[256]
+    cdef double stack_mult[256]
+    cdef double stack_upx[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *eff_mult = &stack_mult[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    cdef double *uniq_px = &stack_upx[0] if n_inst <= 256 else <double *>malloc(n_inst * sizeof(double))
+    if sqrt_T_arr == NULL or eff_mult == NULL or uniq_px == NULL:
+        if n_inst > 256:
+            free(sqrt_T_arr); free(eff_mult); free(uniq_px)
+        raise MemoryError("Falha ao alocar buffers em price_bachelier_scenarios_batch.")
+
+    cdef Py_ssize_t s, j
+    cdef bint call_flag
+    cdef double t_j, px
+    n_eval = n_ub if use_dedup else n_inst
+
+    with nogil:
+        for j in range(n_inst):
+            t_j = T_arr[j]
+            sqrt_T_arr[j] = sqrt(t_j) if t_j > 0.0 else 0.0
+            eff_mult[j] = df_arr[j] * scale_arr[j] * qty_arr[j]
+
+        for s in range(n_scen):
+            for b_i in range(n_eval):
+                j = ub_ptr[b_i] if use_dedup else b_i
+                call_flag = (is_call_arr[j] != 0)
+                px = _bachelier_price_only_c(
+                    base_F[j] + rate_shift_mat[s, r_idx_ptr[j] if has_r_idx else j],
+                    K_arr[j], T_arr[j], sqrt_T_arr[j],
+                    vol_mat[s, v_idx_ptr[j] if has_v_idx else j], call_flag,
+                )
+                if use_dedup:
+                    uniq_px[b_i] = px
+                else:
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = px * eff_mult[j]
+            if use_dedup:
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_px, i2u_ptr, eff_mult, use_col_idx, col_idx_ptr)
+
+    if n_inst > 256:
+        free(sqrt_T_arr); free(eff_mult); free(uniq_px)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
+
+
+cpdef np.ndarray price_capfloor_scenarios_batch(
+    const int[:] offsets,
+    const int[:] is_call_arr,
+    const double[:] base_F,
+    const double[:] K_arr,
+    const double[:] df_pay_arr,
+    const double[:] t_fix_arr,
+    const double[:] scale_arr,
+    const double[:] base_vol_arr,
+    const double[:] qty_arr,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_add_mat,
+    const double[:] vol_rel_shift,
+    bint is_bachelier=False,
+    const int[:] r_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
+):
+    """
+    Avalia e agrega cestas CSR de caplets/floorlets (Bachelier ou Black-76) diretamente por instrumento
+    em Cython (`nogil`), sem expansões intermediárias `np.repeat` ou `np.add.reduceat`.
+    """
+    cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
+    cdef Py_ssize_t n_inst = qty_arr.shape[0]
+    cdef Py_ssize_t n_flows = K_arr.shape[0]
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+
+    if use_ext_buf:
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_capfloor_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
+    cdef const int[:] v_idx_c = _as_contig_i32(v_col_idx) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+    cdef const double[:] qty_c = _as_contig_f64(qty_arr)
+    cdef const double *qty_ptr = &qty_c[0]
+
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
+
+    cdef double stack_sq[512]
+    cdef double stack_sc[512]
+    cdef double stack_upx[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_flows <= 512 else <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
+    cdef double *eff_scale = &stack_sc[0] if n_flows <= 512 else <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
+    cdef double *uniq_pv = &stack_upx[0] if n_inst <= 256 else <double *>malloc((n_inst if n_inst > 0 else 1) * sizeof(double))
+    if sqrt_T_arr == NULL or eff_scale == NULL or uniq_pv == NULL:
+        if n_flows > 512:
+            if sqrt_T_arr != NULL: free(sqrt_T_arr)
+            if eff_scale != NULL: free(eff_scale)
+        if n_inst > 256 and uniq_pv != NULL:
+            free(uniq_pv)
+        raise MemoryError("Falha ao alocar buffers em price_capfloor_scenarios_batch.")
+
+    cdef Py_ssize_t s, p
+    cdef int idx, start_i, end_i, r_col, v_col
+    cdef bint call_flag
+    cdef double t_i, r_sh, v_rel_mult, v_add, v_eff, f_eff, px, sum_pv
+    n_eval = n_ub if use_dedup else n_inst
+
+    with nogil:
+        for idx in range(n_flows):
+            t_i = t_fix_arr[idx]
+            sqrt_T_arr[idx] = sqrt(t_i) if t_i > 0.0 else 0.0
+            eff_scale[idx] = scale_arr[idx] * df_pay_arr[idx]
+
+        for s in range(n_scen):
+            v_rel_mult = 1.0 + vol_rel_shift[s]
+            for b_i in range(n_eval):
+                p = ub_ptr[b_i] if use_dedup else b_i
+                start_i = offsets[p]
+                end_i = offsets[p + 1]
+                r_col = r_idx_ptr[p] if has_r_idx else <int>p
+                v_col = v_idx_ptr[p] if has_v_idx else <int>p
+                r_sh = rate_shift_mat[s, r_col]
+                v_add = vol_add_mat[s, v_col]
+                sum_pv = 0.0
+                if is_bachelier:
+                    for idx in range(start_i, end_i):
+                        v_eff = base_vol_arr[idx] * v_rel_mult + v_add
+                        if v_eff < 1e-6:
+                            v_eff = 1e-6
+                        call_flag = (is_call_arr[idx] != 0)
+                        px = _bachelier_price_only_c(
+                            base_F[idx] + r_sh, K_arr[idx], t_fix_arr[idx], sqrt_T_arr[idx], v_eff, call_flag
+                        )
+                        sum_pv += px * eff_scale[idx]
+                else:
+                    for idx in range(start_i, end_i):
+                        v_eff = base_vol_arr[idx] * v_rel_mult + v_add
+                        if v_eff < 1e-6:
+                            v_eff = 1e-6
+                        f_eff = base_F[idx] + r_sh
+                        if f_eff < 1e-8:
+                            f_eff = 1e-8
+                        call_flag = (is_call_arr[idx] != 0)
+                        px = _bsm_price_only_c(
+                            f_eff, K_arr[idx], 0.0, t_fix_arr[idx], sqrt_T_arr[idx], 1.0, v_eff, call_flag
+                        )
+                        sum_pv += px * eff_scale[idx]
+                if use_dedup:
+                    uniq_pv[b_i] = sum_pv
+                else:
+                    out_v[s, col_idx_ptr[p] if use_col_idx else p] = sum_pv * qty_ptr[p]
+
+            if use_dedup:
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_pv, i2u_ptr, qty_ptr, use_col_idx, col_idx_ptr)
+
+    if n_flows > 512:
+        free(sqrt_T_arr); free(eff_scale)
+    if n_inst > 256:
+        free(uniq_pv)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
 

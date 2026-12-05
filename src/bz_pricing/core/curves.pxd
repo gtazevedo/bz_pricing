@@ -25,16 +25,17 @@ cdef class MultiplicativeCurve(Curve):
     cdef double _scalar
     
 cdef class SimpleCurve(Curve):
-    cdef const double[:] _t_nodes
-    cdef const double[:] _y_nodes
-    cdef const double[:] _t_sec_nodes
+    cdef const double[::1] _t_nodes
+    cdef const double[::1] _y_nodes
+    cdef const double[::1] _t_sec_nodes
     cdef int _n_nodes
     cdef Interpolator _interpolator
+    cdef bint _requires_t_sec
     
 cdef class ComplexCurve(Curve):
-    cdef const double[:] _t_nodes
-    cdef const double[:] _y_nodes
-    cdef const double[:] _t_sec_nodes
+    cdef const double[::1] _t_nodes
+    cdef const double[::1] _y_nodes
+    cdef const double[::1] _t_sec_nodes
     cdef int _n_nodes
     cdef list _interpolators # Lista de objetos Interpolator para cada tranche
 
@@ -96,6 +97,8 @@ cdef class BloombergConvenienceYieldCurve(Curve):
     cdef dict _diagnostics
     cdef double _get_pre_cont(self, double t, double t_sec, double tau) except *
     cpdef double forward_price(self, double t, double t_sec=*) except *
+    cpdef double cumulative_dividend_yield(self, double t, double t_sec=*) except *
+    cpdef cumulative_dividend_yields(self, const double[:] t_arr, const double[:] t_sec_arr=*)
     cpdef double cash_dividend_pv(self, double t, double t_sec=*) except *
     cpdef double cash_dividend_fv(self, double t, double t_sec=*) except *
     cpdef double borrow_cost_rate(self, double t, double t_sec=*) except *

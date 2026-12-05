@@ -1,5 +1,13 @@
 # cython: language_level=3
 
+from libc.math cimport (
+    exp as _libm_exp,
+    log as _libm_log,
+    pow as _libm_pow,
+    round as _libm_round,
+    trunc as _libm_trunc,
+)
+
 from bz_pricing.core.conventions cimport (
     DayCountConvention,
     CompoundingType,
@@ -29,6 +37,107 @@ cdef double rate_to_ln_df_c(double rate, double tau, int compounding, int freq) 
 cdef double ln_df_to_rate_c(double ln_df, double tau, int compounding, int freq) noexcept nogil
 cdef double modified_duration_weight_c(double tau, double rate, int compounding, int freq) noexcept nogil
 cdef double convexity_weight_c(double tau, double rate, int compounding, int freq) noexcept nogil
+
+cdef extern from *:
+    """
+    static const double BZ_POW10_TABLE[16] = {
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+        1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15
+    };
+    """
+    const double BZ_POW10_TABLE[16]
+
+
+cdef inline double _pow10_c(int d) noexcept nogil:
+    if 0 <= d < 16:
+        return BZ_POW10_TABLE[d]
+    return _libm_pow(10.0, d)
+
+
+cdef inline double apply_precision_inline_c(double val, int decimals, bint is_trunc) noexcept nogil:
+    if decimals < 0:
+        return val
+    cdef double scale = _pow10_c(decimals)
+    if is_trunc:
+        return _libm_trunc(val * scale) / scale
+    return _libm_round(val * scale) / scale
+
+
+cdef inline double compounding_factor_inline_c(
+    double rate,
+    double tau,
+    int compounding,
+    int freq,
+    int trunc_decimals,
+) noexcept nogil:
+    if tau <= 0.0:
+        return 1.0
+    cdef double f, k, base
+    if compounding == EXPONENTIAL_B3:
+        base = 1.0 + rate
+        f = _libm_exp(tau * _libm_log(base if base > 1e-12 else 1e-12))
+    elif compounding == SIMPLE_LINEAR:
+        f = 1.0 + rate * tau
+    elif compounding == CONTINUOUS:
+        f = _libm_exp(rate * tau)
+    else:
+        k = <double>(freq if freq > 0 else 1)
+        base = 1.0 + rate / k
+        f = _libm_exp((k * tau) * _libm_log(base if base > 1e-12 else 1e-12))
+    if trunc_decimals >= 0:
+        f = apply_precision_inline_c(f, trunc_decimals, True)
+    return f
+
+
+cdef inline double discount_factor_inline_c(
+    double rate,
+    double tau,
+    int compounding,
+    int freq,
+    int trunc_decimals,
+) noexcept nogil:
+    if tau <= 0.0:
+        return 1.0
+    if trunc_decimals < 0 and compounding == CONTINUOUS:
+        return _libm_exp(-rate * tau)
+    cdef double f = compounding_factor_inline_c(rate, tau, compounding, freq, trunc_decimals)
+    return 1.0 / (f if f > 1e-15 else 1e-15)
+
+
+cdef inline double rate_to_ln_df_inline_c(double rate, double tau, int compounding, int freq) noexcept nogil:
+    if tau <= 0.0:
+        return 0.0
+    cdef double k
+    if compounding == CONTINUOUS:
+        return -rate * tau
+    if compounding == SIMPLE_LINEAR:
+        if 1.0 + rate * tau <= 1e-12:
+            return -rate * tau
+        return -_libm_log(1.0 + rate * tau)
+    if compounding == EXPONENTIAL_B3:
+        if 1.0 + rate <= 1e-12:
+            return -rate * tau
+        return -tau * _libm_log(1.0 + rate)
+    k = <double>(freq if freq > 0 else 1)
+    if 1.0 + rate / k <= 1e-12:
+        return -rate * tau
+    return -(k * tau) * _libm_log(1.0 + rate / k)
+
+
+cdef inline double ln_df_to_rate_inline_c(double ln_df, double tau, int compounding, int freq) noexcept nogil:
+    if tau <= 1e-12:
+        return 0.0
+    cdef double df, k
+    if compounding == CONTINUOUS:
+        return -ln_df / tau
+    if compounding == SIMPLE_LINEAR:
+        df = _libm_exp(ln_df)
+        return (1.0 / df - 1.0) / tau
+    if compounding == EXPONENTIAL_B3:
+        return _libm_exp(-ln_df / tau) - 1.0
+    k = <double>(freq if freq > 0 else 1)
+    return k * (_libm_exp(-ln_df / (k * tau)) - 1.0)
+
 
 cpdef double compounding_factor(
     double rate,
