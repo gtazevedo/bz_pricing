@@ -398,8 +398,6 @@ def test_cds_isda_compact_dedup_multipillar_and_overlap_parity():
     assert abs((sh_res[5][0] - base_res[5][0]) - 0.0045) < 1e-11
 
     # Chamada direta sem índices compactos vs com índices compactos + buffer externo
-    r_full = PortfolioPricer._expand_matrix_like if hasattr(PortfolioPricer, "_expand_matrix_like") else None
-    del r_full
     r_f = np.repeat(scen.rate_shift[:, None], 3, axis=1)
     sp_f = np.column_stack([scen.spread_shift, scen.spread_shift, scen.spread_shift + scen.spread_shifts["ISS"]])
     rec_f = np.repeat(scen.recovery_shift[:, None], 3, axis=1)
@@ -414,3 +412,47 @@ def test_cds_isda_compact_dedup_multipillar_and_overlap_parity():
     )
     np.testing.assert_allclose(res_1["pv_matrix"], ref_m, atol=1e-12, rtol=1e-12)
     np.testing.assert_allclose(res_1["total_pv_by_scenario"], ref_t, atol=1e-11, rtol=1e-12)
+
+
+def test_crr_american_stack_heap_and_scenario_price_only_parity():
+    from bz_pricing.core.options_core import (
+        crr_american_discrete_div_price_greeks,
+        crr_american_price,
+        crr_american_price_greeks,
+    )
+
+    for steps in (100, 512, 550):
+        for is_call in (True, False):
+            px = crr_american_price(100.0, 102.0, 0.09, 0.03, 0.85, 0.31, is_call, steps)
+            gr = crr_american_price_greeks(100.0, 102.0, 0.09, 0.03, 0.85, 0.31, is_call, steps)
+            assert abs(px - gr[0]) < 1e-13
+            assert all(np.isfinite(x) for x in gr)
+
+    # Limiar 512 -> 513 (pilha vs heap) com dividendos discretos
+    g_512 = crr_american_discrete_div_price_greeks(
+        100.0, 98.0, 0.08, 0.01, 1.0, 0.30, False, 512,
+        np.array([0.25, 0.75]), np.array([1.1, 1.1]), np.array([0.5]), np.array([0.02]),
+    )
+    g_520 = crr_american_discrete_div_price_greeks(
+        100.0, 98.0, 0.08, 0.01, 1.0, 0.30, False, 520,
+        np.array([0.25, 0.75]), np.array([1.1, 1.1]), np.array([0.5]), np.array([0.02]),
+    )
+    assert abs(g_512[0] - g_520[0]) < 0.01
+
+    is_call = np.array([0, 1, 0, 1], dtype=np.int32)
+    is_am = np.ones(4, dtype=np.int32)
+    S_a = np.full(4, 50.0)
+    K_a = np.array([52.0, 48.0, 52.0, 48.0])
+    r_a = np.full(4, 0.11)
+    q_a = np.full(4, 0.02)
+    T_a = np.full(4, 0.6)
+    qty_a = np.array([10.0, 20.0, 30.0, 40.0])
+    rng = np.random.default_rng(321)
+    sp_m = rng.uniform(0.85, 1.15, size=(12, 4))
+    r_sh = rng.normal(0.0, 0.01, size=(12, 4))
+    vol_m = rng.uniform(0.20, 0.40, size=(12, 4))
+    pv_mat = price_options_scenarios_batch(is_call, is_am, S_a, K_a, r_a, q_a, T_a, qty_a, sp_m, r_sh, vol_m, 150)
+    for s in range(12):
+        for j in range(4):
+            ref = crr_american_price(S_a[j] * sp_m[s, j], K_a[j], r_a[j] + r_sh[s, j], q_a[j], T_a[j], vol_m[s, j], bool(is_call[j]), 150) * qty_a[j]
+            assert abs(pv_mat[s, j] - ref) < 1e-12

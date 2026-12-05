@@ -228,19 +228,16 @@ cdef double _crr_american_core(
     double* out_gamma,
     double* out_theta,
 ) noexcept nogil:
-    """Núcleo CRR em C puro: calcula preço americano e delta/gamma/theta diretamente da árvore."""
+    """Núcleo CRR em C puro: calcula preço americano e opcionalmente delta/gamma/theta da árvore."""
+    cdef bint want_greeks = (out_delta != NULL) or (out_gamma != NULL) or (out_theta != NULL)
     if T <= 0.0 or sigma <= 0.0 or steps <= 0 or S <= 0.0 or K <= 0.0:
-        out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
-        out_gamma[0] = 0.0
-        out_theta[0] = 0.0
+        if out_delta != NULL:
+            out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
+        if out_gamma != NULL:
+            out_gamma[0] = 0.0
+        if out_theta != NULL:
+            out_theta[0] = 0.0
         return fmax(S - K, 0.0) if is_call else fmax(K - S, 0.0)
-
-    cdef double* values = <double*>malloc((steps + 1) * sizeof(double))
-    if values == NULL:
-        out_delta[0] = 0.0
-        out_gamma[0] = 0.0
-        out_theta[0] = 0.0
-        return 0.0
 
     cdef double dt = T / steps
     cdef double u = exp(sigma * sqrt(dt))
@@ -249,17 +246,34 @@ cdef double _crr_american_core(
     cdef double disc = exp(-r * dt)
     cdef double p = (exp((r - q) * dt) - d) / (u - d)
     if p < 0.0 or p > 1.0:
-        free(values)
-        out_delta[0] = NAN
-        out_gamma[0] = NAN
-        out_theta[0] = NAN
+        if out_delta != NULL:
+            out_delta[0] = NAN
+        if out_gamma != NULL:
+            out_gamma[0] = NAN
+        if out_theta != NULL:
+            out_theta[0] = NAN
         return NAN
-    cdef double one_minus_p = 1.0 - p
+    cdef double disc_p = disc * p
+    cdef double disc_1mp = disc * (1.0 - p)
+    cdef double sign = 1.0 if is_call else -1.0
+
+    cdef double stack_v[513]
+    cdef double* values = &stack_v[0] if steps <= 512 else <double*>malloc((steps + 1) * sizeof(double))
+    if values == NULL:
+        if out_delta != NULL:
+            out_delta[0] = 0.0
+        if out_gamma != NULL:
+            out_gamma[0] = 0.0
+        if out_theta != NULL:
+            out_theta[0] = 0.0
+        return 0.0
 
     cdef int i, j
     cdef double spot_i = S * pow(u, steps)
+    cdef double ex_val
     for i in range(steps + 1):
-        values[i] = fmax(spot_i - K, 0.0) if is_call else fmax(K - spot_i, 0.0)
+        ex_val = sign * (spot_i - K)
+        values[i] = ex_val if ex_val > 0.0 else 0.0
         spot_i *= d_sq
 
     cdef double v20 = 0.0, v21 = 0.0, v22 = 0.0
@@ -270,42 +284,67 @@ cdef double _crr_american_core(
     for j in range(steps - 1, -1, -1):
         spot_i = spot_row_start
         for i in range(j + 1):
-            hold = disc * (p * values[i] + one_minus_p * values[i + 1])
-            exercise = (spot_i - K) if is_call else (K - spot_i)
+            hold = disc_p * values[i] + disc_1mp * values[i + 1]
+            exercise = sign * (spot_i - K)
             values[i] = hold if hold > exercise else exercise
             spot_i *= d_sq
         spot_row_start *= d
-        if j == 2:
-            v20 = values[0]
-            v21 = values[1]
-            v22 = values[2]
-        elif j == 1:
-            v10 = values[0]
-            v11 = values[1]
+        if want_greeks:
+            if j == 2:
+                v20 = values[0]
+                v21 = values[1]
+                v22 = values[2]
+            elif j == 1:
+                v10 = values[0]
+                v11 = values[1]
 
     cdef double val = values[0]
-    free(values)
+    if steps > 512:
+        free(values)
 
-    cdef double su = S * u
-    cdef double sd = S * d
-    if steps >= 1 and fabs(su - sd) > 1e-12:
-        out_delta[0] = (v10 - v11) / (su - sd)
-    else:
-        out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
+    cdef double su, sd, suu, sdd, d1_u, d1_d
+    if want_greeks:
+        su = S * u
+        sd = S * d
+        if out_delta != NULL:
+            if steps >= 1 and fabs(su - sd) > 1e-12:
+                out_delta[0] = (v10 - v11) / (su - sd)
+            else:
+                out_delta[0] = (1.0 if S > K else 0.0) if is_call else (-1.0 if K > S else 0.0)
 
-    cdef double suu, sdd, d1_u, d1_d
-    if steps >= 2 and fabs(su - sd) > 1e-12:
-        suu = S * u * u
-        sdd = S * d * d
-        d1_u = (v20 - v21) / (suu - S)
-        d1_d = (v21 - v22) / (S - sdd)
-        out_gamma[0] = (d1_u - d1_d) / (0.5 * (suu - sdd))
-        out_theta[0] = (v21 - val) / (2.0 * dt)
-    else:
-        out_gamma[0] = 0.0
-        out_theta[0] = 0.0
+        if steps >= 2 and fabs(su - sd) > 1e-12:
+            suu = S * u * u
+            sdd = S * d * d
+            if out_gamma != NULL:
+                d1_u = (v20 - v21) / (suu - S)
+                d1_d = (v21 - v22) / (S - sdd)
+                out_gamma[0] = (d1_u - d1_d) / (0.5 * (suu - sdd))
+            if out_theta != NULL:
+                out_theta[0] = (v21 - val) / (2.0 * dt)
+        else:
+            if out_gamma != NULL:
+                out_gamma[0] = 0.0
+            if out_theta != NULL:
+                out_theta[0] = 0.0
 
     return val
+
+
+cdef inline double _crr_american_smoothed_price_c(
+    double S,
+    double K,
+    double r,
+    double q,
+    double T,
+    double sigma,
+    bint is_call,
+    int steps,
+) noexcept nogil:
+    """Preço americano CRR suavizado por média par-ímpar (N e N+1 passos) sem gregas."""
+    cdef double v1 = _crr_american_core(S, K, r, q, T, sigma, is_call, steps, NULL, NULL, NULL)
+    if steps >= 2:
+        return 0.5 * (v1 + _crr_american_core(S, K, r, q, T, sigma, is_call, steps + 1, NULL, NULL, NULL))
+    return v1
 
 
 cpdef double crr_american_price(
@@ -319,13 +358,10 @@ cpdef double crr_american_price(
     int steps=200,
 ):
     """Árvore binomial Cox-Ross-Rubinstein (CRR) em C puro para opções americanas (média par-ímpar N e N+1)."""
-    cdef double d_tmp, g_tmp, t_tmp, v1, v2
+    cdef double price
     with nogil:
-        v1 = _crr_american_core(S, K, r, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-        if steps >= 2:
-            v2 = _crr_american_core(S, K, r, q, T, sigma, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)
-            return 0.5 * (v1 + v2)
-        return v1
+        price = _crr_american_smoothed_price_c(S, K, r, q, T, sigma, is_call, steps)
+    return price
 
 
 cpdef tuple crr_american_price_greeks(
@@ -341,7 +377,6 @@ cpdef tuple crr_american_price_greeks(
     """Preço americano CRR com suavização par-ímpar e gregas consistentes."""
     cdef double price, delta, gamma, theta, vega, rho
     cdef double p1, d1_t, g1_t, t1_t, p2, d2_t, g2_t, t2_t
-    cdef double d_tmp, g_tmp, t_tmp
     cdef double dv = 1e-4
     cdef double dr = 1e-4
     cdef double p_v_up, p_v_dn, p_r_up, p_r_dn
@@ -361,16 +396,12 @@ cpdef tuple crr_american_price_greeks(
             theta = t1_t
 
         if T > 0.0 and sigma > dv and S > 0.0 and K > 0.0:
-            p1 = _crr_american_core(S, K, r, q, T, sigma + dv, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_v_up = 0.5 * (p1 + _crr_american_core(S, K, r, q, T, sigma + dv, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
-            p1 = _crr_american_core(S, K, r, q, T, sigma - dv, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_v_dn = 0.5 * (p1 + _crr_american_core(S, K, r, q, T, sigma - dv, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
+            p_v_up = _crr_american_smoothed_price_c(S, K, r, q, T, sigma + dv, is_call, steps)
+            p_v_dn = _crr_american_smoothed_price_c(S, K, r, q, T, sigma - dv, is_call, steps)
             vega = (p_v_up - p_v_dn) / (2.0 * dv)
 
-            p1 = _crr_american_core(S, K, r + dr, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_r_up = 0.5 * (p1 + _crr_american_core(S, K, r + dr, q, T, sigma, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
-            p1 = _crr_american_core(S, K, r - dr, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
-            p_r_dn = 0.5 * (p1 + _crr_american_core(S, K, r - dr, q, T, sigma, is_call, steps + 1, &d_tmp, &g_tmp, &t_tmp)) if steps >= 2 else p1
+            p_r_up = _crr_american_smoothed_price_c(S, K, r + dr, q, T, sigma, is_call, steps)
+            p_r_dn = _crr_american_smoothed_price_c(S, K, r - dr, q, T, sigma, is_call, steps)
             rho = (p_r_up - p_r_dn) / (2.0 * dr)
         else:
             vega = 0.0
@@ -396,9 +427,8 @@ cdef double _crr_american_discrete_core(
     int n_prop,
 ) noexcept nogil:
     cdef int k, j, i
-    cdef double d_tmp, g_tmp, t_tmp
     if n_div == 0 and n_prop == 0:
-        return _crr_american_core(S, K, r, q, T, sigma, is_call, steps, &d_tmp, &g_tmp, &t_tmp)
+        return _crr_american_core(S, K, r, q, T, sigma, is_call, steps, NULL, NULL, NULL)
     if T <= 0.0 or sigma <= 0.0 or steps <= 0 or S <= 0.0 or K <= 0.0:
         return fmax(S - K, 0.0) if is_call else fmax(K - S, 0.0)
 
@@ -417,13 +447,21 @@ cdef double _crr_american_discrete_core(
     cdef double p = (growth - d) / (u - d)
     if p < 0.0 or p > 1.0:
         return NAN
-    cdef double one_minus_p = 1.0 - p
+    cdef double disc_p = disc * p
+    cdef double disc_1mp = disc * (1.0 - p)
+    cdef double sign = 1.0 if is_call else -1.0
 
-    cdef double *values = <double *>malloc((steps + 1) * sizeof(double))
-    cdef double *step_pv = <double *>malloc((steps + 1) * sizeof(double))
-    cdef double *step_prop = <double *>malloc((steps + 1) * sizeof(double))
+    cdef double stack_v[513]
+    cdef double stack_pv[513]
+    cdef double stack_prop[513]
+    cdef double *values = &stack_v[0] if steps <= 512 else <double *>malloc((steps + 1) * sizeof(double))
+    cdef double *step_pv = &stack_pv[0] if steps <= 512 else <double *>malloc((steps + 1) * sizeof(double))
+    cdef double *step_prop = &stack_prop[0] if steps <= 512 else <double *>malloc((steps + 1) * sizeof(double))
     if values == NULL or step_pv == NULL or step_prop == NULL:
-        free(values); free(step_pv); free(step_prop)
+        if steps > 512:
+            if values != NULL: free(values)
+            if step_pv != NULL: free(step_pv)
+            if step_prop != NULL: free(step_prop)
         return NAN
 
     cdef double t_j, pv_j, pr_j, y_clip
@@ -442,10 +480,11 @@ cdef double _crr_american_discrete_core(
         step_prop[j] = pr_j
 
     cdef double spot_i = S_star * step_prop[steps] * pow(u, steps)
-    cdef double s_node
+    cdef double s_node, ex_val
     for i in range(steps + 1):
         s_node = spot_i + step_pv[steps]
-        values[i] = fmax(s_node - K, 0.0) if is_call else fmax(K - s_node, 0.0)
+        ex_val = sign * (s_node - K)
+        values[i] = ex_val if ex_val > 0.0 else 0.0
         spot_i *= d_sq
 
     cdef double spot_row_base = S_star * pow(u, steps - 1)
@@ -453,17 +492,18 @@ cdef double _crr_american_discrete_core(
     for j in range(steps - 1, -1, -1):
         spot_i = spot_row_base * step_prop[j]
         for i in range(j + 1):
-            hold = disc * (p * values[i] + one_minus_p * values[i + 1])
+            hold = disc_p * values[i] + disc_1mp * values[i + 1]
             s_node = spot_i + step_pv[j]
-            exercise = (s_node - K) if is_call else (K - s_node)
+            exercise = sign * (s_node - K)
             values[i] = hold if hold > exercise else exercise
             spot_i *= d_sq
         spot_row_base *= d
 
     cdef double val = values[0]
-    free(values)
-    free(step_pv)
-    free(step_prop)
+    if steps > 512:
+        free(values)
+        free(step_pv)
+        free(step_prop)
     return val
 
 
@@ -2260,7 +2300,7 @@ cpdef np.ndarray price_options_scenarios_batch(
 
     cdef Py_ssize_t s, j
     cdef bint call_flag
-    cdef double t_j, s_eff, r_eff, v_eff, px, p1, p2, d_tmp, g_tmp, t_tmp
+    cdef double t_j, s_eff, r_eff, v_eff, px
     n_eval = n_ub if use_dedup else n_inst
 
     with nogil:
@@ -2277,12 +2317,7 @@ cpdef np.ndarray price_options_scenarios_batch(
                 r_eff = base_r[j] + rate_shift_mat[s, r_idx_ptr[j] if has_r_idx else j]
                 v_eff = vol_mat[s, v_idx_ptr[j] if has_v_idx else j]
                 if is_american_arr[j]:
-                    if crr_steps >= 2:
-                        p1 = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
-                        p2 = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps + 1, &d_tmp, &g_tmp, &t_tmp)
-                        px = 0.5 * (p1 + p2)
-                    else:
-                        px = _crr_american_core(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
+                    px = _crr_american_smoothed_price_c(s_eff, K_arr[j], r_eff, q_arr[j], T_arr[j], v_eff, call_flag, crr_steps)
                 else:
                     px = _bsm_price_only_c(s_eff, K_arr[j], r_eff, T_arr[j], sqrt_T_arr[j], df_q_arr[j], v_eff, call_flag)
                 if use_dedup:
