@@ -456,3 +456,65 @@ def test_crr_american_stack_heap_and_scenario_price_only_parity():
         for j in range(4):
             ref = crr_american_price(S_a[j] * sp_m[s, j], K_a[j], r_a[j] + r_sh[s, j], q_a[j], T_a[j], vol_m[s, j], bool(is_call[j]), 150) * qty_a[j]
             assert abs(pv_mat[s, j] - ref) < 1e-12
+
+
+def test_hw1f_precomputed_tree_vol_grouping_and_callable_dedup_parity():
+    from bz_pricing import CallableBond, PutableBond
+    from bz_pricing.core.short_rate_core import hw1f_bond_price, hw1f_bond_scenarios_batch
+
+    base_dt = datetime.date(2026, 6, 15)
+    cb_a = CallableBond(
+        maturity_date="2031-06-15", coupon_rate=0.06, issue_date="2026-06-15",
+        call_schedule=[("2028-06-15", 100.0), ("2029-06-15", 100.0)],
+        day_count="ACT/365", calendar_name="WeekendsOnly",
+    )
+    cb_b = CallableBond(
+        maturity_date="2031-06-15", coupon_rate=0.06, issue_date="2026-06-15",
+        call_schedule=[("2028-06-15", 100.0), ("2029-06-15", 100.0)],
+        day_count="ACT/365", calendar_name="WeekendsOnly",
+    )
+    pb_a = PutableBond(
+        maturity_date="2031-06-15", coupon_rate=0.045, issue_date="2026-06-15",
+        put_schedule=[("2028-06-15", 99.5)],
+        day_count="ACT/365", calendar_name="WeekendsOnly",
+    )
+    pos = [
+        {"ticker": "CB0", "instrument": cb_a, "discount_curve": 0.05, "quantity": 5.0, "sigma": 0.012, "mean_reversion": 0.03, "oas": 0.002, "grid_steps": 80, "curve_key": "USD", "credit_key": "CORP", "vol_key": "V"},
+        {"ticker": "CB1", "instrument": cb_b, "discount_curve": 0.05, "quantity": 10.0, "sigma": 0.012, "mean_reversion": 0.03, "oas": 0.002, "grid_steps": 80, "curve_key": "USD", "credit_key": "CORP", "vol_key": "V"},
+        {"ticker": "PB0", "instrument": pb_a, "discount_curve": 0.05, "quantity": 7.0, "sigma": 0.012, "mean_reversion": 0.03, "oas": 0.001, "grid_steps": 80, "curve_key": "USD", "credit_key": "CORP", "vol_key": "V"},
+    ]
+    cp = PortfolioPricer.compile(pos, base_dt)
+    rng = np.random.default_rng(707)
+    m = 36
+    v_lvls = np.array([0.0, 0.002, -0.002, 0.003], dtype=np.float64)
+    scen = ScenarioSet(
+        names=[f"S_{i}" for i in range(m)],
+        rate_shift=rng.normal(0.0, 0.004, m),
+        spread_shifts={"CORP": rng.normal(0.0, 0.002, m)},
+        vol_shift=v_lvls[np.arange(m) % 4],
+    )
+    res_1 = cp.stress_scenarios(scen, n_jobs=1)
+    res_4 = cp.stress_scenarios(scen, n_jobs=4)
+    np.testing.assert_allclose(res_1["pv_matrix"], res_4["pv_matrix"], atol=1e-12, rtol=1e-12)
+    np.testing.assert_allclose(res_1["pv_matrix"][:, 1], 2.0 * res_1["pv_matrix"][:, 0], atol=1e-12, rtol=1e-12)
+
+    # Verifica agrupamento de vol_shifts + buffer externo contra avaliação individual cenário a cenário
+    it0 = cp.callable_soa["items"][0]
+    r_v = scen.rate_shift
+    sp_v = scen.spread_shifts["CORP"]
+    v_v = scen.vol_shift
+    buf_out = np.empty((m, 3), dtype=np.float64)
+    hw1f_bond_scenarios_batch(
+        it0["t_grid"], it0["dfs_grid"], it0["cf_grid"],
+        it0["call_active"], it0["call_dirty"], it0["put_active"], it0["put_dirty"],
+        it0["mean_reversion"], it0["sigma"], it0["oas"],
+        r_v, sp_v, v_v, 5.0, buf_out, 0,
+    )
+    np.testing.assert_allclose(buf_out[:, 0], res_1["pv_matrix"][:, 0], atol=1e-12, rtol=1e-12)
+    for s in range(0, m, 5):
+        ref_d, _ = hw1f_bond_price(
+            it0["t_grid"], it0["dfs_grid"], it0["cf_grid"],
+            it0["call_active"], it0["call_dirty"], it0["put_active"], it0["put_dirty"],
+            it0["mean_reversion"], max(1e-8, it0["sigma"] + v_v[s]), it0["oas"] + r_v[s] + sp_v[s],
+        )
+        assert abs(buf_out[s, 0] - ref_d * 5.0) < 1e-11

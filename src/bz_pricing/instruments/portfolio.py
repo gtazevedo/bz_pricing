@@ -1334,6 +1334,46 @@ class CompiledPortfolio:
                     ),
                 )
                 blk["uniq_inst_indices"], blk["inst_to_uniq"] = u_i, i2u
+        if self.callable_soa is not None:
+            cb_blk = self.callable_soa
+            cb_items = cb_blk["items"]
+            vl_specs = [(float(cb_items[j]["sigma"]), cb_blk["vol_keys"][j]) for j in range(len(cb_items))]
+            u_vl, vl_idx = _factor_unique_mapping(vl_specs)
+            cb_blk["u_vol_specs"] = u_vl
+            cb_blk["vol_col_idx"] = vl_idx
+            tmpl_map: Dict[Tuple[Any, ...], int] = {}
+            uniq_cb: List[Dict[str, Any]] = []
+            for j, item in enumerate(cb_items):
+                sig = (
+                    cb_blk["curve_keys"][j],
+                    cb_blk["credit_keys"][j],
+                    cb_blk["vol_keys"][j],
+                    bool(item["empty"]),
+                    float(item["mean_reversion"]),
+                    float(item["sigma"]),
+                    float(item["oas"]),
+                    item["t_grid"].tobytes(),
+                    item["dfs_grid"].tobytes(),
+                    item["cf_grid"].tobytes(),
+                    item["call_active"].tobytes(),
+                    item["call_dirty"].tobytes(),
+                    item["put_active"].tobytes(),
+                    item["put_dirty"].tobytes(),
+                )
+                uid = tmpl_map.get(sig)
+                if uid is None:
+                    uid = len(uniq_cb)
+                    tmpl_map[sig] = uid
+                    uniq_cb.append({
+                        "item": item,
+                        "r_gid": int(cb_blk["curve_col_idx"][j]),
+                        "sp_gid": int(cb_blk["credit_col_idx"][j]),
+                        "v_gid": int(vl_idx[j]),
+                        "members": [(int(item["idx"]), float(item["qty"]))],
+                    })
+                else:
+                    uniq_cb[uid]["members"].append((int(item["idx"]), float(item["qty"])))
+            cb_blk["uniq_items"] = uniq_cb
         if self.cds_soa is not None:
             cs = self.cds_soa
             n_cs = len(cs["indices"])
@@ -1965,6 +2005,7 @@ class CompiledPortfolio:
 
     def _prepare_soa_scenario_matrices(self, scen: ScenarioSet, s0: int, s1: int) -> Dict[str, Any]:
         prep: Dict[str, Any] = {}
+        c = s1 - s0
         if self.cds_soa is not None:
             cs = self.cds_soa
             prep["cds"] = {
@@ -1972,6 +2013,21 @@ class CompiledPortfolio:
                 "sp": self._mat_spread_shift_compact(cs["u_credit_keys"], scen, s0, s1),
                 "rec": np.ascontiguousarray(scen.recovery_shift[s0:s1, None], dtype=np.float64),
             }
+        if self.callable_soa is not None:
+            cb_blk = self.callable_soa
+            r_T = np.ascontiguousarray(self._mat_rate_shift_compact(cb_blk["u_curve_keys"], scen, s0, s1).T, dtype=np.float64)
+            sp_T = np.ascontiguousarray(self._mat_spread_shift_compact(cb_blk["u_credit_keys"], scen, s0, s1).T, dtype=np.float64)
+            u_vl = cb_blk["u_vol_specs"]
+            v_T = np.empty((len(u_vl), c), dtype=np.float64)
+            v_rel = scen.vol_rel_shift[s0:s1]
+            v_sh = scen.vol_shift[s0:s1]
+            vl_map = scen.vol_shifts
+            for g_i, (sig_v, vk) in enumerate(u_vl):
+                row_v = sig_v * v_rel + v_sh
+                if vl_map and vk in vl_map:
+                    row_v = row_v + vl_map[vk][s0:s1]
+                np.maximum(row_v, 1e-8 - sig_v, out=v_T[g_i])
+            prep["callable"] = {"r_T": r_T, "sp_T": sp_T, "v_T": v_T}
         if self.di1_soa is not None:
             d = self.di1_soa
             prep["di1"] = {"r": self._mat_rate_shift_compact(d["u_curve_keys"], scen, s0, s1)}
@@ -2037,30 +2093,39 @@ class CompiledPortfolio:
 
         if self.callable_soa is not None:
             cb_blk = self.callable_soa
-            r_mat = self._mat_rate_shift(cb_blk["curve_keys"], scen, s0, s1, groups=cb_blk.get("curve_key_groups"))
-            sp_mat = self._mat_spread_shift(cb_blk["credit_keys"], scen, s0, s1, groups=cb_blk.get("credit_key_groups"))
-            v_rel = scen.vol_rel_shift[s0:s1]
-            v_sh = scen.vol_shift[s0:s1]
-            for j, item in enumerate(cb_blk["items"]):
-                idx = item["idx"]
+            cb_p = prep["callable"]
+            r_T = cb_p["r_T"]
+            sp_T = cb_p["sp_T"]
+            v_T = cb_p["v_T"]
+            for ug in cb_blk["uniq_items"]:
+                item = ug["item"]
+                members = ug["members"]
                 if item["empty"]:
-                    pv_mat[s0:s1, idx] = 0.0
+                    for idx_m, _ in members:
+                        dst_buf[:, idx_m] = 0.0
                     continue
-                vk = cb_blk["vol_keys"][j]
-                v_spec = scen.vol_shifts[vk][s0:s1] if (scen.vol_shifts and vk in scen.vol_shifts) else 0.0
-                v_tot = item["sigma"] * v_rel + v_sh + v_spec
-                if item["sigma"] + np.min(v_tot) < 1e-8:
-                    v_tot = np.maximum(1e-8 - item["sigma"], v_tot)
-                px_vec = hw1f_bond_scenarios_batch(
-                    item["t_grid"], item["dfs_grid"], item["cf_grid"],
-                    item["call_active"], item["call_dirty"],
-                    item["put_active"], item["put_dirty"],
-                    item["mean_reversion"], item["sigma"], item["oas"],
-                    np.ascontiguousarray(r_mat[:, j], dtype=np.float64),
-                    np.ascontiguousarray(sp_mat[:, j], dtype=np.float64),
-                    np.ascontiguousarray(v_tot, dtype=np.float64),
-                )
-                pv_mat[s0:s1, idx] = px_vec * item["qty"]
+                r_row = r_T[ug["r_gid"], ls0:ls1]
+                sp_row = sp_T[ug["sp_gid"], ls0:ls1]
+                v_row = v_T[ug["v_gid"], ls0:ls1]
+                if len(members) == 1:
+                    idx_m, qty_m = members[0]
+                    hw1f_bond_scenarios_batch(
+                        item["t_grid"], item["dfs_grid"], item["cf_grid"],
+                        item["call_active"], item["call_dirty"],
+                        item["put_active"], item["put_dirty"],
+                        item["mean_reversion"], item["sigma"], item["oas"],
+                        r_row, sp_row, v_row, qty_m, dst_buf, idx_m,
+                    )
+                else:
+                    px_vec = hw1f_bond_scenarios_batch(
+                        item["t_grid"], item["dfs_grid"], item["cf_grid"],
+                        item["call_active"], item["call_dirty"],
+                        item["put_active"], item["put_dirty"],
+                        item["mean_reversion"], item["sigma"], item["oas"],
+                        r_row, sp_row, v_row,
+                    )
+                    for idx_m, qty_m in members:
+                        dst_buf[:, idx_m] = px_vec * qty_m
 
         if self.di1_soa is not None:
             d = self.di1_soa
