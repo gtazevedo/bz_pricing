@@ -8,6 +8,14 @@ from libc.stdlib cimport malloc, free
 import numpy as np
 cimport numpy as np
 
+from bz_pricing.core._batch_utils cimport (
+    _as_contig_f64,
+    _as_contig_i32,
+    _prepare_dedup_views,
+    _scatter_dedup_row_c,
+    _validate_ext_buf_and_cols,
+)
+
 
 cpdef double pu_di1(double rate, int du, bint round_2=True) noexcept nogil:
     """PU teórico do contrato futuro de DI1 (base 252 DU, face R$ 100.000)."""
@@ -400,22 +408,11 @@ cpdef np.ndarray price_di1_scenarios_batch(
     cdef double[:, :] out_v
     cdef const int[:] col_idx_c
     cdef const int *col_idx_ptr = NULL
-    cdef Py_ssize_t ci, n_cols_out
 
     if use_ext_buf:
-        n_cols_out = out_mat_buf.shape[1]
-        if out_mat_buf.shape[0] < n_scen:
-            raise ValueError("Buffer de saída insuficiente em price_di1_scenarios_batch.")
-        if use_col_idx:
-            if col_indices.shape[0] != n_inst:
-                raise ValueError("col_indices deve ter tamanho igual a n_inst.")
-            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
-            for ci in range(n_inst):
-                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
-                    raise IndexError("col_indices fora dos limites do buffer de saída.")
-            col_idx_ptr = &col_idx_c[0] if n_inst > 0 else NULL
-        elif n_cols_out < n_inst:
-            raise ValueError("Buffer de saída insuficiente em price_di1_scenarios_batch.")
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_di1_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
         out_v = out_mat_buf
         if n_scen == 0 or n_inst == 0:
             return np.asarray(out_mat_buf)
@@ -426,23 +423,18 @@ cpdef np.ndarray price_di1_scenarios_batch(
         out_v = out_mat
 
     cdef bint has_r_idx = r_col_idx is not None
-    cdef const int[:] r_idx_c = (r_col_idx if r_col_idx.is_c_contig() else np.ascontiguousarray(r_col_idx, dtype=np.int32)) if has_r_idx else None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
     cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const double[:] qty_c = _as_contig_f64(qty)
+    cdef const double *qty_ptr = &qty_c[0]
 
-    cdef bint use_dedup = False
-    cdef Py_ssize_t n_ub = 0, b_i, n_eval
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
     cdef const int[:] ub_c
     cdef const int[:] i2u_c
-    cdef const int *ub_ptr = NULL
-    cdef const int *i2u_ptr = NULL
-    if uniq_inst_indices is not None and inst_to_uniq is not None:
-        n_ub = uniq_inst_indices.shape[0]
-        if 0 < n_ub < n_inst and inst_to_uniq.shape[0] == n_inst:
-            ub_c = uniq_inst_indices if uniq_inst_indices.is_c_contig() else np.ascontiguousarray(uniq_inst_indices, dtype=np.int32)
-            i2u_c = inst_to_uniq if inst_to_uniq.is_c_contig() else np.ascontiguousarray(inst_to_uniq, dtype=np.int32)
-            ub_ptr = &ub_c[0]
-            i2u_ptr = &i2u_c[0]
-            use_dedup = True
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
 
     cdef double stack_tau[256]
     cdef double stack_upx[256]
@@ -475,14 +467,9 @@ cpdef np.ndarray price_di1_scenarios_batch(
                 if use_dedup:
                     uniq_px[b_i] = pu
                 else:
-                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = pu * qty[j]
+                    out_v[s, col_idx_ptr[j] if use_col_idx else j] = pu * qty_ptr[j]
             if use_dedup:
-                if use_col_idx:
-                    for j in range(n_inst):
-                        out_v[s, col_idx_ptr[j]] = uniq_px[i2u_ptr[j]] * qty[j]
-                else:
-                    for j in range(n_inst):
-                        out_v[s, j] = uniq_px[i2u_ptr[j]] * qty[j]
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_px, i2u_ptr, qty_ptr, use_col_idx, col_idx_ptr)
     if n_inst > 256:
         free(tau_arr); free(uniq_px)
     return np.asarray(out_mat_buf) if use_ext_buf else out_mat
@@ -516,22 +503,11 @@ cpdef np.ndarray price_sofr_futures_scenarios_batch(
     cdef double[:, :] out_v
     cdef const int[:] col_idx_c
     cdef const int *col_idx_ptr = NULL
-    cdef Py_ssize_t ci, n_cols_out
 
     if use_ext_buf:
-        n_cols_out = out_mat_buf.shape[1]
-        if out_mat_buf.shape[0] < n_scen:
-            raise ValueError("Buffer de saída insuficiente em price_sofr_futures_scenarios_batch.")
-        if use_col_idx:
-            if col_indices.shape[0] != n_inst:
-                raise ValueError("col_indices deve ter tamanho igual a n_inst.")
-            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
-            for ci in range(n_inst):
-                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
-                    raise IndexError("col_indices fora dos limites do buffer de saída.")
-            col_idx_ptr = &col_idx_c[0] if n_inst > 0 else NULL
-        elif n_cols_out < n_inst:
-            raise ValueError("Buffer de saída insuficiente em price_sofr_futures_scenarios_batch.")
+        col_idx_c = _validate_ext_buf_and_cols(out_mat_buf, col_indices, n_scen, n_inst, "price_sofr_futures_scenarios_batch")
+        if use_col_idx and n_inst > 0:
+            col_idx_ptr = &col_idx_c[0]
         out_v = out_mat_buf
         if n_scen == 0 or n_inst == 0:
             return np.asarray(out_mat_buf)
@@ -542,23 +518,16 @@ cpdef np.ndarray price_sofr_futures_scenarios_batch(
         out_v = out_mat
 
     cdef bint has_r_idx = r_col_idx is not None
-    cdef const int[:] r_idx_c = (r_col_idx if r_col_idx.is_c_contig() else np.ascontiguousarray(r_col_idx, dtype=np.int32)) if has_r_idx else None
+    cdef const int[:] r_idx_c = _as_contig_i32(r_col_idx) if has_r_idx else None
     cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
 
-    cdef bint use_dedup = False
-    cdef Py_ssize_t n_ub = 0, b_i, n_eval
+    cdef bint use_dedup
+    cdef Py_ssize_t n_ub, b_i, n_eval
     cdef const int[:] ub_c
     cdef const int[:] i2u_c
-    cdef const int *ub_ptr = NULL
-    cdef const int *i2u_ptr = NULL
-    if uniq_inst_indices is not None and inst_to_uniq is not None:
-        n_ub = uniq_inst_indices.shape[0]
-        if 0 < n_ub < n_inst and inst_to_uniq.shape[0] == n_inst:
-            ub_c = uniq_inst_indices if uniq_inst_indices.is_c_contig() else np.ascontiguousarray(uniq_inst_indices, dtype=np.int32)
-            i2u_c = inst_to_uniq if inst_to_uniq.is_c_contig() else np.ascontiguousarray(inst_to_uniq, dtype=np.int32)
-            ub_ptr = &ub_c[0]
-            i2u_ptr = &i2u_c[0]
-            use_dedup = True
+    use_dedup, n_ub, ub_c, i2u_c = _prepare_dedup_views(uniq_inst_indices, inst_to_uniq, n_inst)
+    cdef const int *ub_ptr = &ub_c[0] if use_dedup else NULL
+    cdef const int *i2u_ptr = &i2u_c[0] if use_dedup else NULL
 
     cdef double stack_tau[256]
     cdef double stack_inv_tau[256]
@@ -639,12 +608,7 @@ cpdef np.ndarray price_sofr_futures_scenarios_batch(
                 else:
                     out_v[s, col_idx_ptr[j] if use_col_idx else j] = fut_px * scale_arr[j]
             if use_dedup:
-                if use_col_idx:
-                    for j in range(n_inst):
-                        out_v[s, col_idx_ptr[j]] = uniq_px[i2u_ptr[j]] * scale_arr[j]
-                else:
-                    for j in range(n_inst):
-                        out_v[s, j] = uniq_px[i2u_ptr[j]] * scale_arr[j]
+                _scatter_dedup_row_c(out_v, s, n_inst, uniq_px, i2u_ptr, scale_arr, use_col_idx, col_idx_ptr)
 
     if n_inst > 256:
         free(tau_eff_arr); free(inv_tau_arr); free(base_ratio_arr)

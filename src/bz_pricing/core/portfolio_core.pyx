@@ -9,6 +9,13 @@ import numpy as np
 cimport numpy as np
 
 from bz_pricing.core.conventions cimport CONTINUOUS, EXPONENTIAL_B3, SIMPLE_LINEAR
+from bz_pricing.core._batch_utils cimport (
+    _as_contig_f64,
+    _as_contig_i32,
+    _prepare_dedup_views,
+    _scatter_dedup_row_sum_c,
+    _validate_ext_buf_and_cols,
+)
 from bz_pricing.core.discount cimport (
     apply_precision_c,
     apply_precision_inline_c,
@@ -194,8 +201,6 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
     cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
     cdef const int[:] col_idx_c
     cdef const int *col_idx_ptr = NULL
-    cdef Py_ssize_t n_cols_out = 0
-    cdef Py_ssize_t ci
     cdef np.ndarray[np.float64_t, ndim=2] out_mat
     cdef np.ndarray[np.float64_t, ndim=1] out_tot
     cdef double[:, :] out_v
@@ -205,19 +210,17 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
         raise ValueError("shift_group_ids é obrigatório quando shifts_by_group=True.")
 
     if use_ext_buf:
-        n_cols_out = out_mat_buf.shape[1]
-        if out_mat_buf.shape[0] < n_scen or out_tot_buf.shape[0] < n_scen:
+        if out_tot_buf.shape[0] < n_scen:
             raise ValueError("Buffers de saída insuficientes em price_cashflow_matrix_scenarios_csr.")
-        if use_col_idx:
-            if col_indices.shape[0] != n_bonds:
-                raise ValueError("col_indices deve ter tamanho igual ao número de títulos CSR.")
-            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
-            for ci in range(n_bonds):
-                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
-                    raise IndexError("col_indices fora dos limites do buffer de saída.")
-            col_idx_ptr = &col_idx_c[0] if n_bonds > 0 else NULL
-        elif n_cols_out < n_bonds:
-            raise ValueError("Buffers de saída insuficientes em price_cashflow_matrix_scenarios_csr.")
+        col_idx_c = _validate_ext_buf_and_cols(
+            out_mat_buf,
+            col_indices,
+            n_scen,
+            n_bonds,
+            "price_cashflow_matrix_scenarios_csr",
+        )
+        if use_col_idx and n_bonds > 0:
+            col_idx_ptr = &col_idx_c[0]
         out_v = out_mat_buf
         out_tot_v = out_tot_buf
         if n_scen == 0 or n_bonds == 0:
@@ -234,7 +237,7 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
     cdef const int[:] gid_c
     cdef const int *gid_ptr = NULL
     if has_gid and n_bonds > 0:
-        gid_c = shift_group_ids if shift_group_ids.is_c_contig() else np.ascontiguousarray(shift_group_ids, dtype=np.int32)
+        gid_c = _as_contig_i32(shift_group_ids)
         gid_ptr = &gid_c[0]
 
     cdef double *taus = <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
@@ -262,22 +265,23 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
     cdef Py_ssize_t n_ub = 0
     cdef const int[:] ub_c
     cdef const int[:] b2u_c
+    cdef const double[:] qty_c
     cdef const int *ub_idx_ptr = NULL
     cdef const int *b2u_ptr = NULL
+    cdef const double *qty_ptr = NULL
     cdef double *uniq_pu = NULL
 
-    if (not has_flow_sh) and (uniq_bond_indices is not None) and (bond_to_uniq is not None):
-        n_ub = uniq_bond_indices.shape[0]
-        if 0 < n_ub < n_bonds and bond_to_uniq.shape[0] == n_bonds:
-            ub_c = uniq_bond_indices if uniq_bond_indices.is_c_contig() else np.ascontiguousarray(uniq_bond_indices, dtype=np.int32)
-            b2u_c = bond_to_uniq if bond_to_uniq.is_c_contig() else np.ascontiguousarray(bond_to_uniq, dtype=np.int32)
+    if not has_flow_sh:
+        use_bond_dedup, n_ub, ub_c, b2u_c = _prepare_dedup_views(uniq_bond_indices, bond_to_uniq, n_bonds)
+        if use_bond_dedup:
             uniq_pu = <double *>malloc(n_ub * sizeof(double))
             if uniq_pu == NULL:
                 free(taus)
                 raise MemoryError("Falha ao alocar uniq_pu no kernel matricial CSR.")
-            use_bond_dedup = True
+            qty_c = _as_contig_f64(quantities)
             ub_idx_ptr = &ub_c[0]
             b2u_ptr = &b2u_c[0]
+            qty_ptr = &qty_c[0]
 
     n_eval_bonds = n_ub if use_bond_dedup else n_bonds
 
@@ -519,16 +523,9 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
                     scen_sum += pv_pos
 
             if use_bond_dedup:
-                if use_col_idx:
-                    for k in range(n_bonds):
-                        pv_pos = uniq_pu[b2u_ptr[k]] * quantities[k]
-                        out_v[s, col_idx_ptr[k]] = pv_pos
-                        scen_sum += pv_pos
-                else:
-                    for k in range(n_bonds):
-                        pv_pos = uniq_pu[b2u_ptr[k]] * quantities[k]
-                        out_v[s, k] = pv_pos
-                        scen_sum += pv_pos
+                scen_sum = _scatter_dedup_row_sum_c(
+                    out_v, s, n_bonds, uniq_pu, b2u_ptr, qty_ptr, use_col_idx, col_idx_ptr
+                )
             out_tot_v[s] = scen_sum
 
     if owns_dedup:
@@ -586,27 +583,23 @@ cpdef tuple reinterpolate_and_price_curve_scenarios_csr(
     cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
     cdef const int[:] col_idx_c
     cdef const int *col_idx_ptr = NULL
-    cdef Py_ssize_t n_cols_out = 0
-    cdef Py_ssize_t ci
     cdef np.ndarray[np.float64_t, ndim=2] out_mat
     cdef np.ndarray[np.float64_t, ndim=1] out_tot
     cdef double[:, :] out_v
     cdef double[:] out_tot_v
 
     if use_ext_buf:
-        n_cols_out = out_mat_buf.shape[1]
-        if out_mat_buf.shape[0] < n_scen or out_tot_buf.shape[0] < n_scen:
+        if out_tot_buf.shape[0] < n_scen:
             raise ValueError("Buffers de saída insuficientes em reinterpolate_and_price_curve_scenarios_csr.")
-        if use_col_idx:
-            if col_indices.shape[0] != n_bonds:
-                raise ValueError("col_indices deve ter tamanho igual ao número de títulos CSR.")
-            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
-            for ci in range(n_bonds):
-                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
-                    raise IndexError("col_indices fora dos limites do buffer de saída.")
-            col_idx_ptr = &col_idx_c[0] if n_bonds > 0 else NULL
-        elif n_cols_out < n_bonds:
-            raise ValueError("Buffers de saída insuficientes em reinterpolate_and_price_curve_scenarios_csr.")
+        col_idx_c = _validate_ext_buf_and_cols(
+            out_mat_buf,
+            col_indices,
+            n_scen,
+            n_bonds,
+            "reinterpolate_and_price_curve_scenarios_csr",
+        )
+        if use_col_idx and n_bonds > 0:
+            col_idx_ptr = &col_idx_c[0]
         out_v = out_mat_buf
         out_tot_v = out_tot_buf
         if n_scen == 0 or n_bonds == 0:
@@ -620,7 +613,7 @@ cpdef tuple reinterpolate_and_price_curve_scenarios_csr(
         out_tot_v = out_tot
 
     cdef bint has_t_sec = (t_sec_nodes is not None)
-    cdef const double[::1] t_sec_c = (t_sec_nodes if t_sec_nodes.is_c_contig() else np.ascontiguousarray(t_sec_nodes, dtype=np.float64)) if has_t_sec else None
+    cdef const double[:] t_sec_c = _as_contig_f64(t_sec_nodes) if has_t_sec else None
     cdef const double *t_nodes_ptr = &t_nodes[0] if n_nodes > 0 else NULL
     cdef const double *t_sec_ptr = &t_sec_c[0] if (has_t_sec and n_nodes > 0) else NULL
 
@@ -668,22 +661,23 @@ cpdef tuple reinterpolate_and_price_curve_scenarios_csr(
     cdef Py_ssize_t n_ub = 0, b_i, n_eval_bonds
     cdef const int[:] ub_c
     cdef const int[:] b2u_c
+    cdef const double[:] qty_c
     cdef const int *ub_idx_ptr = NULL
     cdef const int *b2u_ptr = NULL
+    cdef const double *qty_ptr = NULL
     cdef double *uniq_pu = NULL
 
-    if (not has_extra) and (uniq_bond_indices is not None) and (bond_to_uniq is not None):
-        n_ub = uniq_bond_indices.shape[0]
-        if 0 < n_ub < n_bonds and bond_to_uniq.shape[0] == n_bonds:
-            ub_c = uniq_bond_indices if uniq_bond_indices.is_c_contig() else np.ascontiguousarray(uniq_bond_indices, dtype=np.int32)
-            b2u_c = bond_to_uniq if bond_to_uniq.is_c_contig() else np.ascontiguousarray(bond_to_uniq, dtype=np.int32)
+    if not has_extra:
+        use_bond_dedup, n_ub, ub_c, b2u_c = _prepare_dedup_views(uniq_bond_indices, bond_to_uniq, n_bonds)
+        if use_bond_dedup:
             uniq_pu = <double *>malloc(n_ub * sizeof(double))
             if uniq_pu == NULL:
                 if owns_flow_map and own_flow_to_uniq != NULL: free(own_flow_to_uniq)
                 raise MemoryError("Falha ao alocar uniq_pu para reinterpolação CSR.")
-            use_bond_dedup = True
+            qty_c = _as_contig_f64(quantities)
             ub_idx_ptr = &ub_c[0]
             b2u_ptr = &b2u_c[0]
+            qty_ptr = &qty_c[0]
 
     n_eval_bonds = n_ub if use_bond_dedup else n_bonds
 
@@ -848,16 +842,9 @@ cpdef tuple reinterpolate_and_price_curve_scenarios_csr(
                     scen_sum += pv_pos
 
             if use_bond_dedup:
-                if use_col_idx:
-                    for k in range(n_bonds):
-                        pv_pos = uniq_pu[b2u_ptr[k]] * quantities[k]
-                        out_v[s, col_idx_ptr[k]] = pv_pos
-                        scen_sum += pv_pos
-                else:
-                    for k in range(n_bonds):
-                        pv_pos = uniq_pu[b2u_ptr[k]] * quantities[k]
-                        out_v[s, k] = pv_pos
-                        scen_sum += pv_pos
+                scen_sum = _scatter_dedup_row_sum_c(
+                    out_v, s, n_bonds, uniq_pu, b2u_ptr, qty_ptr, use_col_idx, col_idx_ptr
+                )
             out_tot_v[s] = scen_sum
 
     if owns_flow_map and own_flow_to_uniq != NULL:

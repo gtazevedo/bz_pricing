@@ -27,6 +27,7 @@ from bz_pricing.core.interpolators import (
 from bz_pricing.core.options_core import (
     price_bachelier_scenarios_batch,
     price_black76_scenarios_batch,
+    price_capfloor_scenarios_batch,
     price_options_scenarios_batch,
 )
 from bz_pricing.core.portfolio_core import (
@@ -700,3 +701,188 @@ def test_compiled_portfolio_base_pv_only_cache_and_american_parallel_parity():
     r4 = cp_am.stress_scenarios(scen, n_jobs=4, use_cache=False)
     np.testing.assert_allclose(r1["pv_matrix"], r4["pv_matrix"], atol=1e-12, rtol=1e-12)
     np.testing.assert_allclose(r1["base_pv"], r4["base_pv"], atol=1e-12, rtol=1e-12)
+
+
+def test_batch_utils_validation_and_non_contiguous_views():
+    """Garante validações de buffers/_batch_utils e paridade com fatias não contíguas `[::2]`."""
+    n_scen = 3
+    n_inst = 2
+
+    # --- 1) DI1: validação de buffers e paridade com views estrideadas ---
+    di_rates = np.array([0.11, 0.11], dtype=np.float64)
+    di_dus = np.array([252, 252], dtype=np.int32)
+    di_qty_contig = np.array([10.0, 25.0], dtype=np.float64)
+    di_qty_strided = np.array([10.0, 999.0, 25.0, 999.0], dtype=np.float64)[::2]
+    assert not di_qty_strided.flags.c_contiguous
+    di_shifts = np.array([[0.001, 0.002], [-0.002, 0.001], [0.0, -0.003]], dtype=np.float64)
+    r_idx_contig = np.array([0, 0], dtype=np.int32)
+    r_idx_strided = np.array([0, 99, 0, 99], dtype=np.int32)[::2]
+    u_idx_contig = np.array([0], dtype=np.int32)
+    u_idx_strided = np.array([0, 99], dtype=np.int32)[::2]
+    i2u_contig = np.array([0, 0], dtype=np.int32)
+    i2u_strided = np.array([0, 99, 0, 99], dtype=np.int32)[::2]
+    col_contig = np.array([1, 3], dtype=np.int32)
+    col_strided = np.array([1, 99, 3, 99], dtype=np.int32)[::2]
+
+    with pytest.raises(ValueError):
+        price_di1_scenarios_batch(
+            di_rates, di_dus, di_qty_contig, di_shifts,
+            out_mat_buf=np.empty((n_scen - 1, n_inst), dtype=np.float64),
+        )
+    with pytest.raises(ValueError):
+        price_di1_scenarios_batch(
+            di_rates, di_dus, di_qty_contig, di_shifts,
+            out_mat_buf=np.empty((n_scen, n_inst - 1), dtype=np.float64),
+        )
+    with pytest.raises(ValueError):
+        price_di1_scenarios_batch(
+            di_rates, di_dus, di_qty_contig, di_shifts,
+            col_indices=np.array([0], dtype=np.int32),
+            out_mat_buf=np.empty((n_scen, 4), dtype=np.float64),
+        )
+    with pytest.raises(IndexError):
+        price_di1_scenarios_batch(
+            di_rates, di_dus, di_qty_contig, di_shifts,
+            col_indices=np.array([-1, 0], dtype=np.int32),
+            out_mat_buf=np.empty((n_scen, 4), dtype=np.float64),
+        )
+    with pytest.raises(IndexError):
+        price_di1_scenarios_batch(
+            di_rates, di_dus, di_qty_contig, di_shifts,
+            col_indices=np.array([0, 4], dtype=np.int32),
+            out_mat_buf=np.empty((n_scen, 4), dtype=np.float64),
+        )
+
+    buf_di_ref = np.zeros((n_scen, 4), dtype=np.float64)
+    buf_di_str = np.zeros((n_scen, 4), dtype=np.float64)
+    price_di1_scenarios_batch(
+        di_rates, di_dus, di_qty_contig, di_shifts,
+        r_col_idx=r_idx_contig, uniq_inst_indices=u_idx_contig, inst_to_uniq=i2u_contig,
+        col_indices=col_contig, out_mat_buf=buf_di_ref,
+    )
+    price_di1_scenarios_batch(
+        di_rates, di_dus, di_qty_strided, di_shifts,
+        r_col_idx=r_idx_strided, uniq_inst_indices=u_idx_strided, inst_to_uniq=i2u_strided,
+        col_indices=col_strided, out_mat_buf=buf_di_str,
+    )
+    np.testing.assert_allclose(buf_di_str, buf_di_ref, rtol=0.0, atol=1e-12)
+
+    # --- 2) Opções BSM: validação de buffers e views estrideadas ---
+    is_call = np.array([1, 1], dtype=np.int32)
+    is_am = np.array([0, 0], dtype=np.int32)
+    opt_S = np.array([100.0, 100.0], dtype=np.float64)
+    opt_K = np.array([105.0, 105.0], dtype=np.float64)
+    opt_r = np.array([0.10, 0.10], dtype=np.float64)
+    opt_q = np.array([0.02, 0.02], dtype=np.float64)
+    opt_T = np.array([0.5, 0.5], dtype=np.float64)
+    opt_qty_contig = np.array([5.0, 12.0], dtype=np.float64)
+    opt_qty_strided = np.array([5.0, 999.0, 12.0, 999.0], dtype=np.float64)[::2]
+    sp_mat = np.array([[1.0, 1.0], [1.05, 0.95], [0.92, 1.08]], dtype=np.float64)
+    r_mat = np.array([[0.0, 0.01], [-0.01, 0.0], [0.02, -0.01]], dtype=np.float64)
+    v_mat = np.array([[0.25, 0.25], [0.30, 0.28], [0.22, 0.31]], dtype=np.float64)
+
+    with pytest.raises(IndexError):
+        price_options_scenarios_batch(
+            is_call, is_am, opt_S, opt_K, opt_r, opt_q, opt_T, opt_qty_contig,
+            sp_mat, r_mat, v_mat,
+            col_indices=np.array([0, 4], dtype=np.int32),
+            out_mat_buf=np.empty((n_scen, 4), dtype=np.float64),
+        )
+
+    buf_opt_ref = np.zeros((n_scen, 4), dtype=np.float64)
+    buf_opt_str = np.zeros((n_scen, 4), dtype=np.float64)
+    price_options_scenarios_batch(
+        is_call, is_am, opt_S, opt_K, opt_r, opt_q, opt_T, opt_qty_contig,
+        sp_mat, r_mat, v_mat,
+        r_col_idx=r_idx_contig, sp_col_idx=r_idx_contig, v_col_idx=r_idx_contig,
+        uniq_inst_indices=u_idx_contig, inst_to_uniq=i2u_contig,
+        col_indices=col_contig, out_mat_buf=buf_opt_ref,
+    )
+    price_options_scenarios_batch(
+        is_call, is_am, opt_S, opt_K, opt_r, opt_q, opt_T, opt_qty_strided,
+        sp_mat, r_mat, v_mat,
+        r_col_idx=r_idx_strided, sp_col_idx=r_idx_strided, v_col_idx=r_idx_strided,
+        uniq_inst_indices=u_idx_strided, inst_to_uniq=i2u_strided,
+        col_indices=col_strided, out_mat_buf=buf_opt_str,
+    )
+    np.testing.assert_allclose(buf_opt_str, buf_opt_ref, rtol=0.0, atol=1e-12)
+
+    # --- 3) Cap/Floor CSR: validação de buffers e views estrideadas ---
+    cf_offsets = np.array([0, 2, 4], dtype=np.int32)
+    cf_is_call = np.array([1, 1], dtype=np.int32)
+    cf_F = np.array([0.11, 0.12, 0.11, 0.12], dtype=np.float64)
+    cf_K = np.array([0.10, 0.10, 0.10, 0.10], dtype=np.float64)
+    cf_df = np.array([0.95, 0.90, 0.95, 0.90], dtype=np.float64)
+    cf_tfix = np.array([0.5, 1.0, 0.5, 1.0], dtype=np.float64)
+    cf_scale = np.array([100.0, 100.0, 100.0, 100.0], dtype=np.float64)
+    cf_bvol = np.array([0.20, 0.22, 0.20, 0.22], dtype=np.float64)
+    cf_vadd = np.array([[0.01, -0.01], [0.02, 0.0], [-0.01, 0.01]], dtype=np.float64)
+    cf_vrel = np.array([0.0, 0.1, -0.05], dtype=np.float64)
+
+    with pytest.raises(ValueError):
+        price_capfloor_scenarios_batch(
+            cf_offsets, cf_is_call, cf_F, cf_K, cf_df, cf_tfix, cf_scale, cf_bvol, opt_qty_contig,
+            r_mat, cf_vadd, cf_vrel,
+            out_mat_buf=np.empty((n_scen - 1, n_inst), dtype=np.float64),
+        )
+
+    buf_cf_ref = np.zeros((n_scen, 4), dtype=np.float64)
+    buf_cf_str = np.zeros((n_scen, 4), dtype=np.float64)
+    price_capfloor_scenarios_batch(
+        cf_offsets, cf_is_call, cf_F, cf_K, cf_df, cf_tfix, cf_scale, cf_bvol, opt_qty_contig,
+        r_mat, cf_vadd, cf_vrel,
+        r_col_idx=r_idx_contig, v_col_idx=r_idx_contig,
+        uniq_inst_indices=u_idx_contig, inst_to_uniq=i2u_contig,
+        col_indices=col_contig, out_mat_buf=buf_cf_ref,
+    )
+    price_capfloor_scenarios_batch(
+        cf_offsets, cf_is_call, cf_F, cf_K, cf_df, cf_tfix, cf_scale, cf_bvol, opt_qty_strided,
+        r_mat, cf_vadd, cf_vrel,
+        r_col_idx=r_idx_strided, v_col_idx=r_idx_strided,
+        uniq_inst_indices=u_idx_strided, inst_to_uniq=i2u_strided,
+        col_indices=col_strided, out_mat_buf=buf_cf_str,
+    )
+    np.testing.assert_allclose(buf_cf_str, buf_cf_ref, rtol=0.0, atol=1e-12)
+
+    # --- 4) CSR Renda Fixa: validação de out_tot_buf, col_indices e soma por linha ---
+    b_off = np.array([0, 1, 2], dtype=np.int32)
+    b_t = np.array([252.0, 252.0], dtype=np.float64)
+    b_cf = np.array([1000.0, 1000.0], dtype=np.float64)
+    b_r = np.array([0.11, 0.11], dtype=np.float64)
+    b_base = np.array([252.0, 252.0], dtype=np.float64)
+    b_comp = np.array([1, 1], dtype=np.int32)
+    b_freq = np.array([1, 1], dtype=np.int32)
+    b_dftr = np.array([-1, -1], dtype=np.int32)
+    b_fltr = np.array([-1, -1], dtype=np.int32)
+    b_flis = np.array([0, 0], dtype=np.int32)
+    b_pvtr = np.array([-1, -1], dtype=np.int32)
+    b_sh = np.array([[0.0, 0.0], [0.01, 0.01], [-0.01, -0.01]], dtype=np.float64)
+
+    with pytest.raises(ValueError):
+        price_cashflow_matrix_scenarios_csr(
+            b_off, b_t, b_cf, b_r, b_base, b_comp, b_freq, b_dftr, b_fltr, b_flis, b_pvtr,
+            opt_qty_contig, b_sh,
+            out_mat_buf=np.empty((n_scen, 4), dtype=np.float64),
+            out_tot_buf=np.empty(n_scen - 1, dtype=np.float64),
+        )
+
+    buf_fi_ref = np.zeros((n_scen, 4), dtype=np.float64)
+    tot_fi_ref = np.zeros(n_scen, dtype=np.float64)
+    buf_fi_str = np.zeros((n_scen, 4), dtype=np.float64)
+    tot_fi_str = np.zeros(n_scen, dtype=np.float64)
+
+    price_cashflow_matrix_scenarios_csr(
+        b_off, b_t, b_cf, b_r, b_base, b_comp, b_freq, b_dftr, b_fltr, b_flis, b_pvtr,
+        opt_qty_contig, b_sh,
+        uniq_bond_indices=u_idx_contig, bond_to_uniq=i2u_contig,
+        out_mat_buf=buf_fi_ref, out_tot_buf=tot_fi_ref, col_indices=col_contig,
+    )
+    price_cashflow_matrix_scenarios_csr(
+        b_off, b_t, b_cf, b_r, b_base, b_comp, b_freq, b_dftr, b_fltr, b_flis, b_pvtr,
+        opt_qty_strided, b_sh,
+        uniq_bond_indices=u_idx_strided, bond_to_uniq=i2u_strided,
+        out_mat_buf=buf_fi_str, out_tot_buf=tot_fi_str, col_indices=col_strided,
+    )
+    np.testing.assert_allclose(buf_fi_str, buf_fi_ref, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(tot_fi_str, tot_fi_ref, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(tot_fi_str, buf_fi_str.sum(axis=1), rtol=0.0, atol=1e-12)
