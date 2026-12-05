@@ -317,3 +317,100 @@ def test_scenarios_from_shocks_single_pass_and_multiasset_distinct_parity():
     crv_cds = SimpleCurve(np.array([90.0, 365.0, 1095.0, 1825.0]), np.array([0.04, 0.043, 0.046, 0.048]), LogLinearDiscountInterpolator())
     p_cds = cds.price(base_dt, crv_cds, 0.015)
     assert np.isfinite(p_cds)
+
+
+def test_cds_isda_compact_dedup_multipillar_and_overlap_parity():
+    from bz_pricing.core.credit_core import cds_legs_isda, price_cds_batch, price_cds_scenarios_batch
+    from bz_pricing.instruments.credit import HazardRateCurve
+
+    disc_t = np.array([0.25, 1.0, 3.0, 5.0], dtype=np.float64)
+    disc_df = np.exp(-np.array([0.04, 0.043, 0.045, 0.047]) * disc_t)
+    hz_t = np.array([1.0, 3.0, 5.0], dtype=np.float64)
+    hz_l = np.array([0.014, 0.020, 0.026], dtype=np.float64)
+
+    # Cronograma sobreposto força o caminho de fallback não fundido
+    ov_s = np.array([0.0, 0.20, 0.45, 0.70], dtype=np.float64)
+    ov_e = np.array([0.25, 0.50, 0.75, 1.00], dtype=np.float64)
+    ov_a = np.full(4, 0.253)
+    res_ov = cds_legs_isda(ov_s, ov_e, ov_a, disc_t, disc_df, hz_t, hz_l, 0.0, 1.0, 0.01, 1e6, 0.01, 0.4, 0.02, 0.001, True, True)
+    assert all(np.isfinite(v) for v in res_ov)
+
+    base_dt = datetime.date(2024, 6, 15)
+    crv_usd = SimpleCurve(disc_t * 365.0, np.array([0.04, 0.043, 0.045, 0.047]), LogLinearDiscountInterpolator())
+    hz_mp = HazardRateCurve([365, 1095, 1825], hz_l, recovery_rate=0.40, day_count="ACT/365")
+
+    # Carteira mista com duplicatas (buy/sell) e curva multi-pilar
+    pos = [
+        {"ticker": "C0", "instrument": CDS.from_tenor("C0", base_dt, tenor_years=5.0, running_coupon=0.01, side="BUY_PROTECTION"), "discount_curve": crv_usd, "spread": 0.016, "quantity": 2.0, "curve_key": "USD", "credit_key": "CDX"},
+        {"ticker": "C1", "instrument": CDS.from_tenor("C1", base_dt, tenor_years=5.0, running_coupon=0.01, side="SELL_PROTECTION"), "discount_curve": crv_usd, "spread": 0.016, "quantity": 3.0, "curve_key": "USD", "credit_key": "CDX"},
+        {"ticker": "C2", "instrument": CDS.from_tenor("C2", base_dt, tenor_years=5.0, running_coupon=0.01, side="BUY_PROTECTION"), "discount_curve": crv_usd, "hazard_curve": hz_mp, "quantity": 1.5, "curve_key": "USD", "credit_key": "ISS"},
+    ]
+    cp = PortfolioPricer.compile(pos, base_dt)
+    rng = np.random.default_rng(11)
+    m = 30
+    scen = ScenarioSet(
+        names=[f"S_{s}" for s in range(m)],
+        rate_shift=rng.normal(0.0, 0.003, m),
+        spread_shift=rng.normal(0.0, 0.002, m),
+        spread_shifts={"ISS": rng.normal(0.0, 0.004, m)},
+        recovery_shift=rng.normal(0.0, 0.04, m),
+    )
+    res_1 = cp.stress_scenarios(scen, n_jobs=1)
+    res_4 = cp.stress_scenarios(scen, n_jobs=4)
+    np.testing.assert_allclose(res_1["pv_matrix"], res_4["pv_matrix"], atol=1e-12, rtol=1e-12)
+    # C0 e C1 possuem mesmo spread e nominal unitário: razão de PV deve ser -3/2 exatamente
+    np.testing.assert_allclose(res_1["pv_matrix"][:, 1], -1.5 * res_1["pv_matrix"][:, 0], atol=1e-11, rtol=1e-12)
+
+    # Verifica convergência exata do deslocamento paralelo no par spread multi-pilar
+    cs = cp.cds_soa
+    base_res = price_cds_batch(
+        cs["notional_eff"][2:3], cs["running_coupon"][2:3], cs["recovery_rate"][2:3], cs["side_sign"][2:3],
+        cs["t_prot_start"][2:3], cs["t_prot_end"][2:3], cs["t_settle"][2:3], cs["acc_alpha"][2:3], cs["base_par_spread"][2:3],
+        cs["accrued_on_default"][2:3], cs["half_day_bias"][2:3],
+        np.array([0, cs["sched_offsets"][3] - cs["sched_offsets"][2]], dtype=np.int32),
+        cs["sched_t_start"][cs["sched_offsets"][2]:cs["sched_offsets"][3]],
+        cs["sched_t_end"][cs["sched_offsets"][2]:cs["sched_offsets"][3]],
+        cs["sched_alpha"][cs["sched_offsets"][2]:cs["sched_offsets"][3]],
+        np.array([0, cs["df_offsets"][3] - cs["df_offsets"][2]], dtype=np.int32),
+        cs["df_t_grid"][cs["df_offsets"][2]:cs["df_offsets"][3]],
+        cs["df_vals"][cs["df_offsets"][2]:cs["df_offsets"][3]],
+        np.array([0, cs["hz_offsets"][3] - cs["hz_offsets"][2]], dtype=np.int32),
+        cs["hz_t_nodes"][cs["hz_offsets"][2]:cs["hz_offsets"][3]],
+        cs["hz_lambdas"][cs["hz_offsets"][2]:cs["hz_offsets"][3]],
+        np.array([0.0]), np.array([0.0]), np.array([0.0]), False,
+    )
+    sh_res = price_cds_batch(
+        cs["notional_eff"][2:3], cs["running_coupon"][2:3], cs["recovery_rate"][2:3], cs["side_sign"][2:3],
+        cs["t_prot_start"][2:3], cs["t_prot_end"][2:3], cs["t_settle"][2:3], cs["acc_alpha"][2:3], cs["base_par_spread"][2:3],
+        cs["accrued_on_default"][2:3], cs["half_day_bias"][2:3],
+        np.array([0, cs["sched_offsets"][3] - cs["sched_offsets"][2]], dtype=np.int32),
+        cs["sched_t_start"][cs["sched_offsets"][2]:cs["sched_offsets"][3]],
+        cs["sched_t_end"][cs["sched_offsets"][2]:cs["sched_offsets"][3]],
+        cs["sched_alpha"][cs["sched_offsets"][2]:cs["sched_offsets"][3]],
+        np.array([0, cs["df_offsets"][3] - cs["df_offsets"][2]], dtype=np.int32),
+        cs["df_t_grid"][cs["df_offsets"][2]:cs["df_offsets"][3]],
+        cs["df_vals"][cs["df_offsets"][2]:cs["df_offsets"][3]],
+        np.array([0, cs["hz_offsets"][3] - cs["hz_offsets"][2]], dtype=np.int32),
+        cs["hz_t_nodes"][cs["hz_offsets"][2]:cs["hz_offsets"][3]],
+        cs["hz_lambdas"][cs["hz_offsets"][2]:cs["hz_offsets"][3]],
+        np.array([0.0]), np.array([0.0045]), np.array([0.0]), False,
+    )
+    assert abs((sh_res[5][0] - base_res[5][0]) - 0.0045) < 1e-11
+
+    # Chamada direta sem índices compactos vs com índices compactos + buffer externo
+    r_full = PortfolioPricer._expand_matrix_like if hasattr(PortfolioPricer, "_expand_matrix_like") else None
+    del r_full
+    r_f = np.repeat(scen.rate_shift[:, None], 3, axis=1)
+    sp_f = np.column_stack([scen.spread_shift, scen.spread_shift, scen.spread_shift + scen.spread_shifts["ISS"]])
+    rec_f = np.repeat(scen.recovery_shift[:, None], 3, axis=1)
+    ref_m, ref_t = price_cds_scenarios_batch(
+        cs["notional_eff"], cs["qty"], cs["running_coupon"], cs["recovery_rate"], cs["side_sign"],
+        cs["t_prot_start"], cs["t_prot_end"], cs["t_settle"], cs["acc_alpha"], cs["base_par_spread"],
+        cs["accrued_on_default"], cs["half_day_bias"],
+        cs["sched_offsets"], cs["sched_t_start"], cs["sched_t_end"], cs["sched_alpha"],
+        cs["df_offsets"], cs["df_t_grid"], cs["df_vals"],
+        cs["hz_offsets"], cs["hz_t_nodes"], cs["hz_lambdas"],
+        r_f, sp_f, rec_f,
+    )
+    np.testing.assert_allclose(res_1["pv_matrix"], ref_m, atol=1e-12, rtol=1e-12)
+    np.testing.assert_allclose(res_1["total_pv_by_scenario"], ref_t, atol=1e-11, rtol=1e-12)

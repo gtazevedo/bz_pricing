@@ -1246,6 +1246,10 @@ class CompiledPortfolio:
                 u_vl, vl_idx = _factor_unique_mapping(vl_items)
                 blk["u_vol_specs"] = u_vl
                 blk["vol_col_idx"] = vl_idx
+        if blk.get("credit_keys") is not None:
+            u_cr, cr_idx = _factor_unique_mapping(blk["credit_keys"])
+            blk["u_credit_keys"] = u_cr
+            blk["credit_col_idx"] = cr_idx
 
     def _init_soa_templates(self) -> None:
         if self.di1_soa is not None:
@@ -1330,6 +1334,38 @@ class CompiledPortfolio:
                     ),
                 )
                 blk["uniq_inst_indices"], blk["inst_to_uniq"] = u_i, i2u
+        if self.cds_soa is not None:
+            cs = self.cds_soa
+            n_cs = len(cs["indices"])
+            cs["rec_col_idx"] = np.zeros(n_cs, dtype=np.int32)
+            sc_off = cs["sched_offsets"]
+            df_off = cs["df_offsets"]
+            hz_off = cs["hz_offsets"]
+            u_i, i2u = _dedup_rows_by_signature(
+                n_cs,
+                lambda j: (
+                    cs["curve_keys"][j],
+                    cs["credit_keys"][j],
+                    float(cs["notional_eff"][j]),
+                    float(cs["running_coupon"][j]),
+                    float(cs["recovery_rate"][j]),
+                    float(cs["t_prot_start"][j]),
+                    float(cs["t_prot_end"][j]),
+                    float(cs["t_settle"][j]),
+                    float(cs["acc_alpha"][j]),
+                    float(cs["base_par_spread"][j]),
+                    int(cs["accrued_on_default"][j]),
+                    int(cs["half_day_bias"][j]),
+                    cs["sched_t_start"][int(sc_off[j]):int(sc_off[j + 1])].tobytes(),
+                    cs["sched_t_end"][int(sc_off[j]):int(sc_off[j + 1])].tobytes(),
+                    cs["sched_alpha"][int(sc_off[j]):int(sc_off[j + 1])].tobytes(),
+                    cs["df_t_grid"][int(df_off[j]):int(df_off[j + 1])].tobytes(),
+                    cs["df_vals"][int(df_off[j]):int(df_off[j + 1])].tobytes(),
+                    cs["hz_t_nodes"][int(hz_off[j]):int(hz_off[j + 1])].tobytes(),
+                    cs["hz_lambdas"][int(hz_off[j]):int(hz_off[j + 1])].tobytes(),
+                ),
+            )
+            cs["uniq_inst_indices"], cs["inst_to_uniq"] = u_i, i2u
 
     @staticmethod
     def _coerce_shock(rate_shift: float, shock: Optional[Union[MarketShock, Dict[str, Any]]]) -> MarketShock:
@@ -1910,8 +1946,32 @@ class CompiledPortfolio:
         np.maximum(mat, 1e-6, out=mat)
         return mat
 
+    @staticmethod
+    def _mat_spread_shift_compact(
+        u_credit_keys: Sequence[str],
+        scen: ScenarioSet,
+        s0: int,
+        s1: int,
+    ) -> np.ndarray:
+        c = s1 - s0
+        ng = len(u_credit_keys)
+        mat = np.broadcast_to(scen.spread_shift[s0:s1, None], (c, ng)).copy()
+        if scen.spread_shifts:
+            sp_map = scen.spread_shifts
+            for g_i, ck in enumerate(u_credit_keys):
+                if ck in sp_map:
+                    mat[:, g_i] += sp_map[ck][s0:s1]
+        return np.ascontiguousarray(mat, dtype=np.float64)
+
     def _prepare_soa_scenario_matrices(self, scen: ScenarioSet, s0: int, s1: int) -> Dict[str, Any]:
         prep: Dict[str, Any] = {}
+        if self.cds_soa is not None:
+            cs = self.cds_soa
+            prep["cds"] = {
+                "r": self._mat_rate_shift_compact(cs["u_curve_keys"], scen, s0, s1),
+                "sp": self._mat_spread_shift_compact(cs["u_credit_keys"], scen, s0, s1),
+                "rec": np.ascontiguousarray(scen.recovery_shift[s0:s1, None], dtype=np.float64),
+            }
         if self.di1_soa is not None:
             d = self.di1_soa
             prep["di1"] = {"r": self._mat_rate_shift_compact(d["u_curve_keys"], scen, s0, s1)}
@@ -1958,21 +2018,22 @@ class CompiledPortfolio:
             prep = prepared
             ls0, ls1 = s0, s1
 
+        dst_buf = pv_mat[s0:s1, :]
         if self.cds_soa is not None:
             cs = self.cds_soa
-            r_mat = self._mat_rate_shift(cs["curve_keys"], scen, s0, s1, groups=cs.get("curve_key_groups"))
-            sp_mat = self._mat_spread_shift(cs["credit_keys"], scen, s0, s1, groups=cs.get("credit_key_groups"))
-            rec_mat = np.broadcast_to(scen.recovery_shift[s0:s1, None], (c, len(cs["indices"]))).copy()
-            cd_mat, _ = price_cds_scenarios_batch(
+            cp_ = prep["cds"]
+            price_cds_scenarios_batch(
                 cs["notional_eff"], cs["qty"], cs["running_coupon"], cs["recovery_rate"], cs["side_sign"],
                 cs["t_prot_start"], cs["t_prot_end"], cs["t_settle"], cs["acc_alpha"], cs["base_par_spread"],
                 cs["accrued_on_default"], cs["half_day_bias"],
                 cs["sched_offsets"], cs["sched_t_start"], cs["sched_t_end"], cs["sched_alpha"],
                 cs["df_offsets"], cs["df_t_grid"], cs["df_vals"],
                 cs["hz_offsets"], cs["hz_t_nodes"], cs["hz_lambdas"],
-                r_mat, sp_mat, np.ascontiguousarray(rec_mat, dtype=np.float64),
+                cp_["r"][ls0:ls1], cp_["sp"][ls0:ls1], cp_["rec"][ls0:ls1],
+                cs["curve_col_idx"], cs["credit_col_idx"], cs["rec_col_idx"],
+                cs.get("uniq_inst_indices"), cs.get("inst_to_uniq"),
+                cs["indices_i32"], dst_buf,
             )
-            pv_mat[s0:s1, cs["indices"]] = cd_mat
 
         if self.callable_soa is not None:
             cb_blk = self.callable_soa
@@ -2001,7 +2062,6 @@ class CompiledPortfolio:
                 )
                 pv_mat[s0:s1, idx] = px_vec * item["qty"]
 
-        dst_buf = pv_mat[s0:s1, :]
         if self.di1_soa is not None:
             d = self.di1_soa
             dp = prep["di1"]
@@ -2128,7 +2188,11 @@ class CompiledPortfolio:
 
         prepared = self._prepare_soa_scenario_matrices(scen, 0, m)
         non_fi_pos = self.n_positions - (len(self.fi_indices) if self.fi_indices is not None else 0)
-        if workers > 1 and m >= 2 and m * max(1, non_fi_pos) >= 50_000:
+        heavy_soa = (
+            (self.cds_soa is not None and m * len(self.cds_soa["indices"]) >= 500)
+            or (self.callable_soa is not None and m * len(self.callable_soa["indices"]) >= 200)
+        )
+        if workers > 1 and m >= 2 and (m * max(1, non_fi_pos) >= 50_000 or heavy_soa):
             parts = lin_parts(m, workers * n_batches)
             jobs = [
                 {
