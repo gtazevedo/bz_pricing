@@ -20,6 +20,7 @@ from bz_pricing.core.options_core import (
     price_bachelier_scenarios_batch,
     price_black76_batch,
     price_black76_scenarios_batch,
+    price_capfloor_scenarios_batch,
     price_options_batch,
     price_options_scenarios_batch,
 )
@@ -1246,6 +1247,10 @@ class CompiledPortfolio:
                 u_vl, vl_idx = _factor_unique_mapping(vl_items)
                 blk["u_vol_specs"] = u_vl
                 blk["vol_col_idx"] = vl_idx
+            else:
+                u_vk, vk_idx = _factor_unique_mapping(blk["vol_keys"])
+                blk["u_vol_keys"] = u_vk
+                blk["vol_add_col_idx"] = vk_idx
         if blk.get("credit_keys") is not None:
             u_cr, cr_idx = _factor_unique_mapping(blk["credit_keys"])
             blk["u_credit_keys"] = u_cr
@@ -1374,6 +1379,27 @@ class CompiledPortfolio:
                 else:
                     uniq_cb[uid]["members"].append((int(item["idx"]), float(item["qty"])))
             cb_blk["uniq_items"] = uniq_cb
+        if self.capfloor_soa is not None:
+            for mk in ("bachelier", "black76"):
+                blk = self.capfloor_soa.get(mk)
+                if blk is None:
+                    continue
+                off = blk["offsets"]
+                u_i, i2u = _dedup_rows_by_signature(
+                    len(blk["indices"]),
+                    lambda j, blk=blk, off=off: (
+                        blk["curve_keys"][j],
+                        blk["vol_keys"][j],
+                        blk["is_call"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["F"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["K"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["df_pay"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["t_fix"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["vol"][int(off[j]):int(off[j + 1])].tobytes(),
+                        blk["scale"][int(off[j]):int(off[j + 1])].tobytes(),
+                    ),
+                )
+                blk["uniq_inst_indices"], blk["inst_to_uniq"] = u_i, i2u
         if self.cds_soa is not None:
             cs = self.cds_soa
             n_cs = len(cs["indices"])
@@ -1987,20 +2013,20 @@ class CompiledPortfolio:
         return mat
 
     @staticmethod
-    def _mat_spread_shift_compact(
-        u_credit_keys: Sequence[str],
-        scen: ScenarioSet,
+    def _mat_additive_shift_compact(
+        u_keys: Sequence[str],
+        base_arr: np.ndarray,
+        shift_map: Optional[Dict[str, np.ndarray]],
         s0: int,
         s1: int,
     ) -> np.ndarray:
         c = s1 - s0
-        ng = len(u_credit_keys)
-        mat = np.broadcast_to(scen.spread_shift[s0:s1, None], (c, ng)).copy()
-        if scen.spread_shifts:
-            sp_map = scen.spread_shifts
-            for g_i, ck in enumerate(u_credit_keys):
-                if ck in sp_map:
-                    mat[:, g_i] += sp_map[ck][s0:s1]
+        ng = len(u_keys)
+        mat = np.broadcast_to(base_arr[s0:s1, None], (c, ng)).copy()
+        if shift_map:
+            for g_i, key in enumerate(u_keys):
+                if key in shift_map:
+                    mat[:, g_i] += shift_map[key][s0:s1]
         return np.ascontiguousarray(mat, dtype=np.float64)
 
     def _prepare_soa_scenario_matrices(self, scen: ScenarioSet, s0: int, s1: int) -> Dict[str, Any]:
@@ -2010,13 +2036,16 @@ class CompiledPortfolio:
             cs = self.cds_soa
             prep["cds"] = {
                 "r": self._mat_rate_shift_compact(cs["u_curve_keys"], scen, s0, s1),
-                "sp": self._mat_spread_shift_compact(cs["u_credit_keys"], scen, s0, s1),
+                "sp": self._mat_additive_shift_compact(cs["u_credit_keys"], scen.spread_shift, scen.spread_shifts, s0, s1),
                 "rec": np.ascontiguousarray(scen.recovery_shift[s0:s1, None], dtype=np.float64),
             }
         if self.callable_soa is not None:
             cb_blk = self.callable_soa
             r_T = np.ascontiguousarray(self._mat_rate_shift_compact(cb_blk["u_curve_keys"], scen, s0, s1).T, dtype=np.float64)
-            sp_T = np.ascontiguousarray(self._mat_spread_shift_compact(cb_blk["u_credit_keys"], scen, s0, s1).T, dtype=np.float64)
+            sp_T = np.ascontiguousarray(
+                self._mat_additive_shift_compact(cb_blk["u_credit_keys"], scen.spread_shift, scen.spread_shifts, s0, s1).T,
+                dtype=np.float64,
+            )
             u_vl = cb_blk["u_vol_specs"]
             v_T = np.empty((len(u_vl), c), dtype=np.float64)
             v_rel = scen.vol_rel_shift[s0:s1]
@@ -2055,6 +2084,16 @@ class CompiledPortfolio:
                     prep[f"swp_{mk}"] = {
                         "r": self._mat_rate_shift_compact(blk["u_curve_keys"], scen, s0, s1),
                         "v": self._mat_vol_compact(blk["u_vol_specs"], scen, s0, s1),
+                    }
+        if self.capfloor_soa is not None:
+            for mk in ("bachelier", "black76"):
+                blk = self.capfloor_soa.get(mk)
+                if blk is not None and len(blk["indices"]) > 0:
+                    prep[f"cf_{mk}"] = {
+                        "r": self._mat_rate_shift_compact(blk["u_curve_keys"], scen, s0, s1),
+                        "v_add": self._mat_additive_shift_compact(
+                            blk["u_vol_keys"], scen.vol_shift, scen.vol_shifts, s0, s1
+                        ),
                     }
         return prep
 
@@ -2193,40 +2232,20 @@ class CompiledPortfolio:
                     )
 
         if self.capfloor_soa is not None:
+            v_rel_slice = scen.vol_rel_shift[s0:s1]
             for model_key, blk in (("bachelier", self.capfloor_soa.get("bachelier")), ("black76", self.capfloor_soa.get("black76"))):
                 if blk is None or len(blk["indices"]) == 0:
                     continue
-                offsets = blk["offsets"]
-                counts = np.diff(offsets)
-                n_cf_pos = len(blk["indices"])
-                r_mat = np.ascontiguousarray(
-                    np.repeat(self._mat_rate_shift(blk["curve_keys"], scen, s0, s1, groups=blk.get("curve_key_groups")), counts, axis=1),
-                    dtype=np.float64,
+                cf_p = prep[f"cf_{model_key}"]
+                price_capfloor_scenarios_batch(
+                    blk["offsets"], blk["is_call"], blk["F"], blk["K"], blk["df_pay"],
+                    blk["t_fix"], blk["scale"], blk["vol"], blk["qty"],
+                    cf_p["r"][ls0:ls1], cf_p["v_add"][ls0:ls1], v_rel_slice,
+                    model_key == "bachelier",
+                    blk["curve_col_idx"], blk["vol_add_col_idx"],
+                    blk.get("uniq_inst_indices"), blk.get("inst_to_uniq"),
+                    blk["indices_i32"], dst_buf,
                 )
-                v_add = scen.vol_shift[s0:s1, None] + np.zeros((c, n_cf_pos), dtype=np.float64)
-                if scen.vol_shifts:
-                    for i_v, vk in enumerate(blk["vol_keys"]):
-                        if vk in scen.vol_shifts:
-                            v_add[:, i_v] += scen.vol_shifts[vk][s0:s1]
-                v_rel = scen.vol_rel_shift[s0:s1, None]
-                v_mat = np.ascontiguousarray(
-                    np.maximum(1e-6, blk["vol"][None, :] * (1.0 + v_rel) + np.repeat(v_add, counts, axis=1)),
-                    dtype=np.float64,
-                )
-                ones_cap = np.ones(len(blk["F"]), dtype=np.float64)
-                if model_key == "bachelier":
-                    cp_mat = price_bachelier_scenarios_batch(
-                        blk["is_call"], blk["F"], blk["K"], blk["df_pay"], blk["t_fix"],
-                        blk["scale"], ones_cap, r_mat, v_mat,
-                    )
-                else:
-                    cp_mat = price_black76_scenarios_batch(
-                        blk["is_call"], blk["F"], blk["zeros"], blk["zeros"].astype(np.int32),
-                        blk["K"], blk["zeros"], blk["t_fix"], blk["scale"] * blk["df_pay"], ones_cap,
-                        r_mat, r_mat, v_mat, 1,
-                    )
-                cap_mat = np.add.reduceat(cp_mat, offsets[:-1], axis=1)
-                pv_mat[s0:s1, blk["indices"]] = cap_mat * blk["qty"][None, :]
 
     def _run_scenarios_vectorized(
         self,

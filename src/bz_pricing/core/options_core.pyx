@@ -2601,3 +2601,164 @@ cpdef np.ndarray price_bachelier_scenarios_batch(
         free(sqrt_T_arr); free(eff_mult); free(uniq_px)
     return np.asarray(out_mat_buf) if use_ext_buf else out_mat
 
+
+cpdef np.ndarray price_capfloor_scenarios_batch(
+    const int[:] offsets,
+    const int[:] is_call_arr,
+    const double[:] base_F,
+    const double[:] K_arr,
+    const double[:] df_pay_arr,
+    const double[:] t_fix_arr,
+    const double[:] scale_arr,
+    const double[:] base_vol_arr,
+    const double[:] qty_arr,
+    const double[:, :] rate_shift_mat,
+    const double[:, :] vol_add_mat,
+    const double[:] vol_rel_shift,
+    bint is_bachelier=False,
+    const int[:] r_col_idx=None,
+    const int[:] v_col_idx=None,
+    const int[:] uniq_inst_indices=None,
+    const int[:] inst_to_uniq=None,
+    const int[:] col_indices=None,
+    double[:, :] out_mat_buf=None,
+):
+    """
+    Avalia e agrega cestas CSR de caplets/floorlets (Bachelier ou Black-76) diretamente por instrumento
+    em Cython (`nogil`), sem expansões intermediárias `np.repeat` ou `np.add.reduceat`.
+    """
+    cdef Py_ssize_t n_scen = rate_shift_mat.shape[0]
+    cdef Py_ssize_t n_inst = qty_arr.shape[0]
+    cdef Py_ssize_t n_flows = K_arr.shape[0]
+    cdef bint use_ext_buf = out_mat_buf is not None
+    cdef bint use_col_idx = use_ext_buf and (col_indices is not None)
+    cdef np.ndarray[np.float64_t, ndim=2] out_mat
+    cdef double[:, :] out_v
+    cdef const int[:] col_idx_c
+    cdef const int *col_idx_ptr = NULL
+    cdef Py_ssize_t ci, n_cols_out
+
+    if use_ext_buf:
+        n_cols_out = out_mat_buf.shape[1]
+        if out_mat_buf.shape[0] < n_scen:
+            raise ValueError("Buffer de saída insuficiente em price_capfloor_scenarios_batch.")
+        if use_col_idx:
+            if col_indices.shape[0] != n_inst:
+                raise ValueError("col_indices deve ter tamanho igual a n_inst.")
+            col_idx_c = col_indices if col_indices.is_c_contig() else np.ascontiguousarray(col_indices, dtype=np.int32)
+            for ci in range(n_inst):
+                if col_idx_c[ci] < 0 or col_idx_c[ci] >= n_cols_out:
+                    raise IndexError("col_indices fora dos limites do buffer de saída.")
+            col_idx_ptr = &col_idx_c[0] if n_inst > 0 else NULL
+        elif n_cols_out < n_inst:
+            raise ValueError("Buffer de saída insuficiente em price_capfloor_scenarios_batch.")
+        out_v = out_mat_buf
+        if n_scen == 0 or n_inst == 0:
+            return np.asarray(out_mat_buf)
+    else:
+        out_mat = np.empty((n_scen, n_inst), dtype=np.float64)
+        if n_scen == 0 or n_inst == 0:
+            return out_mat
+        out_v = out_mat
+
+    cdef bint has_r_idx = r_col_idx is not None
+    cdef bint has_v_idx = v_col_idx is not None
+    cdef const int[:] r_idx_c = (r_col_idx if r_col_idx.is_c_contig() else np.ascontiguousarray(r_col_idx, dtype=np.int32)) if has_r_idx else None
+    cdef const int[:] v_idx_c = (v_col_idx if v_col_idx.is_c_contig() else np.ascontiguousarray(v_col_idx, dtype=np.int32)) if has_v_idx else None
+    cdef const int *r_idx_ptr = &r_idx_c[0] if has_r_idx else NULL
+    cdef const int *v_idx_ptr = &v_idx_c[0] if has_v_idx else NULL
+
+    cdef bint use_dedup = False
+    cdef Py_ssize_t n_ub = 0, b_i, n_eval
+    cdef const int[:] ub_c
+    cdef const int[:] i2u_c
+    cdef const int *ub_ptr = NULL
+    cdef const int *i2u_ptr = NULL
+    if uniq_inst_indices is not None and inst_to_uniq is not None:
+        n_ub = uniq_inst_indices.shape[0]
+        if 0 < n_ub < n_inst and inst_to_uniq.shape[0] == n_inst:
+            ub_c = uniq_inst_indices if uniq_inst_indices.is_c_contig() else np.ascontiguousarray(uniq_inst_indices, dtype=np.int32)
+            i2u_c = inst_to_uniq if inst_to_uniq.is_c_contig() else np.ascontiguousarray(inst_to_uniq, dtype=np.int32)
+            ub_ptr = &ub_c[0]
+            i2u_ptr = &i2u_c[0]
+            use_dedup = True
+
+    cdef double stack_sq[512]
+    cdef double stack_sc[512]
+    cdef double stack_upx[256]
+    cdef double *sqrt_T_arr = &stack_sq[0] if n_flows <= 512 else <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
+    cdef double *eff_scale = &stack_sc[0] if n_flows <= 512 else <double *>malloc((n_flows if n_flows > 0 else 1) * sizeof(double))
+    cdef double *uniq_pv = &stack_upx[0] if n_inst <= 256 else <double *>malloc((n_inst if n_inst > 0 else 1) * sizeof(double))
+    if sqrt_T_arr == NULL or eff_scale == NULL or uniq_pv == NULL:
+        if n_flows > 512:
+            if sqrt_T_arr != NULL: free(sqrt_T_arr)
+            if eff_scale != NULL: free(eff_scale)
+        if n_inst > 256 and uniq_pv != NULL:
+            free(uniq_pv)
+        raise MemoryError("Falha ao alocar buffers em price_capfloor_scenarios_batch.")
+
+    cdef Py_ssize_t s, p
+    cdef int idx, start_i, end_i, r_col, v_col
+    cdef bint call_flag
+    cdef double t_i, r_sh, v_rel_mult, v_add, v_eff, f_eff, px, sum_pv
+    n_eval = n_ub if use_dedup else n_inst
+
+    with nogil:
+        for idx in range(n_flows):
+            t_i = t_fix_arr[idx]
+            sqrt_T_arr[idx] = sqrt(t_i) if t_i > 0.0 else 0.0
+            eff_scale[idx] = scale_arr[idx] * df_pay_arr[idx]
+
+        for s in range(n_scen):
+            v_rel_mult = 1.0 + vol_rel_shift[s]
+            for b_i in range(n_eval):
+                p = ub_ptr[b_i] if use_dedup else b_i
+                start_i = offsets[p]
+                end_i = offsets[p + 1]
+                r_col = r_idx_ptr[p] if has_r_idx else <int>p
+                v_col = v_idx_ptr[p] if has_v_idx else <int>p
+                r_sh = rate_shift_mat[s, r_col]
+                v_add = vol_add_mat[s, v_col]
+                sum_pv = 0.0
+                if is_bachelier:
+                    for idx in range(start_i, end_i):
+                        v_eff = base_vol_arr[idx] * v_rel_mult + v_add
+                        if v_eff < 1e-6:
+                            v_eff = 1e-6
+                        call_flag = (is_call_arr[idx] != 0)
+                        px = _bachelier_price_only_c(
+                            base_F[idx] + r_sh, K_arr[idx], t_fix_arr[idx], sqrt_T_arr[idx], v_eff, call_flag
+                        )
+                        sum_pv += px * eff_scale[idx]
+                else:
+                    for idx in range(start_i, end_i):
+                        v_eff = base_vol_arr[idx] * v_rel_mult + v_add
+                        if v_eff < 1e-6:
+                            v_eff = 1e-6
+                        f_eff = base_F[idx] + r_sh
+                        if f_eff < 1e-8:
+                            f_eff = 1e-8
+                        call_flag = (is_call_arr[idx] != 0)
+                        px = _bsm_price_only_c(
+                            f_eff, K_arr[idx], 0.0, t_fix_arr[idx], sqrt_T_arr[idx], 1.0, v_eff, call_flag
+                        )
+                        sum_pv += px * eff_scale[idx]
+                if use_dedup:
+                    uniq_pv[b_i] = sum_pv
+                else:
+                    out_v[s, col_idx_ptr[p] if use_col_idx else p] = sum_pv * qty_arr[p]
+
+            if use_dedup:
+                if use_col_idx:
+                    for p in range(n_inst):
+                        out_v[s, col_idx_ptr[p]] = uniq_pv[i2u_ptr[p]] * qty_arr[p]
+                else:
+                    for p in range(n_inst):
+                        out_v[s, p] = uniq_pv[i2u_ptr[p]] * qty_arr[p]
+
+    if n_flows > 512:
+        free(sqrt_T_arr); free(eff_scale)
+    if n_inst > 256:
+        free(uniq_pv)
+    return np.asarray(out_mat_buf) if use_ext_buf else out_mat
+

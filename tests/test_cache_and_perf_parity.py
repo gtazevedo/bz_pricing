@@ -518,3 +518,67 @@ def test_hw1f_precomputed_tree_vol_grouping_and_callable_dedup_parity():
             it0["mean_reversion"], max(1e-8, it0["sigma"] + v_v[s]), it0["oas"] + r_v[s] + sp_v[s],
         )
         assert abs(buf_out[s, 0] - ref_d * 5.0) < 1e-11
+
+
+def test_capfloor_direct_csr_reduction_and_dedup_parity():
+    from bz_pricing import CapFloor
+    from bz_pricing.core.options_core import price_capfloor_scenarios_batch
+
+    base_dt = datetime.date(2026, 3, 18)
+    crv_pre = SimpleCurve(
+        np.array([21.0, 252.0, 504.0, 1008.0], dtype=np.float64),
+        np.array([0.132, 0.128, 0.124, 0.120], dtype=np.float64),
+        FlatForward252Interpolator(1, 1),
+    )
+    fix_dts = [base_dt + datetime.timedelta(days=90 * k) for k in range(1, 7)]
+    pay_dts = [d + datetime.timedelta(days=90) for d in fix_dts]
+
+    # Inclui duplicatas estruturais com quantidades distintas em Bachelier e Black-76
+    pos = []
+    for i, (mdl, qty, v_sh) in enumerate([
+        ("black76", 2.0, 0.25),
+        ("black76", 5.0, 0.25),
+        ("bachelier", 3.0, 0.015),
+        ("bachelier", -4.0, 0.015),
+    ]):
+        opt = CapFloor(f"CF_{i}", fix_dts, pay_dts, strike_rate=0.12, option_type="CALL" if i % 2 == 0 else "PUT")
+        pos.append({
+            "ticker": f"CF_{i}", "instrument": opt, "model": mdl,
+            "pre_rate_or_curve": crv_pre, "vol": v_sh, "quantity": qty,
+            "curve_key": "PRE", "vol_key": f"V_{mdl}",
+        })
+    # Força duas idênticas em black76 (mesmo strike e tipo CALL)
+    opt_dup = CapFloor("CF_DUP", fix_dts, pay_dts, strike_rate=0.12, option_type="CALL")
+    pos.append({
+        "ticker": "CF_DUP", "instrument": opt_dup, "model": "black76",
+        "pre_rate_or_curve": crv_pre, "vol": 0.25, "quantity": 7.0,
+        "curve_key": "PRE", "vol_key": "V_black76",
+    })
+    cp = PortfolioPricer.compile(pos, base_dt)
+
+    rng = np.random.default_rng(515)
+    m = 30
+    scen = ScenarioSet(
+        names=[f"S_{i}" for i in range(m)],
+        rate_shift=rng.normal(0.0, 0.008, m),
+        vol_shift=rng.normal(0.0, 0.002, m),
+        vol_rel_shift=rng.normal(0.0, 0.05, m),
+        vol_shifts={"V_black76": rng.normal(0.0, 0.01, m), "V_bachelier": rng.normal(0.0, 0.001, m)},
+    )
+    res_1 = cp.stress_scenarios(scen, n_jobs=1)
+    res_4 = cp.stress_scenarios(scen, n_jobs=4)
+    np.testing.assert_allclose(res_1["pv_matrix"], res_4["pv_matrix"], atol=1e-12, rtol=1e-12)
+    # CF_0 (qty 2.0) e CF_DUP (qty 7.0) compartilham o mesmo template CALL black76
+    np.testing.assert_allclose(res_1["pv_matrix"][:, 4], 3.5 * res_1["pv_matrix"][:, 0], atol=1e-11, rtol=1e-12)
+
+    # Verifica price_capfloor_scenarios_batch diretamente contra expansão per-caplet + reduceat
+    for is_bach, mk, vk in ((True, "bachelier", "V_bachelier"), (False, "black76", "V_black76")):
+        blk = cp.capfloor_soa[mk]
+        v_add = (scen.vol_shift + scen.vol_shifts[vk])[:, None] * np.ones((1, len(blk["indices"])))
+        r_m = scen.rate_shift[:, None] * np.ones((1, len(blk["indices"])))
+        direct = price_capfloor_scenarios_batch(
+            blk["offsets"], blk["is_call"], blk["F"], blk["K"], blk["df_pay"],
+            blk["t_fix"], blk["scale"], blk["vol"], blk["qty"],
+            r_m, v_add, scen.vol_rel_shift, is_bach,
+        )
+        np.testing.assert_allclose(res_1["pv_matrix"][:, blk["indices"]], direct, atol=1e-11, rtol=1e-12)
