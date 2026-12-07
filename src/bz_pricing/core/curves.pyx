@@ -6,16 +6,14 @@
 from bz_pricing.core.interpolators cimport Interpolator
 import numpy as np
 cimport numpy as np
-from libc.math cimport round, pow, exp, log, fabs, floor, fmax
+from libc.math cimport round, rint, pow, exp, log, fabs, floor, fmax
+from bz_pricing.core._batch_utils cimport _as_contig_f64
 from bz_pricing.core.conventions cimport EXPONENTIAL_B3, SIMPLE_LINEAR, CONTINUOUS
 from bz_pricing.core.discount cimport (
-    apply_precision_c,
     apply_precision_inline_c,
     coerce_compounding,
     compounding_name,
-    discount_factor_c,
     discount_factor_inline_c,
-    ln_df_to_rate_c,
     ln_df_to_rate_inline_c,
     resolve_day_count_basis,
 )
@@ -48,7 +46,7 @@ cdef class Curve:
         cdef double rate = self.get_rate(t, t_sec)
         cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
         cdef double t_eff = t_sec if (t_sec > 0.0 and self._compounding == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6) else t
-        return discount_factor_c(rate, t_eff / basis, self._compounding, self._freq, -1)
+        return discount_factor_inline_c(rate, t_eff / basis, self._compounding, self._freq, -1)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         """Avalia taxas zero em lote sobre um buffer contíguo sem boxing Python por vértice."""
@@ -127,7 +125,7 @@ cdef class FlatCurve(Curve):
             self._has_convention = True
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
-        return apply_precision_c(self._rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(self._rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -139,17 +137,21 @@ cdef class FlatCurve(Curve):
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
         if n == 0:
             return out
-        cdef const double[::1] t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        cdef const double[:] t_c = _as_contig_f64(t_arr)
         cdef bint has_sec = (t_sec_arr is not None)
-        cdef const double[::1] t_sec_c = np.ascontiguousarray(t_sec_arr, dtype=np.float64) if has_sec else None
+        cdef const double[:] t_sec_c = _as_contig_f64(t_sec_arr) if has_sec else None
         cdef double rate = self.get_rate(1.0, 0.0)
         cdef double basis = self._day_count_basis if self._day_count_basis > 0.0 else 252.0
+        cdef double inv_basis = 1.0 / basis
         cdef int comp = self._compounding
         cdef int freq = self._freq
+        cdef double eff_k = <double>(freq if freq > 0 else 1)
+        cdef double base_v = (1.0 + rate) if comp == EXPONENTIAL_B3 else (1.0 + rate / eff_k)
+        cdef double ln_base = log(base_v if base_v > 1e-12 else 1e-12) if (comp != CONTINUOUS and comp != SIMPLE_LINEAR) else 0.0
         cdef bint use_sec = (comp == SIMPLE_LINEAR and fabs(basis - 360.0) < 1e-6)
         cdef double[:] out_v = out
         cdef Py_ssize_t i
-        cdef double tv, ts, t_eff
+        cdef double tv, ts, t_eff, tau
         with nogil:
             for i in range(n):
                 tv = t_c[i]
@@ -158,7 +160,15 @@ cdef class FlatCurve(Curve):
                 else:
                     ts = t_sec_c[i] if has_sec else 0.0
                     t_eff = ts if (ts > 0.0 and use_sec) else tv
-                    out_v[i] = discount_factor_c(rate, t_eff / basis, comp, freq, -1)
+                    tau = t_eff * inv_basis
+                    if comp == CONTINUOUS:
+                        out_v[i] = exp(-rate * tau)
+                    elif comp == SIMPLE_LINEAR:
+                        out_v[i] = 1.0 / (1.0 + rate * tau if (1.0 + rate * tau) > 1e-15 else 1e-15)
+                    elif comp == EXPONENTIAL_B3:
+                        out_v[i] = exp(-tau * ln_base)
+                    else:
+                        out_v[i] = exp(-(eff_k * tau) * ln_base)
         return out
 
     def __reduce__(self):
@@ -190,7 +200,7 @@ cdef class AdditiveCurve(Curve):
         for c in self._curves:
             total += c.get_rate(t, t_sec)
         
-        return apply_precision_c(total, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(total, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -211,7 +221,7 @@ cdef class AdditiveCurve(Curve):
         if rd >= 0:
             with nogil:
                 for i in range(n):
-                    out_v[i] = apply_precision_c(out_v[i], rd, is_tr)
+                    out_v[i] = apply_precision_inline_c(out_v[i], rd, is_tr)
         return out
 
     def __reduce__(self):
@@ -233,7 +243,7 @@ cdef class MultiplicativeCurve(Curve):
         
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double rate = self._scalar * self._curve.get_rate(t, t_sec)
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -249,7 +259,7 @@ cdef class MultiplicativeCurve(Curve):
         cdef Py_ssize_t i
         with nogil:
             for i in range(n):
-                ov[i] = apply_precision_c(sc * bv[i], rd, is_tr)
+                ov[i] = apply_precision_inline_c(sc * bv[i], rd, is_tr)
         return out
 
     def __reduce__(self):
@@ -311,7 +321,7 @@ cdef class SimpleCurve(Curve):
             t_sec_ptr = &self._t_sec_nodes[0]
             
         cdef double rate = self._interpolator.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -475,7 +485,7 @@ cdef class ComplexCurve(Curve):
                 interp = <Interpolator>self._interpolators[i]
             rate = interp.interpolate(t, &self._t_nodes[0], &self._y_nodes[0], self._n_nodes, t_sec, t_sec_ptr)
         
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -486,7 +496,7 @@ cdef class ComplexCurve(Curve):
         cdef Py_ssize_t k
         if self._n_nodes <= 1:
             for k in range(n):
-                out_v[k] = apply_precision_c(self._y_nodes[0], self._round_decimals, self._is_trunc)
+                out_v[k] = apply_precision_inline_c(self._y_nodes[0], self._round_decimals, self._is_trunc)
             return out
         cdef const double * t_ptr = &self._t_nodes[0]
         cdef const double * y_ptr = &self._y_nodes[0]
@@ -520,7 +530,7 @@ cdef class ComplexCurve(Curve):
                         break
                 interp = <Interpolator>self._interpolators[i]
             rate = interp.interpolate(tv, t_ptr, y_ptr, n_nodes, ts, t_sec_ptr)
-            out_v[k] = apply_precision_c(rate, rd, is_tr)
+            out_v[k] = apply_precision_inline_c(rate, rd, is_tr)
         return out
 
     @property
@@ -568,7 +578,7 @@ cdef class InflationCurve(Curve):
         cdef double dap_rate = self._real_curve.get_rate(t, t_sec)
         
         cdef double rate = ((1.0 + pre_rate) / (1.0 + dap_rate)) - 1.0
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -585,7 +595,7 @@ cdef class InflationCurve(Curve):
         with nogil:
             for i in range(n):
                 rate = ((1.0 + pre_v[i]) / (1.0 + dap_v[i])) - 1.0
-                out_v[i] = apply_precision_c(rate, rd, is_tr)
+                out_v[i] = apply_precision_inline_c(rate, rd, is_tr)
         return out
 
     def __reduce__(self):
@@ -632,8 +642,8 @@ cdef class ConvenienceYieldCurve(Curve):
                 if fut_n <= 0.0:
                     continue
                 pre_n = pre_curve.get_rate(du_n)
-                cy_n = pow((spot_price * pow(1.0 + pre_n, du_n / 252.0)) / fut_n, 252.0 / du_n) - 1.0
-                cy_n = apply_precision_c(cy_n, self._round_decimals, self._is_trunc)
+                cy_n = (1.0 + pre_n) * pow(spot_price / fut_n, 252.0 / du_n) - 1.0
+                cy_n = apply_precision_inline_c(cy_n, self._round_decimals, self._is_trunc)
                 v_t.append(du_n)
                 v_y.append(cy_n)
 
@@ -661,9 +671,9 @@ cdef class ConvenienceYieldCurve(Curve):
             if fut_price <= 0.0:
                 rate = pre_rate
             else:
-                rate = pow((self._spot_price * pow(1.0 + pre_rate, t / 252.0)) / fut_price, 252.0 / t) - 1.0
+                rate = (1.0 + pre_rate) * pow(self._spot_price / fut_price, 252.0 / t) - 1.0
 
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     @property
     def t_nodes(self):
@@ -704,7 +714,7 @@ cdef class SpreadCurve(Curve):
         cdef double r_a = self._curve_a.get_rate(t, t_sec)
         cdef double r_b = self._curve_b.get_rate(t, t_sec)
         cdef double rate = r_a - r_b
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         cdef Py_ssize_t n = t_arr.shape[0]
@@ -719,7 +729,7 @@ cdef class SpreadCurve(Curve):
         cdef Py_ssize_t i
         with nogil:
             for i in range(n):
-                out_v[i] = apply_precision_c(a_v[i] - b_v[i], rd, is_tr)
+                out_v[i] = apply_precision_inline_c(a_v[i] - b_v[i], rd, is_tr)
         return out
 
     def __reduce__(self):
@@ -738,33 +748,36 @@ cpdef list extract_linear360_knot_indices(const double[:] dcs, const double[:] r
     if n <= 2:
         return list(range(n))
 
+    cdef const double[:] dcs_c = _as_contig_f64(dcs)
+    cdef const double[:] rates_c = _as_contig_f64(rates)
     cdef list knots = [0]
     cdef int curr = 0
     cdef int best_next, cand, m
-    cdef double d1, r1, d2, r2, f1, f2, dm, f, val
+    cdef double d1, d2, f1, f2, dm, f, val, slope
     cdef bint ok
+    cdef double inv_360 = 1.0 / 360.0
 
     while curr < n - 1:
         best_next = curr + 1
-        for cand in range(curr + 1, n):
-            d1 = dcs[curr]
-            r1 = rates[curr]
-            d2 = dcs[cand]
-            r2 = rates[cand]
-            f1 = (r1 * d1) / 360.0
-            f2 = (r2 * d2) / 360.0
-            ok = True
-            for m in range(curr + 1, cand):
-                dm = dcs[m]
-                f = f1 + (f2 - f1) * ((dm - d1) / (d2 - d1))
-                val = round((f * 360.0) / dm * 100.0) / 100.0
-                if abs(val - rates[m]) > tolerance:
-                    ok = False
+        with nogil:
+            d1 = dcs_c[curr]
+            f1 = rates_c[curr] * d1 * inv_360
+            for cand in range(curr + 1, n):
+                d2 = dcs_c[cand]
+                f2 = rates_c[cand] * d2 * inv_360
+                slope = (f2 - f1) / (d2 - d1)
+                ok = True
+                for m in range(curr + 1, cand):
+                    dm = dcs_c[m]
+                    f = f1 + slope * (dm - d1)
+                    val = rint(((f * 360.0) / dm) * 100.0) * 0.01
+                    if fabs(val - rates_c[m]) > tolerance:
+                        ok = False
+                        break
+                if ok:
+                    best_next = cand
+                else:
                     break
-            if ok:
-                best_next = cand
-            else:
-                break
         knots.append(best_next)
         curr = best_next
         if curr >= n - 1:
@@ -862,7 +875,8 @@ cdef inline double _eval_svensson_fwd_cont(
     if tau <= 0.0:
         return beta0 + beta1
     x1 = tau / lam1
-    val = beta0 + beta1 * exp(-x1) + beta2 * x1 * exp(-x1)
+    cdef double e1 = exp(-x1)
+    val = beta0 + beta1 * e1 + beta2 * x1 * e1
     if beta3 != 0.0:
         x2 = tau / lam2
         val += beta3 * x2 * exp(-x2)
@@ -933,7 +947,7 @@ cdef class NelsonSiegelCurve(Curve):
         cdef double tau = (t if t > 1e-8 else 1e-8) / self._day_count_basis
         cdef double z_c = _eval_svensson_zero_cont(tau, self._beta0, self._beta1, self._beta2, 0.0, self._lambda1, 1.0)
         cdef double rate = _cont_to_target_rate(z_c, tau, self._compounding, self._freq)
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double instantaneous_forward(self, double t) except *:
         cdef double tau = (t if t > 0.0 else 0.0) / self._day_count_basis
@@ -1092,11 +1106,11 @@ cdef class SvenssonCurve(Curve):
 
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         cdef double tau = (t if t > 1e-8 else 1e-8) / self._day_count_basis
-        cdef double z_c = _eval_svensson_zero_cont(
-            tau, self._beta0, self._beta1, self._beta2, self._beta3, self._lambda1, self._lambda2
+        cdef double rate = _cont_to_target_rate(
+            _eval_svensson_zero_cont(tau, self._beta0, self._beta1, self._beta2, self._beta3, self._lambda1, self._lambda2),
+            tau, self._compounding, self._freq,
         )
-        cdef double rate = _cont_to_target_rate(z_c, tau, self._compounding, self._freq)
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double instantaneous_forward(self, double t) except *:
         cdef double tau = (t if t > 0.0 else 0.0) / self._day_count_basis
@@ -1423,11 +1437,13 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             self._ex_div_times = np.ascontiguousarray(ex_t, dtype=np.float64)
             self._ex_div_weights = np.ascontiguousarray(ex_w, dtype=np.float64)
             self._ex_div_r_cont = np.ascontiguousarray(ex_r, dtype=np.float64)
+            self._ex_div_pv_weights = np.ascontiguousarray(ex_w * np.exp(-ex_r * ex_t), dtype=np.float64)
         else:
             self._n_ex = 0
             self._ex_div_times = np.empty(0, dtype=np.float64)
             self._ex_div_weights = np.empty(0, dtype=np.float64)
             self._ex_div_r_cont = np.empty(0, dtype=np.float64)
+            self._ex_div_pv_weights = np.empty(0, dtype=np.float64)
 
         # Dividendos declarados para separação do custo de aluguel (borrow cost)
         if declared_div_times is not None and len(declared_div_times) > 0:
@@ -1447,11 +1463,13 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             self._decl_div_times = np.ascontiguousarray(dc_t, dtype=np.float64)
             self._decl_div_amounts = np.ascontiguousarray(dc_a, dtype=np.float64)
             self._decl_div_r_cont = np.ascontiguousarray(dc_r, dtype=np.float64)
+            self._decl_div_pv = np.ascontiguousarray(dc_a * np.exp(-dc_r * dc_t), dtype=np.float64)
         else:
             self._n_decl = 0
             self._decl_div_times = np.empty(0, dtype=np.float64)
             self._decl_div_amounts = np.empty(0, dtype=np.float64)
             self._decl_div_r_cont = np.empty(0, dtype=np.float64)
+            self._decl_div_pv = np.empty(0, dtype=np.float64)
 
         # Extrapolação de longo prazo: rendimento a termo sobre janela >= 1 ano (ou aumentada)
         cdef int i_end, i_start
@@ -1499,12 +1517,9 @@ cdef class BloombergConvenienceYieldCurve(Curve):
     cdef double _get_pre_cont(self, double t, double t_sec, double tau) except *:
         return _curve_pre_cont(self._pre_curve, self._pre_compounding, t, t_sec, tau)
 
-    cpdef double forward_price(self, double t, double t_sec=0.0) except *:
-        """Retorna o preço forward implícito na maturidade `t` (mesma unidade da curva)."""
+    cdef double _fwd_at_with_pre(self, double t, double tau, double r_c) noexcept nogil:
         if t <= 0.0:
             return self._spot_price
-        cdef double tau = t / self._day_count_basis
-        cdef double r_c = self._get_pre_cont(t, t_sec, tau)
         if self._n_nodes == 0:
             return self._spot_price * exp(r_c * tau)
 
@@ -1517,13 +1532,11 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             y_cum_t = y_end_cum + self._long_fwd_yield * (tau - tau_end)
             return self._spot_price * exp(r_c * tau - y_cum_t)
 
-        cdef int i, lo, hi, mid, j
-        for i in range(self._n_nodes):
-            if fabs(t - self._t_nodes[i]) <= 1e-9:
-                return self._fwd_nodes[i]
-
+        cdef int i = 0, lo, hi, mid, j
         cdef double tau_a, tau_b, d_a, d_b, y_a, y_b
-        if tau <= self._t_nodes[0] / self._day_count_basis:
+        if t <= self._t_nodes[0]:
+            if fabs(t - self._t_nodes[0]) <= 1e-9:
+                return self._fwd_nodes[0]
             tau_a = 0.0
             d_a = 0.0
             y_a = 0.0
@@ -1533,7 +1546,6 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         else:
             lo = 0
             hi = self._n_nodes - 2
-            i = 0
             while lo <= hi:
                 mid = (lo + hi) >> 1
                 if t < self._t_nodes[mid]:
@@ -1543,6 +1555,10 @@ cdef class BloombergConvenienceYieldCurve(Curve):
                 else:
                     i = mid
                     break
+            if fabs(t - self._t_nodes[i]) <= 1e-9:
+                return self._fwd_nodes[i]
+            if fabs(t - self._t_nodes[i + 1]) <= 1e-9:
+                return self._fwd_nodes[i + 1]
             tau_a = self._t_nodes[i] / self._day_count_basis
             tau_b = self._t_nodes[i + 1] / self._day_count_basis
             d_a = self._d_pv_nodes[i]
@@ -1573,7 +1589,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             for j in range(self._n_ex):
                 ex_t = self._ex_div_times[j]
                 if ex_t > tau_a + 1e-12 and ex_t <= tau_b + 1e-12:
-                    pv_w = self._ex_div_weights[j] * exp(-self._ex_div_r_cont[j] * ex_t)
+                    pv_w = self._ex_div_pv_weights[j]
                     pv_w_tot += pv_w
                     if ex_t <= tau + 1e-12:
                         pv_w_part += pv_w
@@ -1592,35 +1608,61 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         cdef double d_pv_t = d_a + (d_b - d_a) * frac
         return fmax(1e-12, self._spot_price - d_pv_t) * exp(r_c * tau)
 
+    cpdef double forward_price(self, double t, double t_sec=0.0) except *:
+        """Retorna o preço forward implícito na maturidade `t` (mesma unidade da curva)."""
+        if t <= 0.0:
+            return self._spot_price
+        cdef double tau = t / self._day_count_basis
+        cdef double r_c = self._get_pre_cont(t, t_sec, tau)
+        return self._fwd_at_with_pre(t, tau, r_c)
+
     cpdef double get_rate(self, double t, double t_sec=0.0) except *:
         """Retorna a taxa de convenience yield anualizada na convenção da curva."""
         cdef double t_eff = t if t > 1e-4 * self._day_count_basis else 1e-4 * self._day_count_basis
         cdef double tau_eff = t_eff / self._day_count_basis
-        cdef double fwd = self.forward_price(t_eff, t_sec)
         cdef double r_c = self._get_pre_cont(t_eff, t_sec, tau_eff)
+        cdef double fwd = self._fwd_at_with_pre(t_eff, tau_eff, r_c)
         cdef double y_c = (r_c * tau_eff - log(fmax(1e-12, fwd) / self._spot_price)) / tau_eff
         cdef double rate = _cont_to_target_rate(y_c, tau_eff, self._compounding, 1)
-        return apply_precision_c(rate, self._round_decimals, self._is_trunc)
+        return apply_precision_inline_c(rate, self._round_decimals, self._is_trunc)
 
     cpdef double cumulative_dividend_yield(self, double t, double t_sec=0.0) except *:
         """Retorna o dividend yield acumulado integral(0..t) q(u) du = r_c*tau - ln(F(t)/S0)."""
         if t <= 0.0:
             return 0.0
         cdef double tau = t / self._day_count_basis
-        cdef double fwd = self.forward_price(t, t_sec)
         cdef double r_c = self._get_pre_cont(t, t_sec, tau)
+        cdef double fwd = self._fwd_at_with_pre(t, tau, r_c)
         return r_c * tau - log(fmax(1e-12, fwd) / self._spot_price)
 
     cpdef cumulative_dividend_yields(self, const double[:] t_arr, const double[:] t_sec_arr=None):
         """Avalia em lote o dividend yield acumulado integral(0..t) q(u) du sobre `t_arr`."""
         cdef Py_ssize_t n = t_arr.shape[0]
         cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+        if n == 0:
+            return out
+        cdef const double[::1] pre_rates = np.ascontiguousarray(self._pre_curve.get_rates(t_arr, t_sec_arr), dtype=np.float64)
+        cdef double[::1] out_v = out
         cdef Py_ssize_t i
-        cdef bint has_sec = t_sec_arr is not None
-        cdef double ts
-        for i in range(n):
-            ts = t_sec_arr[i] if has_sec else 0.0
-            out[i] = self.cumulative_dividend_yield(t_arr[i], ts)
+        cdef double inv_basis = 1.0 / self._day_count_basis
+        cdef int pre_comp = self._pre_compounding
+        cdef double tv, tau, r_raw, r_c, fwd
+        with nogil:
+            for i in range(n):
+                tv = t_arr[i]
+                if tv <= 0.0:
+                    out_v[i] = 0.0
+                else:
+                    tau = tv * inv_basis
+                    r_raw = pre_rates[i]
+                    if pre_comp == CONTINUOUS:
+                        r_c = r_raw
+                    elif pre_comp == SIMPLE_LINEAR:
+                        r_c = r_raw if tau <= 1e-12 else (log(fmax(1e-12, 1.0 + r_raw * tau)) / tau)
+                    else:
+                        r_c = log(fmax(1e-12, 1.0 + r_raw))
+                    fwd = self._fwd_at_with_pre(tv, tau, r_c)
+                    out_v[i] = r_c * tau - log(fmax(1e-12, fwd) / self._spot_price)
         return out
 
     cpdef double cash_dividend_pv(self, double t, double t_sec=0.0) except *:
@@ -1628,8 +1670,8 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         if t <= 0.0:
             return 0.0
         cdef double tau = t / self._day_count_basis
-        cdef double fwd = self.forward_price(t, t_sec)
         cdef double r_c = self._get_pre_cont(t, t_sec, tau)
+        cdef double fwd = self._fwd_at_with_pre(t, tau, r_c)
         return self._spot_price - fwd * exp(-r_c * tau)
 
     cpdef double cash_dividend_fv(self, double t, double t_sec=0.0) except *:
@@ -1637,16 +1679,16 @@ cdef class BloombergConvenienceYieldCurve(Curve):
         if t <= 0.0:
             return 0.0
         cdef double tau = t / self._day_count_basis
-        cdef double fwd = self.forward_price(t, t_sec)
         cdef double r_c = self._get_pre_cont(t, t_sec, tau)
+        cdef double fwd = self._fwd_at_with_pre(t, tau, r_c)
         return self._spot_price * exp(r_c * tau) - fwd
 
     cpdef double borrow_cost_rate(self, double t, double t_sec=0.0) except *:
         """Isola o custo de aluguel anualizado implícito descontando o valor presente dos dividendos declarados."""
         cdef double t_eff = t if t > 1e-4 * self._day_count_basis else 1e-4 * self._day_count_basis
         cdef double tau_eff = t_eff / self._day_count_basis
-        cdef double fwd = self.forward_price(t_eff, t_sec)
         cdef double r_c = self._get_pre_cont(t_eff, t_sec, tau_eff)
+        cdef double fwd = self._fwd_at_with_pre(t_eff, tau_eff, r_c)
         cdef double y_c = (r_c * tau_eff - log(fmax(1e-12, fwd) / self._spot_price)) / tau_eff
         cdef double pv_decl = 0.0
         cdef int j
@@ -1655,7 +1697,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             for j in range(self._n_decl):
                 dt_j = self._decl_div_times[j]
                 if 0.0 < dt_j <= tau_eff + 1e-12:
-                    pv_decl += self._decl_div_amounts[j] * exp(-self._decl_div_r_cont[j] * dt_j)
+                    pv_decl += self._decl_div_pv[j]
         cdef double q_decl = -log(fmax(1e-12, 1.0 - pv_decl / self._spot_price)) / tau_eff
         cdef double b_c = y_c - q_decl
         return _cont_to_target_rate(b_c, tau_eff, self._compounding, 1)
@@ -1677,7 +1719,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
             for j in range(self._n_ex):
                 ex_t = self._ex_div_times[j]
                 if ex_t > tau_a + 1e-12 and ex_t <= tau_b + 1e-12:
-                    pv_w_tot += self._ex_div_weights[j] * exp(-self._ex_div_r_cont[j] * ex_t)
+                    pv_w_tot += self._ex_div_pv_weights[j]
             if pv_w_tot <= 1e-14:
                 continue
             scale = (d_b - d_a) / pv_w_tot

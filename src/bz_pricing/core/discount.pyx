@@ -203,44 +203,12 @@ cdef double ln_df_to_rate_c(double ln_df, double tau, int compounding, int freq)
 
 cdef double modified_duration_weight_c(double tau, double rate, int compounding, int freq) noexcept nogil:
     """Retorna -d(DF)/dr / DF para o cálculo de duration modificada em anos no regime informado."""
-    cdef double k, denom
-    if tau <= 0.0:
-        return 0.0
-    if compounding == CONTINUOUS:
-        return tau
-    if compounding == SIMPLE_LINEAR:
-        denom = 1.0 + rate * tau
-        return tau / (denom if denom > 1e-12 else 1e-12)
-    if compounding == EXPONENTIAL_B3:
-        denom = 1.0 + rate
-        return tau / (denom if denom > 1e-12 else 1e-12)
-    k = <double>(freq if freq > 0 else 1)
-    denom = 1.0 + rate / k
-    return tau / (denom if denom > 1e-12 else 1e-12)
+    return modified_duration_weight_inline_c(tau, rate, compounding, freq)
 
 
 cdef double convexity_weight_c(double tau, double rate, int compounding, int freq) noexcept nogil:
     """Retorna d2(DF)/dr2 / DF para o cálculo de convexidade analítica em anos^2 no regime informado."""
-    cdef double k, denom
-    if tau <= 0.0:
-        return 0.0
-    if compounding == CONTINUOUS:
-        return tau * tau
-    if compounding == SIMPLE_LINEAR:
-        denom = 1.0 + rate * tau
-        if denom <= 1e-12:
-            denom = 1e-12
-        return (2.0 * tau * tau) / (denom * denom)
-    if compounding == EXPONENTIAL_B3:
-        denom = 1.0 + rate
-        if denom <= 1e-12:
-            denom = 1e-12
-        return (tau * (tau + 1.0)) / (denom * denom)
-    k = <double>(freq if freq > 0 else 1)
-    denom = 1.0 + rate / k
-    if denom <= 1e-12:
-        denom = 1e-12
-    return (tau * (tau + 1.0 / k)) / (denom * denom)
+    return convexity_weight_inline_c(tau, rate, compounding, freq)
 
 
 cpdef double compounding_factor(
@@ -419,22 +387,50 @@ cpdef tuple evaluate_cashflows_flat_rate(
     cdef double sum_mod_pv = 0.0
     cdef double sum_conv_pv = 0.0
 
+    cdef double inv_basis = 1.0 / day_count_basis
+    cdef double eff_k = <double>eff_freq
+    cdef double inv_k = 1.0 / eff_k
+    cdef double base_v = (1.0 + rate) if compounding == EXPONENTIAL_B3 else (1.0 + rate * inv_k)
+    cdef double base_safe = base_v if base_v > 1e-12 else 1e-12
+    cdef double ln_base = _libm_log(base_safe) if (compounding != SIMPLE_LINEAR and compounding != CONTINUOUS) else 0.0
+    cdef double inv_denom = 1.0 / base_safe
+    cdef double inv_denom2 = inv_denom * inv_denom
+    cdef double mod_w, conv_w, d_sl
+
     with nogil:
         for i in range(n):
             t = times[i]
             if t <= 0.0:
                 continue
             cf = cashflows[i]
-            tau = t / day_count_basis
-            if compounding == SIMPLE_LINEAR and (1.0 + rate * tau) <= 0.0:
-                err_code = 1
-                break
-            comp_f = compounding_factor_c(rate, tau, compounding, eff_freq, df_trunc_decimals)
-            pv_i = apply_precision_c(cf / comp_f, flow_precision_decimals, flow_is_trunc)
+            tau = t * inv_basis
+            if compounding == EXPONENTIAL_B3:
+                comp_f = _libm_exp(tau * ln_base)
+                mod_w = tau * inv_denom
+                conv_w = tau * (tau + 1.0) * inv_denom2
+            elif compounding == CONTINUOUS:
+                comp_f = _libm_exp(rate * tau)
+                mod_w = tau
+                conv_w = tau * tau
+            elif compounding == SIMPLE_LINEAR:
+                comp_f = 1.0 + rate * tau
+                if comp_f <= 0.0:
+                    err_code = 1
+                    break
+                d_sl = comp_f if comp_f > 1e-12 else 1e-12
+                mod_w = tau / d_sl
+                conv_w = (2.0 * tau * tau) / (d_sl * d_sl)
+            else:
+                comp_f = _libm_exp((eff_k * tau) * ln_base)
+                mod_w = tau * inv_denom
+                conv_w = tau * (tau + inv_k) * inv_denom2
+            if df_trunc_decimals >= 0:
+                comp_f = apply_precision_inline_c(comp_f, df_trunc_decimals, True)
+            pv_i = apply_precision_inline_c(cf / comp_f, flow_precision_decimals, flow_is_trunc)
             total_pv += pv_i
             sum_t_pv += t * pv_i
-            sum_mod_pv += modified_duration_weight_c(tau, rate, compounding, eff_freq) * pv_i
-            sum_conv_pv += convexity_weight_c(tau, rate, compounding, eff_freq) * pv_i
+            sum_mod_pv += mod_w * pv_i
+            sum_conv_pv += conv_w * pv_i
 
     if err_code == 1:
         raise ValueError("Taxa inválida: 1 + rate * tau deve ser positivo.")

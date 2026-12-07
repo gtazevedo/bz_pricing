@@ -17,12 +17,10 @@ from bz_pricing.core._batch_utils cimport (
     _validate_ext_buf_and_cols,
 )
 from bz_pricing.core.discount cimport (
-    apply_precision_c,
     apply_precision_inline_c,
-    compounding_factor_c,
     compounding_factor_inline_c,
-    convexity_weight_c,
-    modified_duration_weight_c,
+    convexity_weight_inline_c,
+    modified_duration_weight_inline_c,
 )
 from bz_pricing.core.interpolators cimport Interpolator
 
@@ -63,7 +61,7 @@ cpdef tuple price_cashflow_portfolio_csr(
     cdef bint fl_is_tr
     cdef bint has_post = post_scales is not None
     cdef bint has_fin = final_truncs is not None
-    cdef double basis, qty, t, cf, r, tau, comp_f, pv_i, p_scale
+    cdef double basis, inv_basis, qty, t, cf, r, tau, comp_f, pv_i, p_scale
     cdef double total_pv, sum_t_pv, sum_mod_pv, sum_conv_pv, pu, dur, mac_d, mod_d
 
     with nogil:
@@ -73,6 +71,7 @@ cpdef tuple price_cashflow_portfolio_csr(
             basis = day_count_bases[k]
             if basis <= 0.0:
                 basis = 252.0
+            inv_basis = 1.0 / basis
             comp = compoundings[k]
             freq = freqs[k] if freqs[k] > 0 else 1
             df_tr = df_truncs[k]
@@ -94,15 +93,15 @@ cpdef tuple price_cashflow_portfolio_csr(
                     continue
                 cf = cashflows[idx]
                 r = rates[idx] + rate_shift
-                tau = t / basis
+                tau = t * inv_basis
                 comp_f = compounding_factor_inline_c(r, tau, comp, freq, df_tr)
                 pv_i = cf / comp_f
                 if fl_tr >= 0:
                     pv_i = apply_precision_inline_c(pv_i, fl_tr, fl_is_tr)
                 total_pv += pv_i
                 sum_t_pv += t * pv_i
-                sum_mod_pv += modified_duration_weight_c(tau, r, comp, freq) * pv_i
-                sum_conv_pv += convexity_weight_c(tau, r, comp, freq) * pv_i
+                sum_mod_pv += modified_duration_weight_inline_c(tau, r, comp, freq) * pv_i
+                sum_conv_pv += convexity_weight_inline_c(tau, r, comp, freq) * pv_i
 
             pu = apply_precision_inline_c(total_pv, pv_tr, True) if pv_tr >= 0 else total_pv
             if p_scale != 1.0 or fin_tr >= 0:
@@ -297,6 +296,7 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
     cdef int *own_u_rep_bond = NULL
     cdef double *own_u_tau = NULL
     cdef double *own_u_base_r = NULL
+    cdef int *u_shift_col = NULL
     cdef int *own_u_df_tr = NULL
     cdef double *u_factor = NULL
 
@@ -327,7 +327,10 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
             pre_r_c = pre_u_base_r if pre_u_base_r.is_c_contig() else np.ascontiguousarray(pre_u_base_r, dtype=np.float64)
             pre_dftr_c = pre_u_df_tr if pre_u_df_tr.is_c_contig() else np.ascontiguousarray(pre_u_df_tr, dtype=np.int32)
             u_factor = <double *>malloc(n_uniq_e * sizeof(double))
-            if u_factor == NULL:
+            u_shift_col = <int *>malloc(n_uniq_e * sizeof(int))
+            if u_factor == NULL or u_shift_col == NULL:
+                if u_factor != NULL: free(u_factor)
+                if u_shift_col != NULL: free(u_shift_col)
                 if uniq_pu != NULL: free(uniq_pu)
                 free(taus)
                 raise MemoryError("Falha ao alocar u_factor no kernel matricial CSR.")
@@ -371,9 +374,10 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
                 own_u_base_r = <double *>malloc(n_uniq_e * sizeof(double))
                 own_u_df_tr = <int *>malloc(n_uniq_e * sizeof(int))
                 u_factor = <double *>malloc(n_uniq_e * sizeof(double))
+                u_shift_col = <int *>malloc(n_uniq_e * sizeof(int))
                 if (
                     own_flow_to_u != NULL and own_u_rep_bond != NULL and own_u_tau != NULL
-                    and own_u_base_r != NULL and own_u_df_tr != NULL and u_factor != NULL
+                    and own_u_base_r != NULL and own_u_df_tr != NULL and u_factor != NULL and u_shift_col != NULL
                 ):
                     owns_dedup = True
                     use_dedup = True
@@ -407,32 +411,25 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
                     if own_u_base_r != NULL: free(own_u_base_r)
                     if own_u_df_tr != NULL: free(own_u_df_tr)
                     if u_factor != NULL: free(u_factor)
+                    if u_shift_col != NULL: free(u_shift_col)
                     own_flow_to_u = NULL; own_u_rep_bond = NULL; own_u_tau = NULL
-                    own_u_base_r = NULL; own_u_df_tr = NULL; u_factor = NULL
+                    own_u_base_r = NULL; own_u_df_tr = NULL; u_factor = NULL; u_shift_col = NULL
 
     with nogil:
+        if use_dedup:
+            for u in range(n_uniq_e):
+                u_shift_col[u] = gid_ptr[u_rep_bond_ptr[u]] if shifts_by_group else u_rep_bond_ptr[u]
         for s in range(n_scen):
             if use_dedup:
-                if shifts_by_group:
-                    for u in range(n_uniq_e):
-                        r_eff = u_base_r_ptr[u] + bond_rate_shifts[s, gid_ptr[u_rep_bond_ptr[u]]]
-                        base = 1.0 + r_eff
-                        ln1pr = log(base if base > 1e-12 else 1e-12)
-                        u_df_tr_v = u_df_tr_ptr[u]
-                        if u_df_tr_v < 0:
-                            u_factor[u] = exp(-u_tau_ptr[u] * ln1pr)
-                        else:
-                            u_factor[u] = apply_precision_inline_c(exp(u_tau_ptr[u] * ln1pr), u_df_tr_v, True)
-                else:
-                    for u in range(n_uniq_e):
-                        r_eff = u_base_r_ptr[u] + bond_rate_shifts[s, u_rep_bond_ptr[u]]
-                        base = 1.0 + r_eff
-                        ln1pr = log(base if base > 1e-12 else 1e-12)
-                        u_df_tr_v = u_df_tr_ptr[u]
-                        if u_df_tr_v < 0:
-                            u_factor[u] = exp(-u_tau_ptr[u] * ln1pr)
-                        else:
-                            u_factor[u] = apply_precision_inline_c(exp(u_tau_ptr[u] * ln1pr), u_df_tr_v, True)
+                for u in range(n_uniq_e):
+                    r_eff = u_base_r_ptr[u] + bond_rate_shifts[s, u_shift_col[u]]
+                    base = 1.0 + r_eff
+                    ln1pr = log(base if base > 1e-12 else 1e-12)
+                    u_df_tr_v = u_df_tr_ptr[u]
+                    if u_df_tr_v < 0:
+                        u_factor[u] = exp(-u_tau_ptr[u] * ln1pr)
+                    else:
+                        u_factor[u] = apply_precision_inline_c(exp(u_tau_ptr[u] * ln1pr), u_df_tr_v, True)
 
             scen_sum = 0.0
             for b_i in range(n_eval_bonds):
@@ -534,6 +531,7 @@ cpdef tuple price_cashflow_matrix_scenarios_csr(
         if own_u_tau != NULL: free(own_u_tau)
         if own_u_base_r != NULL: free(own_u_base_r)
         if own_u_df_tr != NULL: free(own_u_df_tr)
+    if u_shift_col != NULL: free(u_shift_col)
     if u_factor != NULL: free(u_factor)
     if uniq_pu != NULL: free(uniq_pu)
     free(taus)
@@ -742,13 +740,15 @@ cpdef tuple reinterpolate_and_price_curve_scenarios_csr(
                         base = 1.0 + uniq_r[j]
                         ln1pr = log(base if base > 1e-12 else 1e-12)
                         tau_u = uniq_t_ptr[j] * inv_252
-                        if need_df252:
-                            uniq_df252[j] = exp(-tau_u * ln1pr)
                         if need_cf252:
                             comp_f = exp(tau_u * ln1pr)
+                            if need_df252:
+                                uniq_df252[j] = 1.0 / comp_f
                             if common_df_tr >= 0:
                                 comp_f = apply_precision_inline_c(comp_f, common_df_tr, True)
                             uniq_cf252[j] = comp_f
+                        elif need_df252:
+                            uniq_df252[j] = exp(-tau_u * ln1pr)
 
             scen_sum = 0.0
             for b_i in range(n_eval_bonds):

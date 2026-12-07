@@ -187,6 +187,89 @@ cdef inline double _bsm_price_only_c(
     return K * df_r * _norm_cdf(-d2) - fwd_disc_q * _norm_cdf(-d1)
 
 
+cdef inline double _black76_price_only_c(
+    double F,
+    double K,
+    double df_r,
+    double T,
+    double sqrt_T,
+    double sigma,
+    bint is_call,
+) noexcept nogil:
+    if T <= 0.0 or sigma <= 0.0 or F <= 0.0 or K <= 0.0:
+        if is_call:
+            return fmax(F - K, 0.0)
+        return fmax(K - F, 0.0)
+    cdef double sig_sqrt_T = sigma * sqrt_T
+    cdef double d1 = (log(F / K) + 0.5 * sig_sqrt_T * sig_sqrt_T) / sig_sqrt_T
+    cdef double d2 = d1 - sig_sqrt_T
+    if is_call:
+        return df_r * (F * _norm_cdf(d1) - K * _norm_cdf(d2))
+    return df_r * (K * _norm_cdf(-d2) - F * _norm_cdf(-d1))
+
+
+cdef inline void _bsm_price_vega_precomp_c(
+    double S_dfq,
+    double K_dfr,
+    double log_sk,
+    double drift_T,
+    double T,
+    double sqrt_T,
+    double sigma,
+    bint is_call,
+    bint want_vega,
+    double* out_price,
+    double* out_vega,
+) noexcept nogil:
+    cdef double sig_sqrt_T = sigma * sqrt_T
+    cdef double d1 = (log_sk + drift_T + 0.5 * sigma * sigma * T) / sig_sqrt_T
+    cdef double d2 = d1 - sig_sqrt_T
+    if is_call:
+        out_price[0] = S_dfq * _norm_cdf(d1) - K_dfr * _norm_cdf(d2)
+    else:
+        out_price[0] = K_dfr * _norm_cdf(-d2) - S_dfq * _norm_cdf(-d1)
+    if want_vega:
+        out_vega[0] = S_dfq * _norm_pdf(d1) * sqrt_T
+
+
+cdef inline void _bsm_mix_price_delta_vega_c(
+    double S,
+    double K,
+    double T,
+    double sqrt_T,
+    double df_r,
+    double sigma,
+    bint is_call,
+    double* out_price,
+    double* out_delta,
+    double* out_vega,
+) noexcept nogil:
+    if T <= 0.0 or sigma <= 0.0 or S <= 0.0 or K <= 0.0:
+        if is_call:
+            out_price[0] = fmax(S - K, 0.0)
+            out_delta[0] = 1.0 if S > K else 0.0
+        else:
+            out_price[0] = fmax(K - S, 0.0)
+            out_delta[0] = -1.0 if K > S else 0.0
+        out_vega[0] = 0.0
+        return
+    cdef double sig_sqrt_T = sigma * sqrt_T
+    cdef double d1 = (log(S / K) + 0.5 * sigma * sigma * T) / sig_sqrt_T
+    cdef double d2 = d1 - sig_sqrt_T
+    cdef double s_df = S * df_r
+    cdef double k_df = K * df_r
+    cdef double cdf_d1, cdf_md1
+    if is_call:
+        cdf_d1 = _norm_cdf(d1)
+        out_price[0] = s_df * cdf_d1 - k_df * _norm_cdf(d2)
+        out_delta[0] = df_r * cdf_d1
+    else:
+        cdf_md1 = _norm_cdf(-d1)
+        out_price[0] = k_df * _norm_cdf(-d2) - s_df * cdf_md1
+        out_delta[0] = -df_r * cdf_md1
+    out_vega[0] = s_df * _norm_pdf(d1) * sqrt_T
+
+
 cpdef tuple bsm_price_greeks(
     double S,
     double K,
@@ -472,13 +555,23 @@ cdef double _crr_american_discrete_core(
             if step_prop != NULL: free(step_prop)
         return NAN
 
-    cdef double t_j, pv_j, pr_j, y_clip
+    cdef double stack_div_df[64]
+    cdef double *div_df = &stack_div_df[0] if n_div <= 64 else <double *>malloc((n_div if n_div > 0 else 1) * sizeof(double))
+    if div_df == NULL:
+        if steps > 512:
+            free(values); free(step_pv); free(step_prop)
+        return NAN
+    for k in range(n_div):
+        div_df[k] = exp(-r * div_t[k])
+
+    cdef double t_j, pv_j, pr_j, y_clip, exp_r_tj
     for j in range(steps + 1):
         t_j = (<double>j) * dt
+        exp_r_tj = exp(r * t_j)
         pv_j = 0.0
         for k in range(n_div):
             if div_t[k] > t_j + 1e-12 and div_t[k] <= T + 1e-12 and div_a[k] > 0.0:
-                pv_j += div_a[k] * exp(-r * (div_t[k] - t_j))
+                pv_j += div_a[k] * div_df[k] * exp_r_tj
         pr_j = 1.0
         for k in range(n_prop):
             if 0.0 < prop_t[k] <= t_j + 1e-12 and prop_y[k] > 0.0:
@@ -486,8 +579,11 @@ cdef double _crr_american_discrete_core(
                 pr_j *= (1.0 - y_clip)
         step_pv[j] = pv_j
         step_prop[j] = pr_j
+    if n_div > 64:
+        free(div_df)
 
-    cdef double spot_i = S_star * step_prop[steps] * pow(u, steps)
+    cdef double pow_u_steps = pow(u, steps)
+    cdef double spot_i = S_star * step_prop[steps] * pow_u_steps
     cdef double s_node, ex_val
     for i in range(steps + 1):
         s_node = spot_i + step_pv[steps]
@@ -495,7 +591,7 @@ cdef double _crr_american_discrete_core(
         values[i] = ex_val if ex_val > 0.0 else 0.0
         spot_i *= d_sq
 
-    cdef double spot_row_base = S_star * pow(u, steps - 1)
+    cdef double spot_row_base = S_star * (pow_u_steps * d)
     cdef double hold, exercise
     for j in range(steps - 1, -1, -1):
         spot_i = spot_row_base * step_prop[j]
@@ -560,10 +656,14 @@ cpdef tuple crr_american_discrete_div_price_greeks(
     """Árvore CRR para opções americanas com dividendos discretos em dinheiro e/ou proporcionais."""
     cdef int n_div = <int>div_times.shape[0]
     cdef int n_prop = <int>prop_div_times.shape[0]
-    cdef const double *dt_ptr = &div_times[0] if n_div > 0 else NULL
-    cdef const double *da_ptr = &div_amounts[0] if n_div > 0 else NULL
-    cdef const double *pt_ptr = &prop_div_times[0] if n_prop > 0 else NULL
-    cdef const double *py_ptr = &prop_div_yields[0] if n_prop > 0 else NULL
+    cdef const double[:] dt_c = _as_contig_f64(div_times) if n_div > 0 else None
+    cdef const double[:] da_c = _as_contig_f64(div_amounts) if n_div > 0 else None
+    cdef const double[:] pt_c = _as_contig_f64(prop_div_times) if n_prop > 0 else None
+    cdef const double[:] py_c = _as_contig_f64(prop_div_yields) if n_prop > 0 else None
+    cdef const double *dt_ptr = &dt_c[0] if n_div > 0 else NULL
+    cdef const double *da_ptr = &da_c[0] if n_div > 0 else NULL
+    cdef const double *pt_ptr = &pt_c[0] if n_prop > 0 else NULL
+    cdef const double *py_ptr = &py_c[0] if n_prop > 0 else NULL
 
     cdef double price = 0.0, delta = 0.0, gamma = 0.0, vega = 0.0, theta = 0.0, rho = 0.0
     cdef double p_s_up, p_s_dn, p_v_up, p_v_dn, p_r_up, p_r_dn, p_t_dn
@@ -629,11 +729,10 @@ cpdef double corrado_su_price(
     if T <= 0.0 or sigma <= 0.0:
         return fmax(S - K, 0.0) if is_call else fmax(K - S, 0.0)
 
-    cdef double price_bs, delta, gamma, vega, theta, rho, vanna, volga
-    _bsm_core(S, K, r, q, T, sigma, True, &price_bs, &delta, &gamma, &vega, &theta, &rho, &vanna, &volga)
-
     cdef double df_q = exp(-q * T)
     cdef double df_r = exp(-r * T)
+    cdef double s_dfq = S * df_q
+    cdef double k_dfr = K * df_r
     cdef double sig_sqrt_T = sigma * sqrt(T)
     cdef double sig2_T = sigma * sigma * T
     cdef double exc_kurt = kappa4 - 3.0
@@ -641,9 +740,10 @@ cpdef double corrado_su_price(
     cdef double d2 = d1 - sig_sqrt_T
     cdef double nd1 = _norm_pdf(d1)
     cdef double Nd1 = _norm_cdf(d1)
+    cdef double price_bs = s_dfq * Nd1 - k_dfr * _norm_cdf(d2)
 
-    cdef double q3 = (1.0 / 6.0) * S * df_q * sig_sqrt_T * ((2.0 * sig_sqrt_T - d1) * nd1 + sig2_T * Nd1)
-    cdef double q4 = (1.0 / 24.0) * S * df_q * sig_sqrt_T * (
+    cdef double q3 = (1.0 / 6.0) * s_dfq * sig_sqrt_T * ((2.0 * sig_sqrt_T - d1) * nd1 + sig2_T * Nd1)
+    cdef double q4 = (1.0 / 24.0) * s_dfq * sig_sqrt_T * (
         (d1 * d1 - 1.0 - 3.0 * sig_sqrt_T * d2) * nd1 + (sig2_T * sig_sqrt_T) * Nd1
     )
 
@@ -653,7 +753,7 @@ cpdef double corrado_su_price(
     if is_call:
         return call_cs
 
-    cdef double put_cs = call_cs - S * df_q + K * df_r
+    cdef double put_cs = call_cs - s_dfq + k_dfr
     return put_cs if put_cs > 0.0 else 0.0
 
 
@@ -674,8 +774,10 @@ cpdef double implied_vol_bsm(
 
     cdef double df_q = exp(-q * T)
     cdef double df_r = exp(-r * T)
-    cdef double intrinsic = fmax(S * df_q - K * df_r, 0.0) if is_call else fmax(K * df_r - S * df_q, 0.0)
-    cdef double upper_bound = (S * df_q) if is_call else (K * df_r)
+    cdef double s_dfq = S * df_q
+    cdef double k_dfr = K * df_r
+    cdef double intrinsic = fmax(s_dfq - k_dfr, 0.0) if is_call else fmax(k_dfr - s_dfq, 0.0)
+    cdef double upper_bound = s_dfq if is_call else k_dfr
     if intrinsic > 0.0:
         if target_price <= intrinsic + 1e-12 * fmax(1.0, intrinsic):
             return NAN
@@ -685,13 +787,16 @@ cpdef double implied_vol_bsm(
     if target_price >= upper_bound - 1e-12 * fmax(1.0, upper_bound):
         return NAN
 
+    cdef double sqrt_T = sqrt(T)
+    cdef double log_sk = log(S / K)
+    cdef double drift_T = (r - q) * T
     cdef double low = 1e-6
     cdef double high = 10.0
-    cdef double price, delta, gamma, vega, theta, rho, vanna, volga, diff
-    _bsm_core(S, K, r, q, T, low, is_call, &price, &delta, &gamma, &vega, &theta, &rho, &vanna, &volga)
+    cdef double price = 0.0, vega = 0.0, diff
+    _bsm_price_vega_precomp_c(s_dfq, k_dfr, log_sk, drift_T, T, sqrt_T, low, is_call, False, &price, &vega)
     if target_price < price:
         return NAN
-    _bsm_core(S, K, r, q, T, high, is_call, &price, &delta, &gamma, &vega, &theta, &rho, &vanna, &volga)
+    _bsm_price_vega_precomp_c(s_dfq, k_dfr, log_sk, drift_T, T, sqrt_T, high, is_call, False, &price, &vega)
     if target_price > price:
         return NAN
 
@@ -700,7 +805,7 @@ cpdef double implied_vol_bsm(
     cdef int it
 
     for it in range(max_iter):
-        _bsm_core(S, K, r, q, T, sigma, is_call, &price, &delta, &gamma, &vega, &theta, &rho, &vanna, &volga)
+        _bsm_price_vega_precomp_c(s_dfq, k_dfr, log_sk, drift_T, T, sqrt_T, sigma, is_call, True, &price, &vega)
         diff = price - target_price
         if fabs(diff) <= price_tol:
             return sigma
@@ -722,7 +827,7 @@ cpdef double implied_vol_bsm(
 
     for it in range(80):
         sigma = 0.5 * (low + high)
-        _bsm_core(S, K, r, q, T, sigma, is_call, &price, &delta, &gamma, &vega, &theta, &rho, &vanna, &volga)
+        _bsm_price_vega_precomp_c(s_dfq, k_dfr, log_sk, drift_T, T, sqrt_T, sigma, is_call, False, &price, &vega)
         diff = price - target_price
         if fabs(diff) <= price_tol or (high - low) < tol * 0.1:
             return sigma
@@ -778,7 +883,7 @@ cpdef double sabr_normal_implied_vol(
         term1 = (-beta * (2.0 - beta) * alpha * alpha) / (24.0 * fk_pow * fk_pow)
         term2 = (rho_clamped * beta * nu * alpha) / (4.0 * fk_pow)
         term3 = ((2.0 - 3.0 * rho_clamped * rho_clamped) * nu * nu) / 24.0
-        return alpha * pow(F, beta) * (1.0 + (term1 + term2 + term3) * T)
+        return alpha * (F / fk_pow) * (1.0 + (term1 + term2 + term3) * T)
 
     if fabs(beta) < 1e-12:
         pref = alpha
@@ -800,7 +905,7 @@ cpdef double sabr_normal_implied_vol(
         int_inv_u = (f1b - k1b) / one_minus_beta
         pref = alpha * (F - K) / int_inv_u
         z = (nu / alpha) * int_inv_u
-        fk_pow = pow(F * K, 0.5 * one_minus_beta)
+        fk_pow = sqrt(f1b * k1b)
 
     arg_log = fmax(1e-15, (sqrt(1.0 - 2.0 * rho_clamped * z + z * z) + z - rho_clamped) / (1.0 - rho_clamped))
     x_z = log(arg_log)
@@ -933,14 +1038,15 @@ cpdef double sabr_implied_vol(
 
     cdef double log2 = log_fk * log_fk
     cdef double log4 = log2 * log2
+    cdef double omb2 = one_minus_beta * one_minus_beta
     cdef double denom_fk = fk_pow * (
-        1.0 + (one_minus_beta * one_minus_beta / 24.0) * log2
-        + (pow(one_minus_beta, 4.0) / 1920.0) * log4
+        1.0 + (omb2 / 24.0) * log2
+        + ((omb2 * omb2) / 1920.0) * log4
     )
     factor_a = alpha / denom_fk
     factor_b = z / x_z if fabs(x_z) > 1e-12 else 1.0
 
-    term1 = (one_minus_beta * one_minus_beta * alpha * alpha) / (24.0 * fk_pow * fk_pow)
+    term1 = (omb2 * alpha * alpha) / (24.0 * fk_pow * fk_pow)
     term2 = (rho * beta * nu * alpha) / (4.0 * fk_pow)
     term3 = ((2.0 - 3.0 * rho * rho) * nu * nu) / 24.0
     return factor_a * factor_b * (1.0 + (term1 + term2 + term3) * T)
@@ -956,17 +1062,7 @@ cpdef np.ndarray[np.float64_t, ndim=1] sabr_eval_vec(
     double nu,
     bint is_normal=False,
 ):
-    cdef Py_ssize_t n = K_arr.shape[0]
-    cdef Py_ssize_t i
-    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
-    cdef double[:] out_v = out
-    with nogil:
-        for i in range(n):
-            if is_normal:
-                out_v[i] = sabr_normal_implied_vol(F, K_arr[i], T, alpha, beta, rho, nu)
-            else:
-                out_v[i] = sabr_implied_vol(F, K_arr[i], T, alpha, beta, rho, nu)
-    return out
+    return sabr_shifted_eval_vec(F, K_arr, T, alpha, beta, rho, nu, 0.0, is_normal)
 
 
 cpdef tuple price_options_batch(
@@ -1031,17 +1127,11 @@ cpdef tuple price_options_batch(
                     gv[i] = gamma
                     tv[i] = theta
                 if T_arr[i] > 0.0 and sigma_arr[i] > d_vol and S_arr[i] > 0.0 and K_arr[i] > 0.0:
-                    p_v_up = _crr_american_core(S_arr[i], K_arr[i], r_arr[i], q_arr[i], T_arr[i], sigma_arr[i] + d_vol, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
-                    p_v_dn = _crr_american_core(S_arr[i], K_arr[i], r_arr[i], q_arr[i], T_arr[i], sigma_arr[i] - d_vol, call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
-                    if crr_steps >= 2:
-                        p_v_up = 0.5 * (p_v_up + _crr_american_core(S_arr[i], K_arr[i], r_arr[i], q_arr[i], T_arr[i], sigma_arr[i] + d_vol, call_flag, crr_steps + 1, &d_tmp, &g_tmp, &t_tmp))
-                        p_v_dn = 0.5 * (p_v_dn + _crr_american_core(S_arr[i], K_arr[i], r_arr[i], q_arr[i], T_arr[i], sigma_arr[i] - d_vol, call_flag, crr_steps + 1, &d_tmp, &g_tmp, &t_tmp))
+                    p_v_up = _crr_american_smoothed_price_c(S_arr[i], K_arr[i], r_arr[i], q_arr[i], T_arr[i], sigma_arr[i] + d_vol, call_flag, crr_steps)
+                    p_v_dn = _crr_american_smoothed_price_c(S_arr[i], K_arr[i], r_arr[i], q_arr[i], T_arr[i], sigma_arr[i] - d_vol, call_flag, crr_steps)
                     vv[i] = (p_v_up - p_v_dn) / (2.0 * d_vol)
-                    p_r_up = _crr_american_core(S_arr[i], K_arr[i], r_arr[i] + d_rate, q_arr[i], T_arr[i], sigma_arr[i], call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
-                    p_r_dn = _crr_american_core(S_arr[i], K_arr[i], r_arr[i] - d_rate, q_arr[i], T_arr[i], sigma_arr[i], call_flag, crr_steps, &d_tmp, &g_tmp, &t_tmp)
-                    if crr_steps >= 2:
-                        p_r_up = 0.5 * (p_r_up + _crr_american_core(S_arr[i], K_arr[i], r_arr[i] + d_rate, q_arr[i], T_arr[i], sigma_arr[i], call_flag, crr_steps + 1, &d_tmp, &g_tmp, &t_tmp))
-                        p_r_dn = 0.5 * (p_r_dn + _crr_american_core(S_arr[i], K_arr[i], r_arr[i] - d_rate, q_arr[i], T_arr[i], sigma_arr[i], call_flag, crr_steps + 1, &d_tmp, &g_tmp, &t_tmp))
+                    p_r_up = _crr_american_smoothed_price_c(S_arr[i], K_arr[i], r_arr[i] + d_rate, q_arr[i], T_arr[i], sigma_arr[i], call_flag, crr_steps)
+                    p_r_dn = _crr_american_smoothed_price_c(S_arr[i], K_arr[i], r_arr[i] - d_rate, q_arr[i], T_arr[i], sigma_arr[i], call_flag, crr_steps)
                     rv[i] = (p_r_up - p_r_dn) / (2.0 * d_rate)
                 else:
                     vv[i] = 0.0
@@ -1126,6 +1216,27 @@ cdef inline double _bachelier_price_only_c(
     return (K - F) * (1.0 - cdf_d) + std_dev * pdf_d
 
 
+cdef inline void _bachelier_price_vega_precomp_c(
+    double F_minus_K,
+    double df_r,
+    double sqrt_T,
+    double sigma_n,
+    bint is_call,
+    bint want_vega,
+    double* out_price,
+    double* out_vega,
+) noexcept nogil:
+    cdef double std_dev = sigma_n * sqrt_T
+    cdef double d = F_minus_K / std_dev
+    cdef double cdf_d = _norm_cdf(d)
+    if is_call:
+        out_price[0] = df_r * (F_minus_K * cdf_d + std_dev * _norm_pdf(d))
+    else:
+        out_price[0] = df_r * (-F_minus_K * (1.0 - cdf_d) + std_dev * _norm_pdf(d))
+    if want_vega:
+        out_vega[0] = df_r * sqrt_T * _norm_pdf(d)
+
+
 cpdef tuple bachelier_price_greeks(
     double F,
     double K,
@@ -1154,7 +1265,8 @@ cpdef double implied_vol_bachelier(
     """Inversão de volatilidade normal (Bachelier) via Newton-Raphson com fallback por bisseção."""
     if T <= 0.0 or df_r <= 0.0:
         return 0.0
-    cdef double intrinsic = df_r * (fmax(F - K, 0.0) if is_call else fmax(K - F, 0.0))
+    cdef double F_minus_K = F - K
+    cdef double intrinsic = df_r * (fmax(F_minus_K, 0.0) if is_call else fmax(-F_minus_K, 0.0))
     if target_price < intrinsic - 1e-10:
         return NAN
     if target_price <= intrinsic + 1e-12:
@@ -1164,15 +1276,15 @@ cpdef double implied_vol_bachelier(
     cdef double time_val = fmax(1e-15, target_price - intrinsic)
     cdef double sigma_0 = fmax(
         1e-4,
-        time_val / fmax(1e-15, df_r * sqrt_T * INV_SQRT_2PI) + 0.35 * fabs(F - K) / sqrt_T,
+        time_val / fmax(1e-15, df_r * sqrt_T * INV_SQRT_2PI) + 0.35 * fabs(F_minus_K) / sqrt_T,
     )
     cdef double low = 1e-10
     cdef double high = fmax(1.0, 2.0 * sigma_0)
-    cdef double price, delta, gamma, vega, theta, diff
+    cdef double price = 0.0, vega = 0.0, diff
     cdef int it
 
     for it in range(60):
-        _bachelier_core(F, K, df_r, T, high, is_call, &price, &delta, &gamma, &vega, &theta)
+        _bachelier_price_vega_precomp_c(F_minus_K, df_r, sqrt_T, high, is_call, False, &price, &vega)
         if price >= target_price or high > 1e12:
             break
         high *= 2.0
@@ -1183,7 +1295,7 @@ cpdef double implied_vol_bachelier(
     cdef double eff_tol = fmin(tol, 1e-10 * fmax(1.0, target_price))
 
     for it in range(max_iter):
-        _bachelier_core(F, K, df_r, T, sigma_n, is_call, &price, &delta, &gamma, &vega, &theta)
+        _bachelier_price_vega_precomp_c(F_minus_K, df_r, sqrt_T, sigma_n, is_call, True, &price, &vega)
         diff = price - target_price
         if fabs(diff) < eff_tol:
             return sigma_n
@@ -1200,7 +1312,7 @@ cpdef double implied_vol_bachelier(
 
     for it in range(80):
         sigma_n = 0.5 * (low + high)
-        _bachelier_core(F, K, df_r, T, sigma_n, is_call, &price, &delta, &gamma, &vega, &theta)
+        _bachelier_price_vega_precomp_c(F_minus_K, df_r, sqrt_T, sigma_n, is_call, False, &price, &vega)
         diff = price - target_price
         if fabs(diff) < eff_tol or (high - low) < 1e-10 * fmax(1.0, sigma_n):
             return sigma_n
@@ -1233,47 +1345,55 @@ cpdef double barrier_bsm_price(
 
     cdef double df_r = exp(-r * T)
     cdef double df_q = exp(-q * T)
-    cdef double p_bsm, d_tmp, g_tmp, v_tmp, th_tmp, rh_tmp, va_tmp, vo_tmp
+    cdef double sqrt_T = sqrt(T)
 
     # Verifica violação imediata da barreira na data-base
     if (is_up and S >= H) or ((not is_up) and S <= H):
         if is_out:
             return rebate
-        _bsm_core(S, K, r, q, T, sigma, is_call, &p_bsm, &d_tmp, &g_tmp, &v_tmp, &th_tmp, &rh_tmp, &va_tmp, &vo_tmp)
-        return p_bsm
+        return _bsm_price_only_c(S, K, r, T, sqrt_T, df_q, sigma, is_call)
 
     cdef double b = r - q
     cdef double sig2 = sigma * sigma
-    cdef double sig_sqrt_T = sigma * sqrt(T)
+    cdef double sig_sqrt_T = sigma * sqrt_T
     cdef double mu = (b - 0.5 * sig2) / sig2
     cdef double lam = sqrt(mu * mu + 2.0 * r / sig2)
 
-    cdef double x1 = log(S / K) / sig_sqrt_T + (1.0 + mu) * sig_sqrt_T
-    cdef double x2 = log(S / H) / sig_sqrt_T + (1.0 + mu) * sig_sqrt_T
-    cdef double y1 = log((H * H) / (S * K)) / sig_sqrt_T + (1.0 + mu) * sig_sqrt_T
-    cdef double y2 = log(H / S) / sig_sqrt_T + (1.0 + mu) * sig_sqrt_T
-    cdef double z = log(H / S) / sig_sqrt_T + lam * sig_sqrt_T
+    cdef double log_sk = log(S / K)
+    cdef double log_hs = log(H / S)
+    cdef double inv_sst = 1.0 / sig_sqrt_T
+    cdef double mu1_sst = (1.0 + mu) * sig_sqrt_T
+    cdef double x1 = log_sk * inv_sst + mu1_sst
+    cdef double x2 = -log_hs * inv_sst + mu1_sst
+    cdef double y1 = (2.0 * log_hs + log_sk) * inv_sst + mu1_sst
+    cdef double y2 = log_hs * inv_sst + mu1_sst
+    cdef double z = log_hs * inv_sst + lam * sig_sqrt_T
 
     cdef double phi = 1.0 if is_call else -1.0
     cdef double eta = -1.0 if is_up else 1.0
+    cdef double hs_2mu = exp(2.0 * mu * log_hs)
+    cdef double hs_2mu1 = exp(2.0 * (mu + 1.0) * log_hs)
 
     cdef double A = phi * (S * df_q * _norm_cdf(phi * x1) - K * df_r * _norm_cdf(phi * (x1 - sig_sqrt_T)))
     cdef double B = phi * (S * df_q * _norm_cdf(phi * x2) - K * df_r * _norm_cdf(phi * (x2 - sig_sqrt_T)))
     cdef double C = phi * (
-        S * df_q * pow(H / S, 2.0 * (mu + 1.0)) * _norm_cdf(eta * y1)
-        - K * df_r * pow(H / S, 2.0 * mu) * _norm_cdf(eta * (y1 - sig_sqrt_T))
+        S * df_q * hs_2mu1 * _norm_cdf(eta * y1)
+        - K * df_r * hs_2mu * _norm_cdf(eta * (y1 - sig_sqrt_T))
     )
     cdef double D = phi * (
-        S * df_q * pow(H / S, 2.0 * (mu + 1.0)) * _norm_cdf(eta * y2)
-        - K * df_r * pow(H / S, 2.0 * mu) * _norm_cdf(eta * (y2 - sig_sqrt_T))
+        S * df_q * hs_2mu1 * _norm_cdf(eta * y2)
+        - K * df_r * hs_2mu * _norm_cdf(eta * (y2 - sig_sqrt_T))
     )
-    cdef double E = rebate * df_r * (
-        _norm_cdf(eta * (x2 - sig_sqrt_T)) - pow(H / S, 2.0 * mu) * _norm_cdf(eta * (y2 - sig_sqrt_T))
-    )
-    cdef double F = rebate * (
-        pow(H / S, mu + lam) * _norm_cdf(eta * z)
-        + pow(H / S, mu - lam) * _norm_cdf(eta * (z - 2.0 * lam * sig_sqrt_T))
-    )
+    cdef double E = 0.0
+    cdef double F = 0.0
+    if rebate != 0.0:
+        E = rebate * df_r * (
+            _norm_cdf(eta * (x2 - sig_sqrt_T)) - hs_2mu * _norm_cdf(eta * (y2 - sig_sqrt_T))
+        )
+        F = rebate * (
+            exp((mu + lam) * log_hs) * _norm_cdf(eta * z)
+            + exp((mu - lam) * log_hs) * _norm_cdf(eta * (z - 2.0 * lam * sig_sqrt_T))
+        )
 
     cdef double val = 0.0
     if is_call and (not is_up):  # Down Call
@@ -1330,9 +1450,7 @@ cpdef double asian_geometric_price(
         sig_g = sigma / sqrt(3.0)
         b_g = 0.5 * (b - sig2 / 6.0)
         q_g = r - b_g
-    cdef double price, d_tmp, g_tmp, v_tmp, th_tmp, rh_tmp, va_tmp, vo_tmp
-    _bsm_core(S, K, r, q_g, T, sig_g, is_call, &price, &d_tmp, &g_tmp, &v_tmp, &th_tmp, &rh_tmp, &va_tmp, &vo_tmp)
-    return price
+    return _bsm_price_only_c(S, K, r, T, sqrt(T), exp(-q_g * T), sig_g, is_call)
 
 
 cpdef double asian_arithmetic_tw_price(
@@ -1398,9 +1516,7 @@ cpdef double asian_arithmetic_tw_price(
     cdef double sig_eff = sqrt(var_eff / T)
     cdef double q_eff = r - b_eff
 
-    cdef double price, d_tmp, g_tmp, v_tmp, th_tmp, rh_tmp, va_tmp, vo_tmp
-    _bsm_core(S, K, r, q_eff, T, sig_eff, is_call, &price, &d_tmp, &g_tmp, &v_tmp, &th_tmp, &rh_tmp, &va_tmp, &vo_tmp)
-    return price
+    return _bsm_price_only_c(S, K, r, T, sqrt(T), exp(-q_eff * T), sig_eff, is_call)
 
 
 cpdef tuple price_black76_batch(
@@ -1606,10 +1722,13 @@ cpdef double monotone_cubic_eval(
     if x_eval >= x_nodes[n - 1]:
         return y_nodes[n - 1]
 
-    cdef double *d = <double *>malloc((n - 1) * sizeof(double))
-    cdef double *m = <double *>malloc(n * sizeof(double))
+    cdef double stack_d[64]
+    cdef double stack_m[64]
+    cdef double *d = &stack_d[0] if n <= 64 else <double *>malloc((n - 1) * sizeof(double))
+    cdef double *m = &stack_m[0] if n <= 64 else <double *>malloc(n * sizeof(double))
     if d == NULL or m == NULL:
-        free(d); free(m)
+        if n > 64:
+            free(d); free(m)
         return NAN
 
     cdef int i
@@ -1664,8 +1783,9 @@ cpdef double monotone_cubic_eval(
         + y_nodes[lo + 1] * (-2.0 * t3 + 3.0 * t2)
         + h * m[lo + 1] * (t3 - t2)
     )
-    free(d)
-    free(m)
+    if n > 64:
+        free(d)
+        free(m)
     return res
 
 
@@ -1932,28 +2052,36 @@ cpdef np.ndarray[np.float64_t, ndim=1] bloomberg_mixture_prices_vec(
     cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(m, dtype=np.float64)
     cdef double t_eff = T if T > 1e-8 else 1e-8
     cdef double sqrt_T = sqrt(t_eff)
+    cdef double inv_sqrt_T = 1.0 / sqrt_T
     cdef double df_r = exp(-r * t_eff)
+    cdef double stack_xi_f[32]
+    cdef double stack_vl[32]
+    cdef double *xi_f = &stack_xi_f[0] if n <= 32 else <double *>malloc((n if n > 0 else 1) * sizeof(double))
+    cdef double *vl = &stack_vl[0] if n <= 32 else <double *>malloc((n if n > 0 else 1) * sizeof(double))
+    if xi_f == NULL or vl == NULL:
+        if n > 32:
+            free(xi_f); free(vl)
+        raise MemoryError("Falha ao alocar buffers em bloomberg_mixture_prices_vec.")
     cdef int i, l
     cdef bint ic
-    cdef double kf, tot, vol_l, price, delta, gamma, vega, theta, rho, vanna, volga
+    cdef double kf, tot, vol_l
 
     with nogil:
+        for l in range(n):
+            xi_f[l] = xis[l] * F
+            vol_l = (beta_sigma * sigmas_total[l]) * inv_sqrt_T
+            vl[l] = vol_l if vol_l >= 1e-8 else 1e-8
         for i in range(m):
             kf = strikes[i]
             ic = is_call[i] != 0
             tot = 0.0
             for l in range(n):
-                vol_l = (beta_sigma * sigmas_total[l]) / sqrt_T
-                if vol_l < 1e-8:
-                    vol_l = 1e-8
-                _bsm_core(
-                    xis[l] * F, kf, r, r, t_eff, vol_l, ic,
-                    &price, &delta, &gamma, &vega, &theta, &rho, &vanna, &volga,
-                )
-                tot += p_weights[l] * price
+                tot += p_weights[l] * _black76_price_only_c(xi_f[l], kf, df_r, t_eff, sqrt_T, vl[l], ic)
             if (not ic) and q_default > 0.0:
                 tot += df_r * q_default * kf
             out[i] = tot
+    if n > 32:
+        free(xi_f); free(vl)
     return out
 
 
@@ -1983,22 +2111,21 @@ cpdef tuple bloomberg_mixture_prices_and_jac(
     cdef double inv_sqrt_T = 1.0 / sqrt_T
     cdef double df_r = exp(-r * t_eff)
 
-    cdef double* logits = <double *>malloc(n * sizeof(double))
-    cdef double* s_w = <double *>malloc(n * sizeof(double))
-    cdef double* p_w = <double *>malloc(n * sizeof(double))
-    cdef double* rel_m = <double *>malloc(n * sizeof(double))
-    cdef double* xis = <double *>malloc(n * sizeof(double))
-    cdef double* sig_t = <double *>malloc(n * sizeof(double))
-    cdef double* b_vals = <double *>malloc(n * sizeof(double))
-    cdef double* delta_vals = <double *>malloc(n * sizeof(double))
-    cdef double* vega_vals = <double *>malloc(n * sizeof(double))
-    if (
-        logits == NULL or s_w == NULL or p_w == NULL or rel_m == NULL
-        or xis == NULL or sig_t == NULL or b_vals == NULL or delta_vals == NULL or vega_vals == NULL
-    ):
-        free(logits); free(s_w); free(p_w); free(rel_m); free(xis)
-        free(sig_t); free(b_vals); free(delta_vals); free(vega_vals)
+    cdef double stack_buf[352]  # 11 * 32
+    cdef double *work = &stack_buf[0] if n <= 32 else <double *>malloc(11 * n * sizeof(double))
+    if work == NULL:
         raise MemoryError("Falha ao alocar buffers da mistura lognormal.")
+    cdef double* logits = work
+    cdef double* s_w = work + n
+    cdef double* p_w = work + 2 * n
+    cdef double* rel_m = work + 3 * n
+    cdef double* xis = work + 4 * n
+    cdef double* vol_l_arr = work + 5 * n
+    cdef double* xi_f_arr = work + 6 * n
+    cdef double* px_i_arr = work + 7 * n
+    cdef double* b_vals = work + 8 * n
+    cdef double* delta_vals = work + 9 * n
+    cdef double* vega_vals = work + 10 * n
 
     cdef int i, l, j, k
     cdef double q_def = vec[3 * n - 2] if allow_default else fixed_q_default
@@ -2009,8 +2136,8 @@ cpdef tuple bloomberg_mixture_prices_and_jac(
     cdef double p_surv = 1.0 - q_def
     cdef double p_surv_safe = p_surv if p_surv > 1e-12 else 1e-12
     cdef double max_l, sum_exp, denom_xi, cum_eta, d_inv
-    cdef double kf, vol_l, pr, dl, gm, vg, th, rh, vn, vo
-    cdef double sum_pB, A, tail_px, sk, pk
+    cdef double kf, vol_l, pr, dl, vg
+    cdef double sum_pB, A, tail_px, tail_w, pk, sk
     cdef bint ic
 
     with nogil:
@@ -2040,7 +2167,10 @@ cpdef tuple bloomberg_mixture_prices_and_jac(
         d_inv = 1.0 / (denom_xi if denom_xi > 1e-12 else 1e-12)
         for l in range(n):
             xis[l] = rel_m[l] * d_inv
-            sig_t[l] = vec[(2 * n - 2) + l]
+            xi_f_arr[l] = xis[l] * F
+            px_i_arr[l] = p_w[l] * xis[l]
+            vol_l = vec[(2 * n - 2) + l] * inv_sqrt_T
+            vol_l_arr[l] = vol_l if vol_l >= 1e-8 else 1e-8
 
         for i in range(m):
             kf = strikes[i]
@@ -2048,18 +2178,15 @@ cpdef tuple bloomberg_mixture_prices_and_jac(
             sum_pB = 0.0
             A = 0.0
             for l in range(n):
-                vol_l = sig_t[l] * inv_sqrt_T
-                if vol_l < 1e-8:
-                    vol_l = 1e-8
-                _bsm_core(
-                    xis[l] * F, kf, r, r, t_eff, vol_l, ic,
-                    &pr, &dl, &gm, &vg, &th, &rh, &vn, &vo,
+                _bsm_mix_price_delta_vega_c(
+                    xi_f_arr[l], kf, t_eff, sqrt_T, df_r, vol_l_arr[l], ic,
+                    &pr, &dl, &vg,
                 )
                 b_vals[l] = pr
                 delta_vals[l] = dl
                 vega_vals[l] = vg
                 sum_pB += p_w[l] * pr
-                A += p_w[l] * xis[l] * F * dl
+                A += px_i_arr[l] * F * dl
 
             prices_out[i] = sum_pB + (0.0 if ic else df_r * q_def * kf)
 
@@ -2068,14 +2195,13 @@ cpdef tuple bloomberg_mixture_prices_and_jac(
                 pk = p_w[k]
                 jac_out[i, k - 1] = pk * b_vals[k] - sk * sum_pB - (pk * xis[k] - sk) * A
 
-            for j in range(n - 1):
-                tail_px = 0.0
-                sk = 0.0
-                for l in range(j + 1, n):
-                    pk = p_w[l] * xis[l]
-                    tail_px += pk * F * delta_vals[l]
-                    sk += pk
-                jac_out[i, (n - 1) + j] = tail_px - sk * A
+            tail_px = 0.0
+            tail_w = 0.0
+            for j in range(n - 2, -1, -1):
+                pk = px_i_arr[j + 1]
+                tail_px += pk * F * delta_vals[j + 1]
+                tail_w += pk
+                jac_out[i, (n - 1) + j] = tail_px - tail_w * A
 
             for l in range(n):
                 jac_out[i, (2 * n - 2) + l] = p_w[l] * vega_vals[l] * inv_sqrt_T
@@ -2083,8 +2209,8 @@ cpdef tuple bloomberg_mixture_prices_and_jac(
             if allow_default:
                 jac_out[i, 3 * n - 2] = (A - sum_pB) / p_surv_safe + (0.0 if ic else df_r * kf)
 
-    free(logits); free(s_w); free(p_w); free(rel_m); free(xis)
-    free(sig_t); free(b_vals); free(delta_vals); free(vega_vals)
+    if n > 32:
+        free(work)
     return (prices_out, jac_out)
 
 
@@ -2426,11 +2552,11 @@ cpdef np.ndarray price_black76_scenarios_batch(
                     r_eff = base_r[j] + r_eff
                     df_q_val = exp(-r_eff * t_j) if t_j > 0.0 else 1.0
                     if is_idi[j] != 0:
-                        f_eff = spot_idi[j] * spot_mult_mat[s, sp_idx_ptr[j] if has_sp_idx else j] * exp(r_eff * t_j)
+                        f_eff = (spot_idi[j] * spot_mult_mat[s, sp_idx_ptr[j] if has_sp_idx else j]) / df_q_val
                     else:
                         f_eff = base_F[j]
-                px = _bsm_price_only_c(
-                    f_eff, K_arr[j], r_eff, t_j, sqrt_T_arr[j], df_q_val,
+                px = _black76_price_only_c(
+                    f_eff, K_arr[j], df_q_val, t_j, sqrt_T_arr[j],
                     vol_mat[s, v_idx_ptr[j] if has_v_idx else j], call_flag,
                 )
                 if use_dedup:
@@ -2664,8 +2790,8 @@ cpdef np.ndarray price_capfloor_scenarios_batch(
                         if f_eff < 1e-8:
                             f_eff = 1e-8
                         call_flag = (is_call_arr[idx] != 0)
-                        px = _bsm_price_only_c(
-                            f_eff, K_arr[idx], 0.0, t_fix_arr[idx], sqrt_T_arr[idx], 1.0, v_eff, call_flag
+                        px = _black76_price_only_c(
+                            f_eff, K_arr[idx], 1.0, t_fix_arr[idx], sqrt_T_arr[idx], v_eff, call_flag
                         )
                         sum_pv += px * eff_scale[idx]
                 if use_dedup:

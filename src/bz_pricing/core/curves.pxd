@@ -74,18 +74,20 @@ cdef class SvenssonCurve(Curve):
 cdef class BloombergConvenienceYieldCurve(Curve):
     cdef double _spot_price
     cdef Curve _pre_curve
-    cdef const double[:] _t_nodes
-    cdef const double[:] _fwd_nodes
-    cdef const double[:] _r_cont_nodes
-    cdef const double[:] _d_pv_nodes
-    cdef const double[:] _y_cont_nodes
-    cdef const double[:] _season_weights
-    cdef const double[:] _ex_div_times
-    cdef const double[:] _ex_div_weights
-    cdef const double[:] _ex_div_r_cont
-    cdef const double[:] _decl_div_times
-    cdef const double[:] _decl_div_amounts
-    cdef const double[:] _decl_div_r_cont
+    cdef const double[::1] _t_nodes
+    cdef const double[::1] _fwd_nodes
+    cdef const double[::1] _r_cont_nodes
+    cdef const double[::1] _d_pv_nodes
+    cdef const double[::1] _y_cont_nodes
+    cdef const double[::1] _season_weights
+    cdef const double[::1] _ex_div_times
+    cdef const double[::1] _ex_div_weights
+    cdef const double[::1] _ex_div_r_cont
+    cdef const double[::1] _ex_div_pv_weights
+    cdef const double[::1] _decl_div_times
+    cdef const double[::1] _decl_div_amounts
+    cdef const double[::1] _decl_div_r_cont
+    cdef const double[::1] _decl_div_pv
     cdef int _n_nodes
     cdef int _n_bins
     cdef int _n_ex
@@ -96,6 +98,7 @@ cdef class BloombergConvenienceYieldCurve(Curve):
     cdef double _long_fwd_yield
     cdef dict _diagnostics
     cdef double _get_pre_cont(self, double t, double t_sec, double tau) except *
+    cdef double _fwd_at_with_pre(self, double t, double tau, double r_c) noexcept nogil
     cpdef double forward_price(self, double t, double t_sec=*) except *
     cpdef double cumulative_dividend_yield(self, double t, double t_sec=*) except *
     cpdef cumulative_dividend_yields(self, const double[:] t_arr, const double[:] t_sec_arr=*)

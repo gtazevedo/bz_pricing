@@ -9,17 +9,20 @@ import numpy as np
 cimport numpy as np
 
 from bz_pricing.core._batch_utils cimport (
+    _as_contig_f64,
     _as_contig_i32,
     _prepare_dedup_views,
     _scatter_dedup_row_sum_c,
     _validate_ext_buf_and_cols,
 )
-from bz_pricing.core.conventions cimport EXPONENTIAL_B3
+from bz_pricing.core.conventions cimport EXPONENTIAL_B3, CONTINUOUS, SIMPLE_LINEAR
 from bz_pricing.core.discount cimport (
-    compounding_factor_c,
-    convexity_weight_c,
-    modified_duration_weight_c,
+    compounding_factor_inline_c,
+    convexity_weight_inline_c,
+    modified_duration_weight_inline_c,
 )
+
+cdef double LN_EPS_1E15 = -34.538776394910684
 
 
 cdef inline double _min_d(double a, double b) noexcept nogil:
@@ -72,6 +75,10 @@ cpdef tuple compute_credit_cashflows(
     cdef double prev_r_cup = 0.0, ln_r_cup = 0.0
     cdef double inv_252 = 1.0 / 252.0
 
+    cdef double ln_pct_des = 0.0, ln_pct_cup = 0.0, prev_r_pct_des = -1e300, prev_mul_cup = -1e300
+    cdef bint has_prev_pct_des = False, has_prev_pct_cup = False
+    cdef double inv_1pr
+
     with nogil:
         for i in range(n):
             du = du_desc[i]
@@ -86,10 +93,16 @@ cpdef tuple compute_credit_cashflows(
                     ln_r_di = log(1.0 + r_di) if (1.0 + r_di) > 1e-12 else log(1e-12)
                     di_d_cached = exp(inv_252 * ln_r_di) - 1.0
                     has_prev_di = True
+                    has_prev_pct_des = False
+                    has_prev_pct_cup = False
                 f_di_acum = exp((du * inv_252) * ln_r_di)
                 di_d = di_d_cached
                 if is_pct_di:
-                    df_val = trunc(pow(1.0 + di_d * r_desc, du) * 1e14) / 1e14
+                    if (not has_prev_pct_des) or r_desc != prev_r_pct_des:
+                        prev_r_pct_des = r_desc
+                        ln_pct_des = log(fmax(1e-12, 1.0 + di_d * r_desc))
+                        has_prev_pct_des = True
+                    df_val = trunc(exp(du * ln_pct_des) * 1e14) / 1e14
                 else:
                     if (not has_prev_desc) or r_desc != prev_r_desc:
                         prev_r_desc = r_desc
@@ -101,13 +114,17 @@ cpdef tuple compute_credit_cashflows(
                 else:
                     taxa_desc_eff = 0.0
             else:
-                df_val = compounding_factor_c(r_desc, du * inv_252, EXPONENTIAL_B3, 1, 14)
+                df_val = compounding_factor_inline_c(r_desc, du * inv_252, EXPONENTIAL_B3, 1, 14)
                 taxa_desc_eff = r_desc
 
             if ev == 0:
                 if is_di:
                     if is_pct_di:
-                        f_pct_acum = pow(1.0 + di_d * multiplicador_di, du)
+                        if (not has_prev_pct_cup) or multiplicador_di != prev_mul_cup:
+                            prev_mul_cup = multiplicador_di
+                            ln_pct_cup = log(fmax(1e-12, 1.0 + di_d * multiplicador_di))
+                            has_prev_pct_cup = True
+                        f_pct_acum = exp(du * ln_pct_cup)
                         if prev_du_di == 0:
                             f_cupom = (fator_acruado_di * f_pct_acum) - 1.0
                         else:
@@ -163,11 +180,12 @@ cpdef tuple compute_credit_cashflows(
             out_pv[i] = pv_val
 
             total_pv += pv_val
-            t_ano = du / 252.0
+            t_ano = du * inv_252
             sum_du_pv += du * pv_val
             sum_t_pv += t_ano * pv_val
-            sum_dmod_pv += (t_ano / (1.0 + taxa_desc_eff)) * pv_val
-            sum_conv_pv += ((t_ano * (t_ano + 1.0)) / ((1.0 + taxa_desc_eff) * (1.0 + taxa_desc_eff))) * pv_val
+            inv_1pr = 1.0 / (1.0 + taxa_desc_eff)
+            sum_dmod_pv += (t_ano * inv_1pr) * pv_val
+            sum_conv_pv += (t_ano * (t_ano + 1.0) * inv_1pr * inv_1pr) * pv_val
 
     cdef double pu = vna if n == 0 else (trunc(total_pv * value_scale) / value_scale)
     cdef double dur_du = 0.0
@@ -205,9 +223,23 @@ cpdef double evaluate_gross_up_pv(
     cdef Py_ssize_t n = du_arr.shape[0]
     cdef Py_ssize_t i
     cdef double pv = 0.0
-    cdef double comp_f
+    cdef double comp_f, tau
+    cdef double inv_basis = 1.0 / day_count_basis
+    cdef double eff_k = <double>(freq if freq > 0 else 1)
+    cdef double base_v = (1.0 + rate) if compounding == EXPONENTIAL_B3 else (1.0 + rate / eff_k)
+    cdef double ln_base = log(base_v if base_v > 1e-12 else 1e-12) if (compounding != CONTINUOUS and compounding != SIMPLE_LINEAR) else 0.0
     for i in range(n):
-        comp_f = compounding_factor_c(rate, du_arr[i] / day_count_basis, compounding, freq, -1)
+        tau = du_arr[i] * inv_basis
+        if tau <= 0.0:
+            comp_f = 1.0
+        elif compounding == EXPONENTIAL_B3:
+            comp_f = exp(tau * ln_base)
+        elif compounding == SIMPLE_LINEAR:
+            comp_f = 1.0 + rate * tau
+        elif compounding == CONTINUOUS:
+            comp_f = exp(rate * tau)
+        else:
+            comp_f = exp((eff_k * tau) * ln_base)
         pv += flows_arr[i] / comp_f
     return pv
 
@@ -319,7 +351,7 @@ cpdef tuple compute_custom_credit_flows(
             fl = fluxo_arr[i]
             r_desc = r_desc_arr[i]
             t_ano = du / day_count_basis
-            df_val = compounding_factor_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0
+            df_val = compounding_factor_inline_c(r_desc, t_ano, compounding, freq, df_trunc_decimals) if du > 0 else 1.0
             pv_val = fl / df_val
             out_df[i] = df_val
             out_pv[i] = pv_val
@@ -327,8 +359,8 @@ cpdef tuple compute_custom_credit_flows(
             total_pv += pv_val
             sum_du_pv += du * pv_val
             sum_t_pv += t_ano * pv_val
-            sum_dmod_pv += modified_duration_weight_c(t_ano, r_desc, compounding, freq) * pv_val
-            sum_conv_pv += convexity_weight_c(t_ano, r_desc, compounding, freq) * pv_val
+            sum_dmod_pv += modified_duration_weight_inline_c(t_ano, r_desc, compounding, freq) * pv_val
+            sum_conv_pv += convexity_weight_inline_c(t_ano, r_desc, compounding, freq) * pv_val
 
     cdef double pu = 0.0 if n == 0 else (trunc(total_pv * value_scale) / value_scale)
     cdef double dur_du = 0.0, dur_anos = 0.0, d_mod = 0.0, dv01 = 0.0, conv = 0.0
@@ -552,10 +584,39 @@ cdef inline void _integrate_isda_span_c(
         dq0 = exp(l_df0_s + l_q0_s)
 
     cdef double t_nxt, l_df1_raw, l_q1_raw, l_df1_s, l_q1_s, dq1, seg_prot, seg_acc
+    cdef double l_q0_raw = cur_l_q_raw[0] if (cur_valid[0] and fabs(cur_t[0] - t_cur) <= 1e-13) else l_q_raw
+    cdef int seg_df, seg_hz
+    cdef double df_t0, df_t1, df_dt, df_l0, df_l1, lam_seg
     while t_cur < t_b - 1e-13:
         t_nxt = _next_event_time_cursor(t_cur, t_b, df_t_grid, n_df, i_df, hz_t_nodes, n_hz, i_hz)
-        l_df1_raw = _interp_ln_df_c(t_nxt, df_t_grid, ln_df_vals, n_df) - rate_shift * t_nxt
-        l_q1_raw = _ln_survival_pw_c(t_nxt, hz_t_nodes, hz_lambdas, n_hz)
+        seg_df = i_df[0] - 1
+        if n_df <= 0 or t_nxt <= 0.0:
+            l_df1_raw = 0.0
+        elif n_df == 1 or t_nxt <= df_t_grid[0]:
+            l_df1_raw = ln_df_vals[0] if df_t_grid[0] <= 1e-12 else (ln_df_vals[0] * (t_nxt / df_t_grid[0]))
+        elif t_nxt >= df_t_grid[n_df - 1]:
+            df_t0 = df_t_grid[n_df - 2]
+            df_t1 = df_t_grid[n_df - 1]
+            df_dt = df_t1 - df_t0
+            l_df1_raw = ln_df_vals[n_df - 1] if df_dt <= 1e-12 else (ln_df_vals[n_df - 1] + ((ln_df_vals[n_df - 1] - ln_df_vals[n_df - 2]) / df_dt) * (t_nxt - df_t1))
+        elif seg_df >= 0 and seg_df <= n_df - 2 and t_nxt >= df_t_grid[seg_df] and t_nxt <= df_t_grid[seg_df + 1]:
+            df_t0 = df_t_grid[seg_df]
+            df_t1 = df_t_grid[seg_df + 1]
+            df_dt = df_t1 - df_t0
+            df_l0 = ln_df_vals[seg_df]
+            df_l1 = ln_df_vals[seg_df + 1]
+            l_df1_raw = df_l0 if df_dt <= 1e-12 else (df_l0 + (df_l1 - df_l0) * ((t_nxt - df_t0) / df_dt))
+        else:
+            l_df1_raw = _interp_ln_df_c(t_nxt, df_t_grid, ln_df_vals, n_df)
+        l_df1_raw -= rate_shift * t_nxt
+
+        if n_hz <= 0:
+            l_q1_raw = 0.0
+        else:
+            seg_hz = i_hz[0] if i_hz[0] < n_hz else (n_hz - 1)
+            lam_seg = hz_lambdas[seg_hz] if hz_lambdas[seg_hz] > 0.0 else 0.0
+            l_q1_raw = l_q0_raw - lam_seg * (t_nxt - t_cur)
+
         l_df1_s = l_df1_raw if l_df1_raw > ln_eps else ln_eps
         l_q1_s = l_q1_raw if l_q1_raw > ln_eps else ln_eps
         dq1 = exp(l_df1_s + l_q1_s)
@@ -571,6 +632,7 @@ cdef inline void _integrate_isda_span_c(
         t_cur = t_nxt
         l_df0_s = l_df1_s
         l_q0_s = l_q1_s
+        l_q0_raw = l_q1_raw
         dq0 = dq1
         cur_l_df_raw[0] = l_df1_raw
         cur_l_q_raw[0] = l_q1_raw
@@ -611,7 +673,7 @@ cdef void _cds_legs_isda_c(
     """
     cdef double lgd = fmax(0.0, 1.0 - recovery_rate)
     cdef double dt_bias = (0.5 / 365.0) if half_day_bias else 0.0
-    cdef double ln_eps = log(1e-15)
+    cdef double ln_eps = LN_EPS_1E15
     cdef double prot_int = 0.0
     cdef double fee_survival_sum = 0.0
     cdef double fee_accrual_sum = 0.0
@@ -1089,13 +1151,20 @@ cpdef tuple cds_legs_isda(
     cdef int n_periods = <int>sched_t_start.shape[0]
     cdef int n_df = <int>df_t_grid.shape[0]
     cdef int n_hz = <int>hz_t_nodes.shape[0]
-    cdef const double* p_s = &sched_t_start[0] if n_periods > 0 else NULL
-    cdef const double* p_e = &sched_t_end[0] if n_periods > 0 else NULL
-    cdef const double* p_a = &sched_alpha[0] if n_periods > 0 else NULL
-    cdef const double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
-    cdef const double* p_dfv = &df_vals[0] if n_df > 0 else NULL
-    cdef const double* p_hzt = &hz_t_nodes[0] if n_hz > 0 else NULL
-    cdef const double* p_hzl = &hz_lambdas[0] if n_hz > 0 else NULL
+    cdef const double[:] s_c = _as_contig_f64(sched_t_start) if n_periods > 0 else None
+    cdef const double[:] e_c = _as_contig_f64(sched_t_end) if n_periods > 0 else None
+    cdef const double[:] a_c = _as_contig_f64(sched_alpha) if n_periods > 0 else None
+    cdef const double[:] dft_c = _as_contig_f64(df_t_grid) if n_df > 0 else None
+    cdef const double[:] dfv_c = _as_contig_f64(df_vals) if n_df > 0 else None
+    cdef const double[:] hzt_c = _as_contig_f64(hz_t_nodes) if n_hz > 0 else None
+    cdef const double[:] hzl_c = _as_contig_f64(hz_lambdas) if n_hz > 0 else None
+    cdef const double* p_s = &s_c[0] if n_periods > 0 else NULL
+    cdef const double* p_e = &e_c[0] if n_periods > 0 else NULL
+    cdef const double* p_a = &a_c[0] if n_periods > 0 else NULL
+    cdef const double* p_dft = &dft_c[0] if n_df > 0 else NULL
+    cdef const double* p_dfv = &dfv_c[0] if n_df > 0 else NULL
+    cdef const double* p_hzt = &hzt_c[0] if n_hz > 0 else NULL
+    cdef const double* p_hzl = &hzl_c[0] if n_hz > 0 else NULL
     cdef double stack_lndf[256]
     cdef double* p_lndf = &stack_lndf[0] if n_df <= 256 else <double*>malloc(n_df * sizeof(double))
     if p_lndf == NULL:
@@ -1139,11 +1208,16 @@ cpdef double cds_flat_hazard_from_spread(
     """Resolve a intensidade de default constante equivalente ao spread par cotado em Cython (`nogil`)."""
     cdef int n_periods = <int>sched_t_start.shape[0]
     cdef int n_df = <int>df_t_grid.shape[0]
-    cdef const double* p_s = &sched_t_start[0] if n_periods > 0 else NULL
-    cdef const double* p_e = &sched_t_end[0] if n_periods > 0 else NULL
-    cdef const double* p_a = &sched_alpha[0] if n_periods > 0 else NULL
-    cdef const double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
-    cdef const double* p_dfv = &df_vals[0] if n_df > 0 else NULL
+    cdef const double[:] s_c = _as_contig_f64(sched_t_start) if n_periods > 0 else None
+    cdef const double[:] e_c = _as_contig_f64(sched_t_end) if n_periods > 0 else None
+    cdef const double[:] a_c = _as_contig_f64(sched_alpha) if n_periods > 0 else None
+    cdef const double[:] dft_c = _as_contig_f64(df_t_grid) if n_df > 0 else None
+    cdef const double[:] dfv_c = _as_contig_f64(df_vals) if n_df > 0 else None
+    cdef const double* p_s = &s_c[0] if n_periods > 0 else NULL
+    cdef const double* p_e = &e_c[0] if n_periods > 0 else NULL
+    cdef const double* p_a = &a_c[0] if n_periods > 0 else NULL
+    cdef const double* p_dft = &dft_c[0] if n_df > 0 else NULL
+    cdef const double* p_dfv = &dfv_c[0] if n_df > 0 else NULL
     cdef double stack_lndf[256]
     cdef double* p_lndf = &stack_lndf[0] if n_df <= 256 else <double*>malloc(n_df * sizeof(double))
     if p_lndf == NULL:
@@ -1191,13 +1265,16 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
         return out_lam
 
     cdef int n_df = <int>df_t_grid.shape[0]
-    cdef const double* p_dft = &df_t_grid[0] if n_df > 0 else NULL
-    cdef const double* p_dfv = &df_vals[0] if n_df > 0 else NULL
+    cdef const double[:] dft_c = _as_contig_f64(df_t_grid) if n_df > 0 else None
+    cdef const double[:] dfv_c = _as_contig_f64(df_vals) if n_df > 0 else None
+    cdef const double[:] hzt_c = _as_contig_f64(pillar_t_nodes)
+    cdef const double* p_dft = &dft_c[0] if n_df > 0 else NULL
+    cdef const double* p_dfv = &dfv_c[0] if n_df > 0 else NULL
     cdef double stack_lndf[256]
     cdef double* p_lndf = &stack_lndf[0] if n_df <= 256 else <double*>malloc(n_df * sizeof(double))
     if p_lndf == NULL:
         raise MemoryError("Falha ao alocar buffer ln_df em cds_bootstrap_hazard_curve.")
-    cdef const double* hz_t_ptr = &pillar_t_nodes[0]
+    cdef const double* hz_t_ptr = &hzt_c[0]
     cdef double[:] lam_v = out_lam
     cdef double* hz_l_ptr = &lam_v[0]
 
@@ -1206,9 +1283,12 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
     cdef double target_sp, lgd, lo, hi, mid, cur, prev, f_cur, f_prev, f_mid
     cdef double t_ps, t_pe, t_st, a_alp
     cdef double out_vals[8]
-    cdef const double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
-    cdef const double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
-    cdef const double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
+    cdef const double[:] st_c = _as_contig_f64(sched_t_start) if sched_t_start.shape[0] > 0 else None
+    cdef const double[:] en_c = _as_contig_f64(sched_t_end) if sched_t_end.shape[0] > 0 else None
+    cdef const double[:] al_c = _as_contig_f64(sched_alpha) if sched_alpha.shape[0] > 0 else None
+    cdef const double* p_st = &st_c[0] if sched_t_start.shape[0] > 0 else NULL
+    cdef const double* p_en = &en_c[0] if sched_t_end.shape[0] > 0 else NULL
+    cdef const double* p_al = &al_c[0] if sched_alpha.shape[0] > 0 else NULL
 
     lgd = fmax(1e-6, 1.0 - recovery_rate)
     with nogil:
@@ -1341,21 +1421,29 @@ cpdef tuple price_cds_batch(
     for k in range(n_cds):
         if hz_offsets[k + 1] - hz_offsets[k] > max_hz:
             max_hz = hz_offsets[k + 1] - hz_offsets[k]
-    cdef double* tmp_lam = <double *>malloc(max_hz * sizeof(double))
+    cdef double stack_lam[64]
+    cdef double* tmp_lam = &stack_lam[0] if max_hz <= 64 else <double *>malloc(max_hz * sizeof(double))
     cdef double stack_lndf[256]
     cdef double* p_lndf = &stack_lndf[0] if n_df_tot <= 256 else <double *>malloc(n_df_tot * sizeof(double))
     if tmp_lam == NULL or p_lndf == NULL:
-        if tmp_lam != NULL: free(tmp_lam)
+        if max_hz > 64 and tmp_lam != NULL: free(tmp_lam)
         if n_df_tot > 256 and p_lndf != NULL: free(p_lndf)
         raise MemoryError("Falha ao alocar buffer temporário em price_cds_batch.")
 
-    cdef const double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
-    cdef const double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
-    cdef const double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
-    cdef const double* p_dft = &df_t_grid[0] if df_t_grid.shape[0] > 0 else NULL
-    cdef const double* p_dfv = &df_vals[0] if n_df_tot > 0 else NULL
-    cdef const double* p_hzt = &hz_t_nodes[0] if hz_t_nodes.shape[0] > 0 else NULL
-    cdef const double* p_hzl = &hz_lambdas[0] if hz_lambdas.shape[0] > 0 else NULL
+    cdef const double[:] st_c = _as_contig_f64(sched_t_start) if sched_t_start.shape[0] > 0 else None
+    cdef const double[:] en_c = _as_contig_f64(sched_t_end) if sched_t_end.shape[0] > 0 else None
+    cdef const double[:] al_c = _as_contig_f64(sched_alpha) if sched_alpha.shape[0] > 0 else None
+    cdef const double[:] dft_c = _as_contig_f64(df_t_grid) if df_t_grid.shape[0] > 0 else None
+    cdef const double[:] dfv_c = _as_contig_f64(df_vals) if n_df_tot > 0 else None
+    cdef const double[:] hzt_c = _as_contig_f64(hz_t_nodes) if hz_t_nodes.shape[0] > 0 else None
+    cdef const double[:] hzl_c = _as_contig_f64(hz_lambdas) if hz_lambdas.shape[0] > 0 else None
+    cdef const double* p_st = &st_c[0] if sched_t_start.shape[0] > 0 else NULL
+    cdef const double* p_en = &en_c[0] if sched_t_end.shape[0] > 0 else NULL
+    cdef const double* p_al = &al_c[0] if sched_alpha.shape[0] > 0 else NULL
+    cdef const double* p_dft = &dft_c[0] if df_t_grid.shape[0] > 0 else NULL
+    cdef const double* p_dfv = &dfv_c[0] if n_df_tot > 0 else NULL
+    cdef const double* p_hzt = &hzt_c[0] if hz_t_nodes.shape[0] > 0 else NULL
+    cdef const double* p_hzl = &hzl_c[0] if hz_lambdas.shape[0] > 0 else NULL
 
     cdef int s0, s1, d0, d1, h0, h1
     cdef double sgn, sh_r, sh_s, sh_rec
@@ -1426,7 +1514,8 @@ cpdef tuple price_cds_batch(
                 )
                 out_irdv01[k] = sgn * (bump_r_vals[7] - base_vals[7])
 
-    free(tmp_lam)
+    if max_hz > 64:
+        free(tmp_lam)
     if n_df_tot > 256:
         free(p_lndf)
     return (out_clean, out_dirty, out_cs01, out_irdv01, out_rpv01, out_par)
@@ -1518,7 +1607,8 @@ cpdef tuple price_cds_scenarios_batch(
     for k in range(n_cds):
         if hz_offsets[k + 1] - hz_offsets[k] > max_hz:
             max_hz = hz_offsets[k + 1] - hz_offsets[k]
-    cdef double* tmp_lam = <double *>malloc(max_hz * sizeof(double))
+    cdef double stack_lam[64]
+    cdef double* tmp_lam = &stack_lam[0] if max_hz <= 64 else <double *>malloc(max_hz * sizeof(double))
     cdef double stack_lndf[256]
     cdef double stack_uclean[256]
     cdef double stack_mult[256]
@@ -1526,19 +1616,26 @@ cpdef tuple price_cds_scenarios_batch(
     cdef double* uniq_clean = &stack_uclean[0] if n_cds <= 256 else <double *>malloc(n_cds * sizeof(double))
     cdef double* pos_mult = &stack_mult[0] if n_cds <= 256 else <double *>malloc(n_cds * sizeof(double))
     if tmp_lam == NULL or p_lndf == NULL or uniq_clean == NULL or pos_mult == NULL:
-        if tmp_lam != NULL: free(tmp_lam)
+        if max_hz > 64 and tmp_lam != NULL: free(tmp_lam)
         if n_df_tot > 256 and p_lndf != NULL: free(p_lndf)
         if n_cds > 256 and uniq_clean != NULL: free(uniq_clean)
         if n_cds > 256 and pos_mult != NULL: free(pos_mult)
         raise MemoryError("Falha ao alocar buffer temporário em price_cds_scenarios_batch.")
 
-    cdef const double* p_st = &sched_t_start[0] if sched_t_start.shape[0] > 0 else NULL
-    cdef const double* p_en = &sched_t_end[0] if sched_t_end.shape[0] > 0 else NULL
-    cdef const double* p_al = &sched_alpha[0] if sched_alpha.shape[0] > 0 else NULL
-    cdef const double* p_dft = &df_t_grid[0] if df_t_grid.shape[0] > 0 else NULL
-    cdef const double* p_dfv = &df_vals[0] if n_df_tot > 0 else NULL
-    cdef const double* p_hzt = &hz_t_nodes[0] if hz_t_nodes.shape[0] > 0 else NULL
-    cdef const double* p_hzl = &hz_lambdas[0] if hz_lambdas.shape[0] > 0 else NULL
+    cdef const double[:] st_c = _as_contig_f64(sched_t_start) if sched_t_start.shape[0] > 0 else None
+    cdef const double[:] en_c = _as_contig_f64(sched_t_end) if sched_t_end.shape[0] > 0 else None
+    cdef const double[:] al_c = _as_contig_f64(sched_alpha) if sched_alpha.shape[0] > 0 else None
+    cdef const double[:] dft_c = _as_contig_f64(df_t_grid) if df_t_grid.shape[0] > 0 else None
+    cdef const double[:] dfv_c = _as_contig_f64(df_vals) if n_df_tot > 0 else None
+    cdef const double[:] hzt_c = _as_contig_f64(hz_t_nodes) if hz_t_nodes.shape[0] > 0 else None
+    cdef const double[:] hzl_c = _as_contig_f64(hz_lambdas) if hz_lambdas.shape[0] > 0 else None
+    cdef const double* p_st = &st_c[0] if sched_t_start.shape[0] > 0 else NULL
+    cdef const double* p_en = &en_c[0] if sched_t_end.shape[0] > 0 else NULL
+    cdef const double* p_al = &al_c[0] if sched_alpha.shape[0] > 0 else NULL
+    cdef const double* p_dft = &dft_c[0] if df_t_grid.shape[0] > 0 else NULL
+    cdef const double* p_dfv = &dfv_c[0] if n_df_tot > 0 else NULL
+    cdef const double* p_hzt = &hzt_c[0] if hz_t_nodes.shape[0] > 0 else NULL
+    cdef const double* p_hzl = &hzl_c[0] if hz_lambdas.shape[0] > 0 else NULL
 
     cdef int s0, s1, d0, d1, h0, h1
     cdef double pv_pos, scen_sum
@@ -1583,7 +1680,8 @@ cpdef tuple price_cds_scenarios_batch(
                 scen_sum = _scatter_dedup_row_sum_c(out_v, s, n_cds, uniq_clean, i2u_ptr, pos_mult, use_col_idx, col_idx_ptr)
             out_tot[s] = scen_sum
 
-    free(tmp_lam)
+    if max_hz > 64:
+        free(tmp_lam)
     if n_df_tot > 256:
         free(p_lndf)
     if n_cds > 256:

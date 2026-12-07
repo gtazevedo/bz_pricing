@@ -158,15 +158,12 @@ cdef int _hw1f_build_geometry_c(
             tree.j_min[i + 1] = 0
             tree.j_max[i + 1] = 0
         else:
-            lo_next = 2147483647
-            hi_next = -2147483647
-            for j in range(j_lo, j_hi + 1):
-                x_ij = j * tree.dx[i]
-                k = <int>llround((x_ij * tree.mu_mult[i]) / dx_next)
-                if k - 1 < lo_next:
-                    lo_next = k - 1
-                if k + 1 > hi_next:
-                    hi_next = k + 1
+            if tree.mu_mult[i] >= 0.0:
+                lo_next = <int>llround((j_lo * tree.dx[i] * tree.mu_mult[i]) / dx_next) - 1
+                hi_next = <int>llround((j_hi * tree.dx[i] * tree.mu_mult[i]) / dx_next) + 1
+            else:
+                lo_next = <int>llround((j_hi * tree.dx[i] * tree.mu_mult[i]) / dx_next) - 1
+                hi_next = <int>llround((j_lo * tree.dx[i] * tree.mu_mult[i]) / dx_next) + 1
             tree.j_min[i + 1] = lo_next
             tree.j_max[i + 1] = hi_next
             w = hi_next - lo_next + 1
@@ -244,9 +241,8 @@ cdef void _hw1f_calibrate_alpha_c(
         for j_idx in range(width):
             sum_q += q_curr[j_idx] * exp_x_ptr[node_off + j_idx]
 
-        alpha_i = log(fmax(1e-300, sum_q) / fmax(1e-300, dfs_grid[i + 1])) / dt_i
-        tree.alpha[i] = alpha_i
-        exp_alpha = exp(-alpha_i * dt_i)
+        tree.alpha[i] = log(fmax(1e-300, sum_q) / fmax(1e-300, dfs_grid[i + 1])) / dt_i
+        exp_alpha = fmax(1e-300, dfs_grid[i + 1]) / fmax(1e-300, sum_q)
 
         for j_idx in range(width_next):
             q_next[j_idx] = 0.0
@@ -304,7 +300,6 @@ cdef int _hw1f_build_tree_c(
 
 cdef double _hw1f_backward_c(
     const _HWTree* tree,
-    const double* t_grid,
     const double* cf_grid,
     const int* call_active,
     const double* call_dirty,
@@ -347,27 +342,41 @@ cdef double _hw1f_backward_c(
         cf_i = cf_grid[i]
 
         if dx_next <= 1e-15:
-            for j_idx in range(width):
-                cont = v_n[0] * (exp_x_ptr[node_off + j_idx] * exp_alpha_oas)
-                if c_act and c_val < cont:
-                    cont = c_val
-                if p_act and p_val > cont:
-                    cont = p_val
-                v_c[j_idx] = cont + cf_i
+            if not c_act and not p_act:
+                for j_idx in range(width):
+                    v_c[j_idx] = v_n[0] * (exp_x_ptr[node_off + j_idx] * exp_alpha_oas) + cf_i
+            else:
+                for j_idx in range(width):
+                    cont = v_n[0] * (exp_x_ptr[node_off + j_idx] * exp_alpha_oas)
+                    if c_act and c_val < cont:
+                        cont = c_val
+                    if p_act and p_val > cont:
+                        cont = p_val
+                    v_c[j_idx] = cont + cf_i
         else:
-            for j_idx in range(width):
-                kr = k_rel_ptr[node_off + j_idx]
-                step_disc = exp_x_ptr[node_off + j_idx] * exp_alpha_oas
-                cont = (
-                    pu_ptr[node_off + j_idx] * v_n[kr + 1]
-                    + pm_ptr[node_off + j_idx] * v_n[kr]
-                    + pd_ptr[node_off + j_idx] * v_n[kr - 1]
-                ) * step_disc
-                if c_act and c_val < cont:
-                    cont = c_val
-                if p_act and p_val > cont:
-                    cont = p_val
-                v_c[j_idx] = cont + cf_i
+            if not c_act and not p_act:
+                for j_idx in range(width):
+                    kr = k_rel_ptr[node_off + j_idx]
+                    step_disc = exp_x_ptr[node_off + j_idx] * exp_alpha_oas
+                    v_c[j_idx] = (
+                        pu_ptr[node_off + j_idx] * v_n[kr + 1]
+                        + pm_ptr[node_off + j_idx] * v_n[kr]
+                        + pd_ptr[node_off + j_idx] * v_n[kr - 1]
+                    ) * step_disc + cf_i
+            else:
+                for j_idx in range(width):
+                    kr = k_rel_ptr[node_off + j_idx]
+                    step_disc = exp_x_ptr[node_off + j_idx] * exp_alpha_oas
+                    cont = (
+                        pu_ptr[node_off + j_idx] * v_n[kr + 1]
+                        + pm_ptr[node_off + j_idx] * v_n[kr]
+                        + pd_ptr[node_off + j_idx] * v_n[kr - 1]
+                    ) * step_disc
+                    if c_act and c_val < cont:
+                        cont = c_val
+                    if p_act and p_val > cont:
+                        cont = p_val
+                    v_c[j_idx] = cont + cf_i
 
         v_tmp = v_n
         v_n = v_c
@@ -409,8 +418,8 @@ cdef double _solve_oas_brent_c(
 ) noexcept nogil:
     cdef double a = oas_low
     cdef double b = oas_high
-    cdef double fa = _hw1f_backward_c(tree, t_grid, cf_grid, call_active, call_dirty, put_active, put_dirty, a, v_curr, v_next) - target_dirty_price
-    cdef double fb = _hw1f_backward_c(tree, t_grid, cf_grid, call_active, call_dirty, put_active, put_dirty, b, v_curr, v_next) - target_dirty_price
+    cdef double fa = _hw1f_backward_c(tree, cf_grid, call_active, call_dirty, put_active, put_dirty, a, v_curr, v_next) - target_dirty_price
+    cdef double fb = _hw1f_backward_c(tree, cf_grid, call_active, call_dirty, put_active, put_dirty, b, v_curr, v_next) - target_dirty_price
     if fabs(fa) <= 1e-13:
         return a
     if fabs(fb) <= 1e-13:
@@ -420,8 +429,8 @@ cdef double _solve_oas_brent_c(
     while fa * fb > 0.0 and exp_it < 8:
         a -= 0.5
         b += 0.5
-        fa = _hw1f_backward_c(tree, t_grid, cf_grid, call_active, call_dirty, put_active, put_dirty, a, v_curr, v_next) - target_dirty_price
-        fb = _hw1f_backward_c(tree, t_grid, cf_grid, call_active, call_dirty, put_active, put_dirty, b, v_curr, v_next) - target_dirty_price
+        fa = _hw1f_backward_c(tree, cf_grid, call_active, call_dirty, put_active, put_dirty, a, v_curr, v_next) - target_dirty_price
+        fb = _hw1f_backward_c(tree, cf_grid, call_active, call_dirty, put_active, put_dirty, b, v_curr, v_next) - target_dirty_price
         exp_it += 1
     if fa * fb > 0.0:
         return NAN
@@ -473,7 +482,7 @@ cdef double _solve_oas_brent_c(
             b += d
         else:
             b += tol_act if xm >= 0.0 else -tol_act
-        fb = _hw1f_backward_c(tree, t_grid, cf_grid, call_active, call_dirty, put_active, put_dirty, b, v_curr, v_next) - target_dirty_price
+        fb = _hw1f_backward_c(tree, cf_grid, call_active, call_dirty, put_active, put_dirty, b, v_curr, v_next) - target_dirty_price
     return b
 
 
@@ -495,18 +504,20 @@ cdef int _price_single_tree_c(
     if _hw1f_build_tree_c(t_grid, dfs_grid, n_pts, mean_reversion, sigma, &tree) != 0:
         return -1
     cdef int mw = tree.max_width if tree.max_width > 0 else 1
-    cdef double* v_curr = <double*>malloc(mw * sizeof(double))
-    cdef double* v_next = <double*>malloc(mw * sizeof(double))
+    cdef double stack_vc[256]
+    cdef double stack_vn[256]
+    cdef double* v_curr = &stack_vc[0] if mw <= 256 else <double*>malloc(mw * sizeof(double))
+    cdef double* v_next = &stack_vn[0] if mw <= 256 else <double*>malloc(mw * sizeof(double))
     if v_curr == NULL or v_next == NULL:
-        if v_curr != NULL:
-            free(v_curr)
-        if v_next != NULL:
-            free(v_next)
+        if mw > 256:
+            if v_curr != NULL: free(v_curr)
+            if v_next != NULL: free(v_next)
         _hw1f_free_tree_c(&tree)
         return -1
-    out_dirty[0] = _hw1f_backward_c(&tree, t_grid, cf_grid, call_active, call_dirty, put_active, put_dirty, oas, v_curr, v_next)
-    free(v_curr)
-    free(v_next)
+    out_dirty[0] = _hw1f_backward_c(&tree, cf_grid, call_active, call_dirty, put_active, put_dirty, oas, v_curr, v_next)
+    if mw > 256:
+        free(v_curr)
+        free(v_next)
     _hw1f_free_tree_c(&tree)
     return 0
 
@@ -566,6 +577,8 @@ cpdef double hw1f_bond_oas(
     if n_pts <= 1:
         return 0.0
     cdef _HWTree tree
+    cdef double stack_vc[256]
+    cdef double stack_vn[256]
     cdef double* v_curr = NULL
     cdef double* v_next = NULL
     cdef double res = NAN
@@ -574,8 +587,8 @@ cpdef double hw1f_bond_oas(
         rc = _hw1f_build_tree_c(&t_grid[0], &dfs_grid[0], n_pts, mean_reversion, sigma, &tree)
         if rc == 0:
             mw = tree.max_width if tree.max_width > 0 else 1
-            v_curr = <double*>malloc(mw * sizeof(double))
-            v_next = <double*>malloc(mw * sizeof(double))
+            v_curr = &stack_vc[0] if mw <= 256 else <double*>malloc(mw * sizeof(double))
+            v_next = &stack_vn[0] if mw <= 256 else <double*>malloc(mw * sizeof(double))
             if v_curr == NULL or v_next == NULL:
                 rc = -1
             else:
@@ -584,10 +597,9 @@ cpdef double hw1f_bond_oas(
                     &put_active[0], &put_dirty[0], target_dirty_price,
                     oas_low, oas_high, xtol, max_iter, v_curr, v_next,
                 )
-            if v_curr != NULL:
-                free(v_curr)
-            if v_next != NULL:
-                free(v_next)
+            if mw > 256:
+                if v_curr != NULL: free(v_curr)
+                if v_next != NULL: free(v_next)
             _hw1f_free_tree_c(&tree)
     if rc != 0:
         raise MemoryError("Falha ao alocar buffers para cálculo de OAS.")
@@ -620,35 +632,36 @@ cpdef tuple hw1f_bond_risk_metrics(
         return (cf_grid[0] if n_pts == 1 else 0.0, cf_grid[0] if n_pts == 1 else 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
     cdef _HWTree tree
+    cdef double stack_vc[256]
+    cdef double stack_vn[256]
     cdef double* v_curr = NULL
     cdef double* v_next = NULL
     cdef double dirty = 0.0, straight = 0.0, p_up = 0.0, p_dn = 0.0
     cdef double p_sp_up = 0.0, p_sp_dn = 0.0, p_vol_up = 0.0, p_vol_dn = 0.0
     cdef double sig_up = sigma + dvol, sig_dn = sigma - dvol
-    cdef int mw, rc = 0
+    cdef int mw = 0, rc = 0
 
     with nogil:
         rc = _hw1f_build_tree_c(&t_grid[0], &dfs_grid[0], n_pts, mean_reversion, sigma, &tree)
         if rc == 0:
             mw = tree.max_width if tree.max_width > 0 else 1
-            v_curr = <double*>malloc(mw * sizeof(double))
-            v_next = <double*>malloc(mw * sizeof(double))
+            v_curr = &stack_vc[0] if mw <= 256 else <double*>malloc(mw * sizeof(double))
+            v_next = &stack_vn[0] if mw <= 256 else <double*>malloc(mw * sizeof(double))
             if v_curr == NULL or v_next == NULL:
                 rc = -1
             else:
-                dirty = _hw1f_backward_c(&tree, &t_grid[0], &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas, v_curr, v_next)
-                p_sp_up = _hw1f_backward_c(&tree, &t_grid[0], &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas + ds, v_curr, v_next)
-                p_sp_dn = _hw1f_backward_c(&tree, &t_grid[0], &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas - ds, v_curr, v_next)
+                dirty = _hw1f_backward_c(&tree, &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas, v_curr, v_next)
+                p_sp_up = _hw1f_backward_c(&tree, &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas + ds, v_curr, v_next)
+                p_sp_dn = _hw1f_backward_c(&tree, &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas - ds, v_curr, v_next)
 
                 # Reaproveita a geometria espacial e probabilidades de `tree` para `dfs_up` e `dfs_dn`
                 _hw1f_calibrate_alpha_c(&tree, &dfs_up[0], v_curr, v_next)
-                p_up = _hw1f_backward_c(&tree, &t_grid[0], &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas, v_curr, v_next)
+                p_up = _hw1f_backward_c(&tree, &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas, v_curr, v_next)
                 _hw1f_calibrate_alpha_c(&tree, &dfs_dn[0], v_curr, v_next)
-                p_dn = _hw1f_backward_c(&tree, &t_grid[0], &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas, v_curr, v_next)
-            if v_curr != NULL:
-                free(v_curr)
-            if v_next != NULL:
-                free(v_next)
+                p_dn = _hw1f_backward_c(&tree, &cf_grid[0], &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0], oas, v_curr, v_next)
+            if mw > 256:
+                if v_curr != NULL: free(v_curr)
+                if v_next != NULL: free(v_next)
             _hw1f_free_tree_c(&tree)
 
         if rc == 0:
@@ -746,9 +759,11 @@ cpdef np.ndarray hw1f_bond_scenarios_batch(
 
     cdef _HWTree tree
     _hw1f_init_empty_tree_c(&tree)
-    cdef double* v_curr = NULL
-    cdef double* v_next = NULL
-    cdef int cap_w = 0, mw, rc = 0
+    cdef double stack_vc[256]
+    cdef double stack_vn[256]
+    cdef double* v_curr = &stack_vc[0]
+    cdef double* v_next = &stack_vn[0]
+    cdef int cap_w = 256, mw, rc = 0
     cdef bint has_tree = False
 
     with nogil:
@@ -756,15 +771,17 @@ cpdef np.ndarray hw1f_bond_scenarios_batch(
             rc = _hw1f_build_tree_c(&t_grid[0], &dfs_base[0], n_pts, mean_reversion, base_sigma, &tree)
             if rc == 0:
                 mw = tree.max_width if tree.max_width > 0 else 1
-                v_curr = <double*>malloc(mw * sizeof(double))
-                v_next = <double*>malloc(mw * sizeof(double))
+                if mw > cap_w:
+                    v_curr = <double*>malloc(mw * sizeof(double))
+                    v_next = <double*>malloc(mw * sizeof(double))
+                    cap_w = mw
                 if v_curr == NULL or v_next == NULL:
                     rc = -1
                 else:
                     for s in range(m):
                         sh_tot = base_oas + rate_shifts[s] + spread_shifts[s]
                         val = _hw1f_backward_c(
-                            &tree, &t_grid[0], &cf_grid[0],
+                            &tree, &cf_grid[0],
                             &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0],
                             sh_tot, v_curr, v_next,
                         )
@@ -787,8 +804,9 @@ cpdef np.ndarray hw1f_bond_scenarios_batch(
                     last_sig = sig_cur
                     mw = tree.max_width if tree.max_width > 0 else 1
                     if mw > cap_w:
-                        if v_curr != NULL: free(v_curr)
-                        if v_next != NULL: free(v_next)
+                        if cap_w > 256:
+                            if v_curr != NULL: free(v_curr)
+                            if v_next != NULL: free(v_next)
                         v_curr = <double*>malloc(mw * sizeof(double))
                         v_next = <double*>malloc(mw * sizeof(double))
                         if v_curr == NULL or v_next == NULL:
@@ -797,7 +815,7 @@ cpdef np.ndarray hw1f_bond_scenarios_batch(
                         cap_w = mw
                 sh_tot = base_oas + rate_shifts[s] + spread_shifts[s]
                 val = _hw1f_backward_c(
-                    &tree, &t_grid[0], &cf_grid[0],
+                    &tree, &cf_grid[0],
                     &call_active[0], &call_dirty[0], &put_active[0], &put_dirty[0],
                     sh_tot, v_curr, v_next,
                 )
@@ -806,10 +824,9 @@ cpdef np.ndarray hw1f_bond_scenarios_batch(
                 else:
                     out_vec_v[s] = val * qty
 
-        if v_curr != NULL:
-            free(v_curr)
-        if v_next != NULL:
-            free(v_next)
+        if cap_w > 256:
+            if v_curr != NULL: free(v_curr)
+            if v_next != NULL: free(v_next)
         _hw1f_free_tree_c(&tree)
 
     if rc != 0:

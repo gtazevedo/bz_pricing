@@ -13,14 +13,12 @@ from bz_pricing.core.conventions cimport (
     COMPOUND_ANNUAL,
     CONTINUOUS,
 )
+from bz_pricing.core._batch_utils cimport _as_contig_f64
 from bz_pricing.core.discount cimport (
-    apply_precision_c,
     apply_precision_inline_c,
     coerce_compounding as _coerce_compounding,
     compounding_name,
-    ln_df_to_rate_c as _ln_df_to_rate,
     ln_df_to_rate_inline_c,
-    rate_to_ln_df_c as _rate_to_ln_df,
     rate_to_ln_df_inline_c,
 )
 from bz_pricing.core.interpolators cimport EXTRAP_FLAT, EXTRAP_FLAT_FORWARD, EXTRAP_LINEAR
@@ -219,7 +217,7 @@ cdef void _build_logcubic_arrays_c(
         ys[0] = 0.0
     for i in range(n_nodes):
         xs[i + offset] = t_nodes[i] / day_count_basis
-        ys[i + offset] = _rate_to_ln_df(y_nodes[i], xs[i + offset], compounding, freq)
+        ys[i + offset] = rate_to_ln_df_inline_c(y_nodes[i], xs[i + offset], compounding, freq)
 
     cdef double w1, w2, alpha, beta, r2, sc, span_2
     if m == 2:
@@ -294,26 +292,31 @@ cdef inline void _eval_logcubic_from_arrays_c(
 ) noexcept nogil:
     if m == 1:
         out_ln_df[0] = 0.0
-        out_fwd[0] = 0.0
+        if out_fwd != NULL:
+            out_fwd[0] = 0.0
         return
     cdef double tau = t / day_count_basis
     if m == 2:
         out_ln_df[0] = ys[0] + d[0] * (tau - xs[0])
-        out_fwd[0] = -d[0]
+        if out_fwd != NULL:
+            out_fwd[0] = -d[0]
         return
     if tau <= 0.0:
         out_ln_df[0] = 0.0
-        out_fwd[0] = -slopes[0]
+        if out_fwd != NULL:
+            out_fwd[0] = -slopes[0]
         return
-    cdef double ln_v, dlndf
+    cdef double ln_v, dlndf, dh00, dh10, dh01, dh11
     if tau >= xs[m - 1]:
         if extrap_right == EXTRAP_FLAT:
-            ln_v = _rate_to_ln_df(y_nodes[n_nodes - 1], tau, compounding, freq)
+            ln_v = rate_to_ln_df_inline_c(y_nodes[n_nodes - 1], tau, compounding, freq)
             out_ln_df[0] = ln_v
-            out_fwd[0] = -ln_v / tau
+            if out_fwd != NULL:
+                out_fwd[0] = -ln_v / tau
             return
         out_ln_df[0] = ys[m - 1] + slopes[m - 1] * (tau - xs[m - 1])
-        out_fwd[0] = -slopes[m - 1]
+        if out_fwd != NULL:
+            out_fwd[0] = -slopes[m - 1]
         return
 
     cdef int idx = _find_segment_tau_hinted(tau, xs, m - 2, last_idx)
@@ -325,15 +328,16 @@ cdef inline void _eval_logcubic_from_arrays_c(
     cdef double h10 = u3 - 2.0 * u2 + u
     cdef double h01 = -2.0 * u3 + 3.0 * u2
     cdef double h11 = u3 - u2
-    cdef double dh00 = (6.0 * u2 - 6.0 * u) / h_seg if h_seg > 1e-12 else 0.0
-    cdef double dh10 = 3.0 * u2 - 4.0 * u + 1.0
-    cdef double dh01 = (-6.0 * u2 + 6.0 * u) / h_seg if h_seg > 1e-12 else 0.0
-    cdef double dh11 = 3.0 * u2 - 2.0 * u
 
     ln_v = ys[idx] * h00 + h_seg * slopes[idx] * h10 + ys[idx + 1] * h01 + h_seg * slopes[idx + 1] * h11
-    dlndf = ys[idx] * dh00 + h_seg * slopes[idx] * dh10 + ys[idx + 1] * dh01 + h_seg * slopes[idx + 1] * dh11
     out_ln_df[0] = ln_v
-    out_fwd[0] = -dlndf
+    if out_fwd != NULL:
+        dh00 = (6.0 * u2 - 6.0 * u) / h_seg if h_seg > 1e-12 else 0.0
+        dh10 = 3.0 * u2 - 4.0 * u + 1.0
+        dh01 = (-6.0 * u2 + 6.0 * u) / h_seg if h_seg > 1e-12 else 0.0
+        dh11 = 3.0 * u2 - 2.0 * u
+        dlndf = ys[idx] * dh00 + h_seg * slopes[idx] * dh10 + ys[idx + 1] * dh01 + h_seg * slopes[idx + 1] * dh11
+        out_fwd[0] = -dlndf
 
 
 cdef void _build_monotone_convex_arrays_c(
@@ -360,7 +364,7 @@ cdef void _build_monotone_convex_arrays_c(
     fnodes[0] = 0.0
     for i in range(1, m):
         taus[i] = t_nodes[start_idx + i - 1] / day_count_basis
-        zcum[i] = -_rate_to_ln_df(y_nodes[start_idx + i - 1], taus[i], compounding, freq)
+        zcum[i] = -rate_to_ln_df_inline_c(y_nodes[start_idx + i - 1], taus[i], compounding, freq)
         span = taus[i] - taus[i - 1]
         fd[i] = (zcum[i] - zcum[i - 1]) / span if span > 1e-12 else 0.0
         if fd[i] < min_fd:
@@ -432,7 +436,7 @@ cdef inline void _eval_monotone_convex_from_arrays_c(
     cdef double cum_int, inst_fwd, h_seg, x, g0, g1, g_x, G_x, eta, u, A, denom, fd_seg
     if tau >= taus[m - 1]:
         if extrap_right == EXTRAP_FLAT:
-            cum_int = -_rate_to_ln_df(y_nodes[n_nodes - 1], tau, compounding, freq)
+            cum_int = -rate_to_ln_df_inline_c(y_nodes[n_nodes - 1], tau, compounding, freq)
             out_ln_df[0] = -cum_int
             out_fwd[0] = fnodes[m - 1]
             return
@@ -549,7 +553,7 @@ cdef class Interpolator:
         cdef double ts = 0.0
         for k in range(n):
             ts = t_sec_arr[k] if t_sec_arr != NULL else 0.0
-            out[k] = apply_precision_c(
+            out[k] = apply_precision_inline_c(
                 self.interpolate_c(t_arr[k], t_nodes, y_nodes, n_nodes, ts, t_sec_nodes),
                 round_decimals,
                 is_trunc,
@@ -1400,13 +1404,12 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
         cdef double tau = t / self._day_count_basis
         cdef double t0 = t_nodes[0]
         cdef double tau0 = t0 / self._day_count_basis if t0 > 0.0 else 1.0
-        cdef double ln0 = _rate_to_ln_df(y_nodes[0], tau0, self._compounding, self._freq) if t0 > 0.0 else 0.0
-        cdef double f0, f_left, slope, t1, t2, ln1, ln2, ln_t, ta, tb, lna, lnb
+        cdef double ln0, f0, f_left, slope, t1, t2, ln1, ln2, ln_t, ta, tb, lna, lnb
         cdef int idx = 0
         cdef int lo, hi, mid
 
         if n_nodes == 1 or t <= 0.0:
-            ln0 = _rate_to_ln_df(y_nodes[0], tau0, self._compounding, self._freq)
+            ln0 = rate_to_ln_df_inline_c(y_nodes[0], tau0, self._compounding, self._freq)
             f0 = -ln0 / tau0
             out_ln_df[0] = 0.0 if t <= 0.0 else -f0 * tau
             out_fwd[0] = f0
@@ -1414,10 +1417,11 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
 
         if t <= t0:
             if self._extrap_left == EXTRAP_FLAT:
-                ln_t = _rate_to_ln_df(y_nodes[0], tau, self._compounding, self._freq)
+                ln_t = rate_to_ln_df_inline_c(y_nodes[0], tau, self._compounding, self._freq)
                 out_ln_df[0] = ln_t
                 out_fwd[0] = -ln_t / tau if tau > 1e-12 else 0.0
                 return
+            ln0 = rate_to_ln_df_inline_c(y_nodes[0], tau0, self._compounding, self._freq) if t0 > 0.0 else 0.0
             f_left = (-ln0 / tau0) if tau0 > 1e-12 else y_nodes[0]
             out_ln_df[0] = -f_left * tau
             out_fwd[0] = f_left
@@ -1425,14 +1429,14 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
 
         if t >= t_nodes[n_nodes - 1]:
             if self._extrap_right == EXTRAP_FLAT:
-                ln_t = _rate_to_ln_df(y_nodes[n_nodes - 1], tau, self._compounding, self._freq)
+                ln_t = rate_to_ln_df_inline_c(y_nodes[n_nodes - 1], tau, self._compounding, self._freq)
                 out_ln_df[0] = ln_t
                 out_fwd[0] = -ln_t / tau if tau > 1e-12 else 0.0
                 return
             t1 = t_nodes[n_nodes - 2]
             t2 = t_nodes[n_nodes - 1]
-            ln1 = _rate_to_ln_df(y_nodes[n_nodes - 2], t1 / self._day_count_basis, self._compounding, self._freq) if t1 > 0.0 else 0.0
-            ln2 = _rate_to_ln_df(y_nodes[n_nodes - 1], t2 / self._day_count_basis, self._compounding, self._freq)
+            ln1 = rate_to_ln_df_inline_c(y_nodes[n_nodes - 2], t1 / self._day_count_basis, self._compounding, self._freq) if t1 > 0.0 else 0.0
+            ln2 = rate_to_ln_df_inline_c(y_nodes[n_nodes - 1], t2 / self._day_count_basis, self._compounding, self._freq)
             slope = (ln2 - ln1) / ((t2 - t1) / self._day_count_basis) if t2 > t1 else (-ln2 / (t2 / self._day_count_basis))
             ln_t = ln2 + slope * ((t - t2) / self._day_count_basis)
             out_ln_df[0] = ln_t
@@ -1453,8 +1457,8 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
 
         ta = t_nodes[idx] / self._day_count_basis
         tb = t_nodes[idx + 1] / self._day_count_basis
-        lna = _rate_to_ln_df(y_nodes[idx], ta, self._compounding, self._freq) if ta > 0.0 else 0.0
-        lnb = _rate_to_ln_df(y_nodes[idx + 1], tb, self._compounding, self._freq)
+        lna = rate_to_ln_df_inline_c(y_nodes[idx], ta, self._compounding, self._freq) if ta > 0.0 else 0.0
+        lnb = rate_to_ln_df_inline_c(y_nodes[idx + 1], tb, self._compounding, self._freq)
         if tb == ta:
             out_ln_df[0] = lna
             out_fwd[0] = 0.0
@@ -1475,7 +1479,7 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
         cdef double ln_df = 0.0
         cdef double fwd = 0.0
         self._eval_ln_df_and_fwd_c(t, t_nodes, y_nodes, n_nodes, &ln_df, &fwd)
-        return _ln_df_to_rate(ln_df, t / self._day_count_basis, self._compounding, self._freq)
+        return ln_df_to_rate_inline_c(ln_df, t / self._day_count_basis, self._compounding, self._freq)
 
     cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         if n_nodes <= 0:
@@ -1650,9 +1654,11 @@ cdef class LogLinearDiscountInterpolator(Interpolator):
     cpdef double forward_rate(self, double t, const double[:] t_nodes, const double[:] y_nodes) except *:
         if t_nodes.shape[0] <= 0:
             raise ValueError("Nós de interpolação vazios.")
+        cdef const double[:] t_c = _as_contig_f64(t_nodes)
+        cdef const double[:] y_c = _as_contig_f64(y_nodes)
         cdef double ln_df = 0.0
         cdef double fwd = 0.0
-        self._eval_ln_df_and_fwd_c(t, &t_nodes[0], &y_nodes[0], t_nodes.shape[0], &ln_df, &fwd)
+        self._eval_ln_df_and_fwd_c(t, &t_c[0], &y_c[0], t_nodes.shape[0], &ln_df, &fwd)
         return fwd
 
 
@@ -1731,6 +1737,18 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         if match:
             return
 
+        cdef bint prepend_zero = (t_nodes[0] > 0.0)
+        m = n_nodes + (1 if prepend_zero else 0)
+        if self._cached_n == n_nodes and self._cached_m == m and self._cached_t != NULL and self._cached_y != NULL:
+            for i in range(n_nodes):
+                self._cached_t[i] = t_nodes[i]
+                self._cached_y[i] = y_nodes[i]
+            _build_logcubic_arrays_c(
+                t_nodes, y_nodes, n_nodes, self._day_count_basis, self._compounding, self._freq, m,
+                self._xs, self._ys, self._h, self._d, self._slopes,
+            )
+            return
+
         if self._cached_t != NULL: free(self._cached_t); self._cached_t = NULL
         if self._cached_y != NULL: free(self._cached_y); self._cached_y = NULL
         if self._xs != NULL: free(self._xs); self._xs = NULL
@@ -1741,8 +1759,6 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         self._cached_n = 0
         self._cached_m = 0
 
-        cdef bint prepend_zero = (t_nodes[0] > 0.0)
-        m = n_nodes + (1 if prepend_zero else 0)
         cdef double *ct = <double *>malloc(n_nodes * sizeof(double))
         cdef double *cy = <double *>malloc(n_nodes * sizeof(double))
         cdef double *xs = <double *>malloc(m * sizeof(double))
@@ -1789,13 +1805,19 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         if t >= t_nodes[n_nodes - 1] and self._extrap_right == EXTRAP_FLAT:
             return y_nodes[n_nodes - 1]
         cdef int m = n_nodes + (1 if t_nodes[0] > 0.0 else 0)
-        cdef double *xs = <double *>malloc(m * sizeof(double))
-        cdef double *ys = <double *>malloc(m * sizeof(double))
-        cdef double *h = <double *>malloc(m * sizeof(double))
-        cdef double *d = <double *>malloc(m * sizeof(double))
-        cdef double *slopes = <double *>malloc(m * sizeof(double))
+        cdef double s_xs[65]
+        cdef double s_ys[65]
+        cdef double s_h[65]
+        cdef double s_d[65]
+        cdef double s_slopes[65]
+        cdef double *xs = &s_xs[0] if m <= 65 else <double *>malloc(m * sizeof(double))
+        cdef double *ys = &s_ys[0] if m <= 65 else <double *>malloc(m * sizeof(double))
+        cdef double *h = &s_h[0] if m <= 65 else <double *>malloc(m * sizeof(double))
+        cdef double *d = &s_d[0] if m <= 65 else <double *>malloc(m * sizeof(double))
+        cdef double *slopes = &s_slopes[0] if m <= 65 else <double *>malloc(m * sizeof(double))
         if xs == NULL or ys == NULL or h == NULL or d == NULL or slopes == NULL:
-            free(xs); free(ys); free(h); free(d); free(slopes)
+            if m > 65:
+                free(xs); free(ys); free(h); free(d); free(slopes)
             return y_nodes[0]
         _build_logcubic_arrays_c(
             t_nodes, y_nodes, n_nodes, self._day_count_basis, self._compounding, self._freq, m,
@@ -1803,13 +1825,13 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         )
         cdef int hint = 0
         cdef double ln_df = 0.0
-        cdef double fwd = 0.0
         _eval_logcubic_from_arrays_c(
             t, self._day_count_basis, self._compounding, self._freq, self._extrap_right,
-            m, y_nodes, n_nodes, xs, ys, h, d, slopes, &hint, &ln_df, &fwd,
+            m, y_nodes, n_nodes, xs, ys, h, d, slopes, &hint, &ln_df, NULL,
         )
-        free(xs); free(ys); free(h); free(d); free(slopes)
-        return _ln_df_to_rate(ln_df, t / self._day_count_basis, self._compounding, self._freq)
+        if m > 65:
+            free(xs); free(ys); free(h); free(d); free(slopes)
+        return ln_df_to_rate_inline_c(ln_df, t / self._day_count_basis, self._compounding, self._freq)
 
     cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         if n_nodes <= 0:
@@ -1820,9 +1842,8 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
             return y_nodes[n_nodes - 1]
         self._ensure_cache(t_nodes, y_nodes, n_nodes)
         cdef double ln_df = 0.0
-        cdef double fwd = 0.0
-        self._eval_cached_c(t, y_nodes, n_nodes, &ln_df, &fwd)
-        return _ln_df_to_rate(ln_df, t / self._day_count_basis, self._compounding, self._freq)
+        self._eval_cached_c(t, y_nodes, n_nodes, &ln_df, NULL)
+        return ln_df_to_rate_inline_c(ln_df, t / self._day_count_basis, self._compounding, self._freq)
 
     cdef void interpolate_batch_c(
         self,
@@ -2005,10 +2026,12 @@ cdef class LogCubicDiscountInterpolator(Interpolator):
         cdef int n_nodes = t_nodes.shape[0]
         if n_nodes <= 0:
             raise ValueError("Nós de interpolação vazios.")
-        self._ensure_cache(&t_nodes[0], &y_nodes[0], n_nodes)
+        cdef const double[:] t_c = _as_contig_f64(t_nodes)
+        cdef const double[:] y_c = _as_contig_f64(y_nodes)
+        self._ensure_cache(&t_c[0], &y_c[0], n_nodes)
         cdef double ln_df = 0.0
         cdef double fwd = 0.0
-        self._eval_cached_c(t, &y_nodes[0], n_nodes, &ln_df, &fwd)
+        self._eval_cached_c(t, &y_c[0], n_nodes, &ln_df, &fwd)
         return fwd
 
     def __reduce__(self):
@@ -2097,6 +2120,18 @@ cdef class MonotoneConvexInterpolator(Interpolator):
         if match:
             return
 
+        start_idx = 1 if (n_nodes > 1 and t_nodes[0] <= 0.0) else 0
+        m = (n_nodes - start_idx) + 1
+        if self._cached_n == n_nodes and self._cached_m == m and self._cached_t != NULL and self._cached_y != NULL:
+            for i in range(n_nodes):
+                self._cached_t[i] = t_nodes[i]
+                self._cached_y[i] = y_nodes[i]
+            _build_monotone_convex_arrays_c(
+                t_nodes, y_nodes, n_nodes, self._day_count_basis, self._compounding, self._freq,
+                self._enforce_positivity, start_idx, m, self._taus, self._zcum, self._fd, self._fnodes,
+            )
+            return
+
         if self._cached_t != NULL: free(self._cached_t); self._cached_t = NULL
         if self._cached_y != NULL: free(self._cached_y); self._cached_y = NULL
         if self._taus != NULL: free(self._taus); self._taus = NULL
@@ -2106,8 +2141,6 @@ cdef class MonotoneConvexInterpolator(Interpolator):
         self._cached_n = 0
         self._cached_m = 0
 
-        start_idx = 1 if (n_nodes > 1 and t_nodes[0] <= 0.0) else 0
-        m = (n_nodes - start_idx) + 1
         cdef double *ct = <double *>malloc(n_nodes * sizeof(double))
         cdef double *cy = <double *>malloc(n_nodes * sizeof(double))
         cdef double *taus = <double *>malloc(m * sizeof(double))
@@ -2153,12 +2186,17 @@ cdef class MonotoneConvexInterpolator(Interpolator):
             return y_nodes[n_nodes - 1]
         cdef int start_idx = 1 if (n_nodes > 1 and t_nodes[0] <= 0.0) else 0
         cdef int m = (n_nodes - start_idx) + 1
-        cdef double *taus = <double *>malloc(m * sizeof(double))
-        cdef double *zcum = <double *>malloc(m * sizeof(double))
-        cdef double *fd = <double *>malloc(m * sizeof(double))
-        cdef double *fnodes = <double *>malloc(m * sizeof(double))
+        cdef double s_taus[65]
+        cdef double s_zcum[65]
+        cdef double s_fd[65]
+        cdef double s_fnodes[65]
+        cdef double *taus = &s_taus[0] if m <= 65 else <double *>malloc(m * sizeof(double))
+        cdef double *zcum = &s_zcum[0] if m <= 65 else <double *>malloc(m * sizeof(double))
+        cdef double *fd = &s_fd[0] if m <= 65 else <double *>malloc(m * sizeof(double))
+        cdef double *fnodes = &s_fnodes[0] if m <= 65 else <double *>malloc(m * sizeof(double))
         if taus == NULL or zcum == NULL or fd == NULL or fnodes == NULL:
-            free(taus); free(zcum); free(fd); free(fnodes)
+            if m > 65:
+                free(taus); free(zcum); free(fd); free(fnodes)
             return y_nodes[0]
         _build_monotone_convex_arrays_c(
             t_nodes, y_nodes, n_nodes, self._day_count_basis, self._compounding, self._freq,
@@ -2171,8 +2209,9 @@ cdef class MonotoneConvexInterpolator(Interpolator):
             t, self._day_count_basis, self._compounding, self._freq, self._extrap_right,
             m, y_nodes, n_nodes, taus, zcum, fd, fnodes, &hint, &ln_df, &fwd,
         )
-        free(taus); free(zcum); free(fd); free(fnodes)
-        return _ln_df_to_rate(ln_df, t / self._day_count_basis, self._compounding, self._freq)
+        if m > 65:
+            free(taus); free(zcum); free(fd); free(fnodes)
+        return ln_df_to_rate_inline_c(ln_df, t / self._day_count_basis, self._compounding, self._freq)
 
     cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:
         if n_nodes <= 0:
@@ -2185,7 +2224,7 @@ cdef class MonotoneConvexInterpolator(Interpolator):
         cdef double ln_df = 0.0
         cdef double fwd = 0.0
         self._eval_cached_c(t, y_nodes, n_nodes, &ln_df, &fwd)
-        return _ln_df_to_rate(ln_df, t / self._day_count_basis, self._compounding, self._freq)
+        return ln_df_to_rate_inline_c(ln_df, t / self._day_count_basis, self._compounding, self._freq)
 
     cdef void interpolate_batch_c(
         self,
@@ -2447,10 +2486,12 @@ cdef class MonotoneConvexInterpolator(Interpolator):
         cdef int n_nodes = t_nodes.shape[0]
         if n_nodes <= 0:
             raise ValueError("Nós de interpolação vazios.")
-        self._ensure_cache(&t_nodes[0], &y_nodes[0], n_nodes)
+        cdef const double[:] t_c = _as_contig_f64(t_nodes)
+        cdef const double[:] y_c = _as_contig_f64(y_nodes)
+        self._ensure_cache(&t_c[0], &y_c[0], n_nodes)
         cdef double ln_df = 0.0
         cdef double fwd = 0.0
-        self._eval_cached_c(t, &y_nodes[0], n_nodes, &ln_df, &fwd)
+        self._eval_cached_c(t, &y_c[0], n_nodes, &ln_df, &fwd)
         return fwd
 
     def __reduce__(self):

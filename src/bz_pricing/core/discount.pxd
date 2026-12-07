@@ -139,6 +139,48 @@ cdef inline double ln_df_to_rate_inline_c(double ln_df, double tau, int compound
     return k * (_libm_exp(-ln_df / (k * tau)) - 1.0)
 
 
+cdef inline double modified_duration_weight_inline_c(double tau, double rate, int compounding, int freq) noexcept nogil:
+    """Retorna -d(DF)/dr / DF para o cálculo de duration modificada em anos no regime informado."""
+    cdef double k, denom
+    if tau <= 0.0:
+        return 0.0
+    if compounding == CONTINUOUS:
+        return tau
+    if compounding == SIMPLE_LINEAR:
+        denom = 1.0 + rate * tau
+        return tau / (denom if denom > 1e-12 else 1e-12)
+    if compounding == EXPONENTIAL_B3:
+        denom = 1.0 + rate
+        return tau / (denom if denom > 1e-12 else 1e-12)
+    k = <double>(freq if freq > 0 else 1)
+    denom = 1.0 + rate / k
+    return tau / (denom if denom > 1e-12 else 1e-12)
+
+
+cdef inline double convexity_weight_inline_c(double tau, double rate, int compounding, int freq) noexcept nogil:
+    """Retorna d2(DF)/dr2 / DF para o cálculo de convexidade analítica em anos^2 no regime informado."""
+    cdef double k, denom
+    if tau <= 0.0:
+        return 0.0
+    if compounding == CONTINUOUS:
+        return tau * tau
+    if compounding == SIMPLE_LINEAR:
+        denom = 1.0 + rate * tau
+        if denom <= 1e-12:
+            denom = 1e-12
+        return (2.0 * tau * tau) / (denom * denom)
+    if compounding == EXPONENTIAL_B3:
+        denom = 1.0 + rate
+        if denom <= 1e-12:
+            denom = 1e-12
+        return (tau * (tau + 1.0)) / (denom * denom)
+    k = <double>(freq if freq > 0 else 1)
+    denom = 1.0 + rate / k
+    if denom <= 1e-12:
+        denom = 1e-12
+    return (tau * (tau + 1.0 / k)) / (denom * denom)
+
+
 cpdef double compounding_factor(
     double rate,
     double tau,

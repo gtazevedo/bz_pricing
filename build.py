@@ -36,6 +36,7 @@ def build(setup_kwargs):
                     "boundscheck": False,
                     "wraparound": False,
                     "cdivision": True,
+                    "initializedcheck": False,
                     "embedsignature": True,
                 },
                 include_path=["src"],

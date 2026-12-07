@@ -155,9 +155,10 @@ cpdef double ndf_mtm(
     Marcação a mercado de NDF (USD/BRL).
     `direction = 1.0` -> comprado em USD (recebe PTAX - Strike).
     """
-    cdef double fwd = fair_dol(spot_ptax, r_pre, du_pre, r_cupom, dc_cupom)
-    cdef double df = pow(1.0 + r_pre, du_pre / 252.0) if du_pre > 0 else 1.0
-    return direction * notional_usd * (fwd - strike_brl) / df
+    cdef double f_pre = pow(1.0 + r_pre, du_pre / 252.0) if du_pre > 0 else 1.0
+    cdef double f_cup = 1.0 + (r_cupom * dc_cupom / 360.0) if dc_cupom > 0 else 1.0
+    cdef double fwd = spot_ptax * f_pre / f_cup
+    return direction * notional_usd * (fwd - strike_brl) / f_pre
 
 
 cpdef tuple price_di1_batch(
@@ -170,13 +171,21 @@ cpdef tuple price_di1_batch(
     cdef np.ndarray[np.float64_t, ndim=1] pus = np.zeros(n, dtype=np.float64)
     cdef np.ndarray[np.float64_t, ndim=1] dv01s = np.zeros(n, dtype=np.float64)
     cdef Py_ssize_t i
-    cdef double p, d
+    cdef int du_i
+    cdef double r_i, tau, p_raw, p_up
     with nogil:
         for i in range(n):
-            p = pu_di1(rates[i], dus[i], True)
-            d = dv01_di1(rates[i], dus[i])
-            pus[i] = p
-            dv01s[i] = d * contracts[i]
+            r_i = rates[i]
+            du_i = dus[i]
+            if du_i <= 0:
+                pus[i] = 100000.0
+                dv01s[i] = 0.0
+            else:
+                tau = du_i / 252.0
+                p_raw = 100000.0 / pow(1.0 + r_i, tau)
+                p_up = 100000.0 / pow(1.0 + r_i + 0.0001, tau)
+                pus[i] = round(p_raw * 100.0) / 100.0
+                dv01s[i] = (p_raw - p_up) * contracts[i]
     return pus, dv01s
 
 
