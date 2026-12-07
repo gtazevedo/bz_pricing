@@ -206,6 +206,7 @@ def _solve_pillar_zero_rate(
     compounding: str,
     freq: int,
     interp: Interpolator,
+    init_y_guess: Optional[float] = None,
 ) -> float:
     """Resolve via interpolação e busca de raiz o zero-rate no vértice que garante PV par igual a 1,0."""
     cf_dc_arr = np.ascontiguousarray([float(x[0]) for x in cashflow_schedule], dtype=np.float64)
@@ -214,16 +215,25 @@ def _solve_pillar_zero_rate(
     y_arr = np.empty(len(t_arr), dtype=np.float64)
     if settled_y:
         y_arr[:-1] = settled_y
+    y_arr[-1] = float(init_y_guess) if init_y_guess is not None else (settled_y[-1] if settled_y else 0.04)
+
+    crv = SimpleCurve(t_arr, y_arr, interp)
+    y_buf = crv.y_nodes
 
     def _pv_error(y_cand: float) -> float:
-        y_arr[-1] = y_cand
-        crv = SimpleCurve(t_arr, y_arr, interp)
+        y_buf[-1] = y_cand
         r_cfs = np.asarray(crv.get_rates(cf_dc_arr), dtype=np.float64)
         dfs = _df_from_zero_rate_vec(r_cfs, cf_dc_arr, basis, compounding, freq)
         return float(np.dot(cf_amt_arr, dfs) - 1.0)
 
-    # Aproximação inicial usando a última taxa ajustada
-    init_y = settled_y[-1] if settled_y else 0.04
+    # Tentativa em bracket estreito quando há warm-start, com fallback para busca ampla
+    init_y = float(init_y_guess) if init_y_guess is not None else (settled_y[-1] if settled_y else 0.04)
+    if init_y_guess is not None:
+        lo_n = max(-0.08, init_y - 0.015)
+        hi_n = init_y + 0.015
+        if _pv_error(lo_n) * _pv_error(hi_n) <= 0.0:
+            return float(brentq(_pv_error, lo_n, hi_n, xtol=1e-13))
+
     lo = max(-0.08, init_y - 0.03)
     hi = init_y + 0.03
     f_lo = _pv_error(lo)
@@ -258,8 +268,9 @@ def _polish_sparse_schedules(
     if not schedules_by_idx or len(settled_dc) < 2:
         return settled_y
     y_work = np.array(settled_y, dtype=np.float64)
-    y_tmp = y_work.copy()
     t_arr = np.ascontiguousarray(settled_dc, dtype=np.float64)
+    crv = SimpleCurve(t_arr, y_work.copy(), interp)
+    y_buf = crv.y_nodes
     sched_arrays = [
         (
             idx,
@@ -272,11 +283,10 @@ def _polish_sparse_schedules(
     for _ in range(n_passes):
         max_upd = 0.0
         for idx, cf_dc_arr, cf_amt_arr in sched_arrays:
-            np.copyto(y_tmp, y_work)
+            np.copyto(y_buf, y_work)
 
             def _err(y_cand: float) -> float:
-                y_tmp[idx] = y_cand
-                crv = SimpleCurve(t_arr, y_tmp, interp)
+                y_buf[idx] = y_cand
                 r_cfs = np.asarray(crv.get_rates(cf_dc_arr), dtype=np.float64)
                 dfs = _df_from_zero_rate_vec(r_cfs, cf_dc_arr, basis, compounding, 1)
                 return float(np.dot(cf_amt_arr, dfs) - 1.0)
@@ -288,6 +298,7 @@ def _polish_sparse_schedules(
             new_y = float(brentq(_err, lo_w, hi_w, xtol=1e-13))
             max_upd = max(max_upd, abs(new_y - cur_y))
             y_work[idx] = new_y
+            y_buf[idx] = new_y
         if max_upd < 1e-13:
             break
     return y_work.tolist()
@@ -301,6 +312,7 @@ def _solve_scheduled_pillar(
     basis: float,
     compounding: str,
     interp: Any,
+    init_y_guess: Optional[float] = None,
 ) -> float:
     """Resolve a taxa zero de um vértice com cronograma de cupons dado o prefixo já calibrado."""
     last_settled = settled_dc[-1] if settled_dc else 0.0
@@ -317,7 +329,35 @@ def _solve_scheduled_pillar(
         pv_cpns = float(np.dot(cpn_amt_arr, df_cpns))
         df_v = (1.0 - pv_cpns) / schedule[-1][1]
         return _zero_rate_from_df(df_v, dc_v, basis, compounding)
-    return _solve_pillar_zero_rate(settled_dc, settled_y, dc_v, schedule, basis, compounding, 1, interp)
+    return _solve_pillar_zero_rate(
+        settled_dc, settled_y, dc_v, schedule, basis, compounding, 1, interp, init_y_guess=init_y_guess
+    )
+
+
+def _resolve_initial_guess_for_dcs(
+    initial_guess: Optional[Any],
+    dc_vals: Sequence[float],
+) -> Tuple[Optional[Dict[float, float]], Optional[Any]]:
+    """Converte `initial_guess` (Curva, dicionário ou sequência numérica) em mapa por DC e chute paramétrico."""
+    if initial_guess is None:
+        return None, None
+    dc_arr = np.ascontiguousarray([float(d) for d in dc_vals], dtype=np.float64)
+    if hasattr(initial_guess, "get_rates"):
+        vals = np.asarray(initial_guess.get_rates(dc_arr), dtype=np.float64)
+        return {float(d): float(v) for d, v in zip(dc_arr, vals)}, initial_guess
+    if isinstance(initial_guess, dict):
+        if not initial_guess:
+            return None, None
+        keys = sorted(float(k) for k in initial_guess.keys())
+        vals = [float(initial_guess[k]) for k in keys]
+        interp_vals = np.interp(dc_arr, keys, vals)
+        return {float(d): float(v) for d, v in zip(dc_arr, interp_vals)}, None
+    seq = np.asarray(initial_guess, dtype=np.float64)
+    if seq.ndim == 1 and len(seq) == len(dc_arr) and len(dc_arr) not in (4, 6):
+        return {float(d): float(v) for d, v in zip(dc_arr, seq)}, None
+    if seq.ndim == 1 and len(seq) == len(dc_arr):
+        return {float(d): float(v) for d, v in zip(dc_arr, seq)}, seq
+    return None, seq
 
 
 def _finalize_bootstrapped_curve(
@@ -330,15 +370,16 @@ def _finalize_bootstrapped_curve(
     interp: Any,
     round_decimals: int,
     round_mode: str,
+    param_guess: Optional[Any] = None,
 ) -> Curve:
     """Refina nós esparsos e instancia a `Curve` final conforme o método escolhido."""
     polished_y = _polish_sparse_schedules(settled_dc, settled_y, schedules_by_idx, basis, compounding, interp)
     t_nodes = np.asarray(settled_dc, dtype=np.float64)
     y_nodes = np.asarray(polished_y, dtype=np.float64)
     if method_low == "svensson":
-        return SvenssonCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
+        return SvenssonCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding, initial_guess=param_guess)
     if method_low == "nelson_siegel":
-        return NelsonSiegelCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding)
+        return NelsonSiegelCurve.fit(t_nodes, y_nodes, day_count_basis=basis, compounding=compounding, initial_guess=param_guess)
     return SimpleCurve(t_nodes, y_nodes, interp, round_decimals=round_decimals, round_mode=round_mode)
 
 
@@ -357,6 +398,7 @@ def bootstrap_ois_curve(
     convexity_mean_reversion: float = 0.0,
     convexity_in_arrears: bool = True,
     convexity_adj_fn: Optional[Any] = None,
+    initial_guess: Optional[Any] = None,
 ) -> Curve:
     """
     Constrói curva zero cupom OIS (SOFR, €STR, SONIA, F-TIIE) por bootstrapping
@@ -416,6 +458,8 @@ def bootstrap_ois_curve(
         all_nodes.append((dc_e, "fut", (dc_s, fwd_r, acc_fac)))
     all_nodes.sort(key=lambda x: x[0])
 
+    guess_map, param_guess = _resolve_initial_guess_for_dcs(initial_guess, [n[0] for n in all_nodes])
+
     for dc_v, kind, payload in all_nodes:
         if kind == "fut":
             dc_s, fwd_r, acc_fac = payload
@@ -463,14 +507,32 @@ def bootstrap_ois_curve(
                     schedule.append((d_pay, amt))
                     prev_d = d_pay
 
-                y_sol = _solve_scheduled_pillar(settled_dc, settled_y, dc_v, schedule, basis, compounding, interp)
+                y_sol = _solve_scheduled_pillar(
+                    settled_dc,
+                    settled_y,
+                    dc_v,
+                    schedule,
+                    basis,
+                    compounding,
+                    interp,
+                    init_y_guess=(guess_map.get(dc_v) if guess_map else None),
+                )
                 schedules_by_idx[len(settled_dc)] = schedule
 
         settled_dc.append(dc_v)
         settled_y.append(y_sol)
 
     return _finalize_bootstrapped_curve(
-        settled_dc, settled_y, schedules_by_idx, basis, compounding, method_low, interp, round_decimals, round_mode
+        settled_dc,
+        settled_y,
+        schedules_by_idx,
+        basis,
+        compounding,
+        method_low,
+        interp,
+        round_decimals,
+        round_mode,
+        param_guess=param_guess,
     )
 
 
@@ -485,6 +547,7 @@ def bootstrap_treasury_curve(
     round_decimals: int = -1,
     round_mode: str = "round",
     coupon_convention: str = "auto",
+    initial_guess: Optional[Any] = None,
 ) -> Curve:
     """
     Constrói a curva soberana de Treasuries a partir de taxas par (Bills de curto prazo e
@@ -513,6 +576,7 @@ def bootstrap_treasury_curve(
     settled_dc: List[float] = []
     settled_y: List[float] = []
     schedules_by_idx: Dict[int, List[Tuple[float, float]]] = {}
+    guess_map, param_guess = _resolve_initial_guess_for_dcs(initial_guess, dc_arr)
 
     for dc_v, y_par in zip(dc_arr, y_arr):
         if dc_v <= single_max:
@@ -536,12 +600,30 @@ def bootstrap_treasury_curve(
                 schedule.append((d_pay, amt))
                 prev_d = d_pay
 
-            y_sol = _solve_scheduled_pillar(settled_dc, settled_y, dc_v, schedule, basis, compounding, interp)
+            y_sol = _solve_scheduled_pillar(
+                settled_dc,
+                settled_y,
+                dc_v,
+                schedule,
+                basis,
+                compounding,
+                interp,
+                init_y_guess=(guess_map.get(float(dc_v)) if guess_map else None),
+            )
             schedules_by_idx[len(settled_dc)] = schedule
 
         settled_dc.append(float(dc_v))
         settled_y.append(float(y_sol))
 
     return _finalize_bootstrapped_curve(
-        settled_dc, settled_y, schedules_by_idx, basis, compounding, method_low, interp, round_decimals, round_mode
+        settled_dc,
+        settled_y,
+        schedules_by_idx,
+        basis,
+        compounding,
+        method_low,
+        interp,
+        round_decimals,
+        round_mode,
+        param_guess=param_guess,
     )

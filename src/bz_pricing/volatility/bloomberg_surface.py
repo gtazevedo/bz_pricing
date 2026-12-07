@@ -1632,6 +1632,8 @@ class LognormalMixtureSlice:
         reg_lambda: float = 1e-4,
         preset: Optional[str] = None,
         max_Q_default: float = 0.35,
+        init_params: Optional[Any] = None,
+        skip_stage1_if_warm: bool = True,
     ) -> "LognormalMixtureSlice":
         """
         Calibra a mistura de lognormais com estado de default em múltiplos estágios utilizando
@@ -1809,8 +1811,12 @@ class LognormalMixtureSlice:
             cache["jac"] = jac_all
             return res_all, jac_all
 
+        if init_slice is None and isinstance(init_params, LognormalMixtureSlice):
+            init_slice = init_params
+
+        has_warm = (init_slice is not None and init_slice.N == n) or (init_params is not None and not isinstance(init_params, LognormalMixtureSlice))
         # Estágio 1: quebra de simetria fixando pesos e default (comparando também contra warm-start)
-        if multistage:
+        if multistage and not (skip_stage1_if_warm and has_warm):
             lb_s1 = np.concatenate([lb_e, lb_s])
             ub_s1 = np.concatenate([ub_e, ub_s])
             x_s1_0 = np.clip(x0[n - 1 : 3 * n - 2], lb_s1 + 1e-8, ub_s1 - 1e-8)
@@ -1851,6 +1857,13 @@ class LognormalMixtureSlice:
             r_ws = _eval_full(x_ws)[0][:m_obs]
             if float(np.dot(r_ws, r_ws)) <= best_cost:
                 x0 = x_ws
+        elif isinstance(init_params, dict) or (init_params is not None and not isinstance(init_params, LognormalMixtureSlice)):
+            x_ws_raw = np.asarray(
+                init_params.get("x", []) if isinstance(init_params, dict) else init_params,
+                dtype=np.float64,
+            )
+            if len(x_ws_raw) == len(x0):
+                x0 = np.clip(x_ws_raw, lb + 1e-8, ub - 1e-8)
 
         # Estágio 2: otimização conjunta com Jacobiano analítico completo
         sol = least_squares(
@@ -1940,13 +1953,13 @@ class BloombergMixtureSurface:
         if self.heston_params is None and len(self.dus) >= 2:
             self.heston_params = self._fit_heston_atm()
 
-    def _fit_heston_atm(self) -> Tuple[float, float, float]:
+    def _fit_heston_atm(self, init_params: Optional[Sequence[float]] = None) -> Tuple[float, float, float]:
         t_arr = self.times
         atm_vols = np.array([self.slices[d].implied_vol(self.slices[d].F) for d in self.dus], dtype=np.float64)
         v_target = atm_vols * atm_vols
         th_lb = max(1e-5, 0.20 * float(np.min(v_target)))
 
-        if len(t_arr) == 2:
+        if len(t_arr) == 2 and init_params is None:
             kap = 1.5
             kt = kap * t_arr
             fac = np.where(kt > 1e-6, (1.0 - np.exp(-kt)) / kt, 1.0 - 0.5 * kt)
@@ -1966,7 +1979,12 @@ class BloombergMixtureSurface:
                 return np.concatenate([res_v, [0.01 * (kap - 1.5)]])
             return res_v
 
-        x0 = np.clip(np.array([float(v_target[0]), max(th_lb * 1.1, float(v_target[-1])), 1.5], dtype=np.float64), [2e-5, th_lb + 1e-6, 0.05], [1.9, 1.9, 19.0])
+        raw_x0 = (
+            [float(init_params[0]), float(init_params[1]), float(init_params[2])]
+            if init_params is not None and len(init_params) >= 3
+            else [float(v_target[0]), max(th_lb * 1.1, float(v_target[-1])), 1.5]
+        )
+        x0 = np.clip(np.array(raw_x0, dtype=np.float64), [2e-5, th_lb + 1e-6, 0.05], [1.9, 1.9, 19.0])
         res = least_squares(_h_var, x0, bounds=([1e-5, th_lb, 1e-3], [2.0, 2.0, 20.0]), max_nfev=300)
         return (float(res.x[0]), float(res.x[1]), float(res.x[2]))
 
@@ -2241,6 +2259,7 @@ class BloombergMixtureSurface:
         reference_surface=None,
         reference_long_tenors: Optional[Sequence[int]] = None,
         spread_grid: Optional[Dict[int, Tuple[Sequence[float], Sequence[float]]]] = None,
+        warm_start: Optional[Any] = None,
     ) -> "BloombergMixtureSurface":
         """
         Calibra a superfície multi-vencimento em cascata com warm-start, suporte opcional à
@@ -2276,6 +2295,11 @@ class BloombergMixtureSurface:
         prev_slice: Optional[LognormalMixtureSlice] = None
         prev_p_surv = 1.0
         auto_spreads: Dict[int, Tuple[np.ndarray, np.ndarray]] = {}
+        ws_slices = (
+            warm_start.slices
+            if isinstance(warm_start, BloombergMixtureSurface)
+            else (warm_start if isinstance(warm_start, dict) else None)
+        )
 
         q_ceil_by_du: Dict[int, float] = {}
         if allow_default and enforce_term_monotonicity and sorted_dus:
@@ -2307,6 +2331,10 @@ class BloombergMixtureSurface:
             t_k = du_k / basis
             ba_sp = d.get("bid_ask_spreads")
             ba_sp_arr = np.asarray(ba_sp, dtype=np.float64) if ba_sp is not None else None
+            if prev_slice is None and ws_slices:
+                ws_k = ws_slices.get(du_k) or ws_slices[min(ws_slices.keys(), key=lambda k: abs(int(k) - du_k))]
+                if isinstance(ws_k, LognormalMixtureSlice):
+                    prev_slice = ws_k
 
             if "vol_spreads" in d and d["vol_spreads"] is not None:
                 auto_spreads[du_k] = (ks_use.copy(), np.asarray(d["vol_spreads"], dtype=np.float64))

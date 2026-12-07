@@ -15,6 +15,7 @@ from bz_pricing.core.discount import (
     df_from_zero_rate,
     evaluate_cashflows_flat_rate,
 )
+from bz_pricing.instruments._solver_utils import brentq_warm
 
 
 def _is_end_of_month(d: datetime.date) -> bool:
@@ -814,6 +815,7 @@ class USTreasuryNoteBond:
         target_dirty_price: float,
         xtol: float = 1e-12,
         yield_convention: Optional[str] = None,
+        initial_guess: Optional[float] = None,
     ) -> float:
         base_dt = _to_date(base_date)
         if base_dt >= self.maturity_date:
@@ -852,7 +854,7 @@ class USTreasuryNoteBond:
                 )[0]
                 return float(pv - target)
 
-        return float(brentq(_obj, -0.50, 2.0, xtol=xtol))
+        return brentq_warm(_obj, -0.50, 2.0, initial_guess=initial_guess, half_width=0.02, xtol=xtol)
 
     def ytm_from_clean_price(
         self,
@@ -860,9 +862,12 @@ class USTreasuryNoteBond:
         target_clean_price: float,
         xtol: float = 1e-12,
         yield_convention: Optional[str] = None,
+        initial_guess: Optional[float] = None,
     ) -> float:
         dirty = float(target_clean_price) + self.accrued_interest(base_date)
-        return self.ytm_from_dirty_price(base_date, dirty, xtol=xtol, yield_convention=yield_convention)
+        return self.ytm_from_dirty_price(
+            base_date, dirty, xtol=xtol, yield_convention=yield_convention, initial_guess=initial_guess
+        )
 
     def macaulay_duration(
         self,
@@ -1063,8 +1068,11 @@ class TIPS(USTreasuryNoteBond):
         real_clean_price: float,
         xtol: float = 1e-12,
         yield_convention: Optional[str] = None,
+        initial_guess: Optional[float] = None,
     ) -> float:
-        return self.ytm_from_clean_price(base_date, real_clean_price, xtol=xtol, yield_convention=yield_convention)
+        return self.ytm_from_clean_price(
+            base_date, real_clean_price, xtol=xtol, yield_convention=yield_convention, initial_guess=initial_guess
+        )
 
     def risk_metrics(
         self,
@@ -1152,6 +1160,7 @@ class OffshoreBond(USTreasuryNoteBond):
         clean_input: bool = True,
         spread_compounding: str = "continuous",
         xtol: float = 1e-11,
+        initial_guess: Optional[float] = None,
     ) -> float:
         """
         Calcula o Z-Spread aditivo constante sobre a curva zero offshore (ex.: SOFR_OIS ou ESTR_OIS)
@@ -1187,7 +1196,7 @@ class OffshoreBond(USTreasuryNoteBond):
                 adj = np.power(1.0 + float(z) / f, -f * taus)
             return float(np.sum(base_pv_weights * adj) - target_dirty)
 
-        return float(brentq(_pv_err, -0.50, 1.50, xtol=xtol))
+        return brentq_warm(_pv_err, -0.50, 1.50, initial_guess=initial_guess, half_width=0.02, xtol=xtol)
 
     def _prepare_risky_arrays(
         self,
@@ -1242,6 +1251,7 @@ class OffshoreBond(USTreasuryNoteBond):
         risk_free_rate_or_curve: Union[float, Curve],
         recovery_rate: float = 0.40,
         xtol: float = 1e-10,
+        initial_guess: Optional[float] = None,
     ) -> float:
         base_dt = _to_date(base_date)
         target = float(market_dirty_price)
@@ -1263,7 +1273,4 @@ class OffshoreBond(USTreasuryNoteBond):
             return 0.0
         if f0 < -1e-10:
             return float("nan")
-        high = 2.0
-        while _obj(high) > 0.0 and high < 20.0:
-            high *= 2.0
-        return float(brentq(_obj, 0.0, high, xtol=xtol))
+        return brentq_warm(_obj, 0.0, 2.0, initial_guess=initial_guess, half_width=0.02, xtol=xtol, expand_high=True, max_high=20.0)

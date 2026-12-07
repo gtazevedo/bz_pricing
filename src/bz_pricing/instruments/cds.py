@@ -570,6 +570,7 @@ class CDS:
         discount_curve: Union[float, Curve],
         upfront_pct: float,
         clean: bool = True,
+        initial_guess: Optional[float] = None,
     ) -> float:
         """Inverte o spread par cotado a partir do percentual de upfront (clean ou dirty)."""
         prep = self._prepare_arrays(base_date, discount_curve)
@@ -582,6 +583,13 @@ class CDS:
             vals = self._eval_legs(prep, max(0.0, sp))
             npv_b = vals[7] if clean else vals[6]
             return (npv_b / not_eff) - target_pct
+
+        if initial_guess is not None:
+            g = float(initial_guess)
+            lo_n = max(1e-10, g * 0.70 - 1e-4)
+            hi_n = min(5.0, g * 1.30 + 1e-4)
+            if hi_n > lo_n and _err(lo_n) * _err(hi_n) <= 0.0:
+                return float(brentq(_err, lo_n, hi_n, xtol=1e-11))
 
         lo, hi = 1e-6, 0.50
         while _err(lo) > 0.0 and lo > 1e-10:

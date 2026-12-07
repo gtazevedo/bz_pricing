@@ -1143,6 +1143,7 @@ cpdef tuple cds_legs_isda(
     double rate_shift=0.0,
     bint accrued_on_default=True,
     bint half_day_bias=True,
+    const double[:] initial_guess=None,
 ):
     """
     Calcula as pernas de proteção e prêmio de um CDS pelo modelo padrão ISDA em Cython (`nogil`).
@@ -1204,6 +1205,7 @@ cpdef double cds_flat_hazard_from_spread(
     double rate_shift=0.0,
     bint accrued_on_default=True,
     bint half_day_bias=True,
+    const double[:] initial_guess=None,
 ):
     """Resolve a intensidade de default constante equivalente ao spread par cotado em Cython (`nogil`)."""
     cdef int n_periods = <int>sched_t_start.shape[0]
@@ -1254,6 +1256,7 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
     double recovery_rate=0.40,
     bint accrued_on_default=True,
     bint half_day_bias=True,
+    const double[:] initial_guess=None,
 ):
     """
     Executa o bootstrap sequencial ISDA da curva de hazard rate constante por partes
@@ -1278,9 +1281,13 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
     cdef double[:] lam_v = out_lam
     cdef double* hz_l_ptr = &lam_v[0]
 
+    cdef Py_ssize_t n_guess = initial_guess.shape[0] if initial_guess is not None else 0
+    cdef const double[:] guess_c = _as_contig_f64(initial_guess) if n_guess > 0 else None
+    cdef const double* p_guess = &guess_c[0] if n_guess > 0 else NULL
     cdef Py_ssize_t m
     cdef int s_i, e_i, n_per, it
-    cdef double target_sp, lgd, lo, hi, mid, cur, prev, f_cur, f_prev, f_mid
+    cdef double target_sp, lgd, lo, hi, mid, cur, prev, f_cur, f_prev, f_mid, lo_try, hi_try, f_try
+    cdef bint bracketed = False
     cdef double t_ps, t_pe, t_st, a_alp
     cdef double out_vals[8]
     cdef const double[:] st_c = _as_contig_f64(sched_t_start) if sched_t_start.shape[0] > 0 else None
@@ -1306,24 +1313,59 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
                 lam_v[m] = 0.0
                 continue
 
+            bracketed = False
             lo = 0.0
             cur = target_sp / lgd if m == 0 else lam_v[m - 1]
             if cur <= 1e-8:
                 cur = target_sp / lgd
-            hi = fmax(0.10, 4.0 * fmax(cur, target_sp / lgd))
+            if m < n_guess and p_guess != NULL and p_guess[m] > 1e-10:
+                cur = p_guess[m]
+                lam_v[m] = cur
+                _cds_legs_isda_c(
+                    p_st + s_i, p_en + s_i, p_al + s_i, n_per,
+                    p_dft, p_lndf, n_df, hz_t_ptr, hz_l_ptr, <int>(m + 1),
+                    t_ps, t_pe, t_st, 1.0, running_coupon, recovery_rate, a_alp, 0.0,
+                    accrued_on_default, half_day_bias, out_vals,
+                )
+                f_cur = out_vals[5] - target_sp
+                if fabs(f_cur) <= 1e-13:
+                    lam_v[m] = cur
+                    continue
+                if f_cur < 0.0:
+                    hi_try = cur * 1.30 + 5e-4
+                    lam_v[m] = hi_try
+                    _cds_legs_isda_c(
+                        p_st + s_i, p_en + s_i, p_al + s_i, n_per,
+                        p_dft, p_lndf, n_df, hz_t_ptr, hz_l_ptr, <int>(m + 1),
+                        t_ps, t_pe, t_st, 1.0, running_coupon, recovery_rate, a_alp, 0.0,
+                        accrued_on_default, half_day_bias, out_vals,
+                    )
+                    f_try = out_vals[5] - target_sp
+                    if f_try >= 0.0:
+                        lo = cur
+                        hi = hi_try
+                        prev = hi_try
+                        f_prev = f_try
+                        bracketed = True
+                else:
+                    lo_try = fmax(0.0, cur * 0.70 - 5e-4)
+                    lam_v[m] = lo_try
+                    _cds_legs_isda_c(
+                        p_st + s_i, p_en + s_i, p_al + s_i, n_per,
+                        p_dft, p_lndf, n_df, hz_t_ptr, hz_l_ptr, <int>(m + 1),
+                        t_ps, t_pe, t_st, 1.0, running_coupon, recovery_rate, a_alp, 0.0,
+                        accrued_on_default, half_day_bias, out_vals,
+                    )
+                    f_try = out_vals[5] - target_sp
+                    if f_try <= 0.0:
+                        lo = lo_try
+                        hi = cur
+                        prev = lo_try
+                        f_prev = f_try
+                        bracketed = True
 
-            lam_v[m] = hi
-            _cds_legs_isda_c(
-                p_st + s_i, p_en + s_i, p_al + s_i, n_per,
-                p_dft, p_lndf, n_df, hz_t_ptr, hz_l_ptr, <int>(m + 1),
-                t_ps, t_pe, t_st, 1.0, running_coupon, recovery_rate, a_alp, 0.0,
-                accrued_on_default, half_day_bias, out_vals,
-            )
-            f_prev = out_vals[5] - target_sp
-            for it in range(16):
-                if f_prev >= 0.0:
-                    break
-                hi *= 2.0
+            if not bracketed:
+                hi = fmax(0.10, 4.0 * fmax(cur, target_sp / lgd))
                 lam_v[m] = hi
                 _cds_legs_isda_c(
                     p_st + s_i, p_en + s_i, p_al + s_i, n_per,
@@ -1332,20 +1374,32 @@ cpdef np.ndarray[np.float64_t, ndim=1] cds_bootstrap_hazard_curve(
                     accrued_on_default, half_day_bias, out_vals,
                 )
                 f_prev = out_vals[5] - target_sp
-            prev = hi
+                for it in range(16):
+                    if f_prev >= 0.0:
+                        break
+                    hi *= 2.0
+                    lam_v[m] = hi
+                    _cds_legs_isda_c(
+                        p_st + s_i, p_en + s_i, p_al + s_i, n_per,
+                        p_dft, p_lndf, n_df, hz_t_ptr, hz_l_ptr, <int>(m + 1),
+                        t_ps, t_pe, t_st, 1.0, running_coupon, recovery_rate, a_alp, 0.0,
+                        accrued_on_default, half_day_bias, out_vals,
+                    )
+                    f_prev = out_vals[5] - target_sp
+                prev = hi
 
-            lam_v[m] = cur
-            _cds_legs_isda_c(
-                p_st + s_i, p_en + s_i, p_al + s_i, n_per,
-                p_dft, p_lndf, n_df, hz_t_ptr, hz_l_ptr, <int>(m + 1),
-                t_ps, t_pe, t_st, 1.0, running_coupon, recovery_rate, a_alp, 0.0,
-                accrued_on_default, half_day_bias, out_vals,
-            )
-            f_cur = out_vals[5] - target_sp
-            if f_cur < 0.0:
-                lo = cur
-            else:
-                hi = cur
+                lam_v[m] = cur
+                _cds_legs_isda_c(
+                    p_st + s_i, p_en + s_i, p_al + s_i, n_per,
+                    p_dft, p_lndf, n_df, hz_t_ptr, hz_l_ptr, <int>(m + 1),
+                    t_ps, t_pe, t_st, 1.0, running_coupon, recovery_rate, a_alp, 0.0,
+                    accrued_on_default, half_day_bias, out_vals,
+                )
+                f_cur = out_vals[5] - target_sp
+                if f_cur < 0.0:
+                    lo = cur
+                else:
+                    hi = cur
 
             for it in range(60):
                 if fabs(f_cur) <= 1e-13 or (hi - lo) <= 1e-13:

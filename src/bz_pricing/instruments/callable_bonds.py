@@ -626,12 +626,27 @@ class CallableBond:
         sigma: float = 0.01,
         grid_steps: int = 120,
         xtol: float = 1e-10,
+        initial_guess: Optional[float] = None,
     ) -> float:
         """Calcula o *Option-Adjusted Spread* (OAS contínuo) implícito no preço de mercado."""
         inp = self.prepare_tree_inputs(base_date, rate_or_curve, grid_steps=grid_steps)
         if inp["empty"]:
             return 0.0
         target_dirty = float(target_price) + (self.accrued_interest(base_date) if clean_input else 0.0)
+        if initial_guess is not None:
+            g = float(initial_guess)
+            res_n = float(
+                hw1f_bond_oas(
+                    target_dirty,
+                    inp["t_grid"], inp["dfs_grid"], inp["cf_grid"],
+                    inp["call_active"], inp["call_dirty"],
+                    inp["put_active"], inp["put_dirty"],
+                    float(mean_reversion), float(sigma),
+                    max(-0.50, g - 0.05), min(1.50, g + 0.05), float(xtol), 100,
+                )
+            )
+            if not math.isnan(res_n):
+                return res_n
         return float(
             hw1f_bond_oas(
                 target_dirty,

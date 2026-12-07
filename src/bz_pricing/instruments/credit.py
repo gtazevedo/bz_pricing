@@ -18,6 +18,7 @@ from bz_pricing.core.discount import Compounding, coerce_compounding, resolve_da
 from bz_pricing.core.vna_engine import VNAEngine
 from bz_pricing.data.cricra import CRICRAClient
 from bz_pricing.data.debentures import DebenturesClient
+from bz_pricing.instruments._solver_utils import brentq_warm
 
 
 class HazardRateCurve:
@@ -110,6 +111,7 @@ class HazardRateCurve:
         step_in_days: int = 1,
         cash_settle_days: int = 3,
         half_day_bias: bool = True,
+        initial_guess: Optional[Union["HazardRateCurve", Sequence[float]]] = None,
     ) -> "HazardRateCurve":
         """Executa bootstrap ISDA de curva de hazard rate constante por partes a partir de cotações par de CDS."""
         from bz_pricing.instruments.cds import (
@@ -169,6 +171,16 @@ class HazardRateCurve:
 
         max_dt = max(m_d for _, m_d, _ in pillars) + datetime.timedelta(days=3)
         df_t_grid, df_vals = extract_df_grid_act365(base_dt, max_dt, discount_curve, cal)
+        guess_arr = None
+        if initial_guess is not None:
+            if isinstance(initial_guess, HazardRateCurve):
+                p_arr_t = np.asarray(pillar_t, dtype=np.float64)
+                guess_arr = np.ascontiguousarray(
+                    [float(initial_guess.hazard_rate(int(round(t * initial_guess.day_count_basis)))) for t in p_arr_t],
+                    dtype=np.float64,
+                )
+            else:
+                guess_arr = np.ascontiguousarray(initial_guess, dtype=np.float64)
         lam_out = _cy_cds_bootstrap(
             np.asarray(sched_offsets, dtype=np.int32),
             np.asarray(s_chunks, dtype=np.float64),
@@ -186,6 +198,7 @@ class HazardRateCurve:
             float(recovery_rate),
             bool(accrued_on_default),
             bool(half_day_bias),
+            guess_arr,
         )
         crv = cls(
             tenors_du=pillar_days,
@@ -1404,9 +1417,8 @@ class Debenture:
         base_dt: datetime.date,
         discount_rate: float,
         di_curve: Optional[Union[float, Curve]] = None,
+        initial_guess: Optional[float] = None,
     ) -> float:
-        from scipy.optimize import brentq
-
         pu_target = float(res["pu"])
         if res["empty"] or pu_target <= 0.0:
             return float(discount_rate)
@@ -1440,14 +1452,14 @@ class Debenture:
 
             low = 1e-4 if is_pct_di else max(-0.90, float(discount_rate) - 0.05)
             high = 5.0 if is_pct_di else (float(discount_rate) + 0.50)
-            return float(brentq(_pv_diff, low, high, xtol=1e-10))
+            return brentq_warm(_pv_diff, low, high, initial_guess=initial_guess, half_width=0.05, xtol=1e-10)
 
         def _pv_diff(rate: float) -> float:
             return float(_cy_evaluate_gross_up_pv(du_i32, flows_arr, float(rate)) - pu_target)
 
         low = max(-0.90, float(discount_rate) - 0.05)
         high = float(discount_rate) + 0.50
-        return float(brentq(_pv_diff, low, high, xtol=1e-10))
+        return brentq_warm(_pv_diff, low, high, initial_guess=initial_guess, half_width=0.02, xtol=1e-10)
 
     def gross_up_rate(self, base_date: Union[datetime.date, str],
                       discount_rate: float,
@@ -1460,7 +1472,8 @@ class Debenture:
                       vna_history: Any = None,
                       vna_projections: Any = None,
                       vna_proj: Optional[float] = None,
-                      allow_download: Optional[bool] = None) -> float:
+                      allow_download: Optional[bool] = None,
+                      initial_guess: Optional[float] = None) -> float:
         """
         Calcula a taxa nominal com gross-up de IR (Lei 12.431 / ativos incentivados)
         conforme metodologia ANBIMA de Z-Spread: retorna a alíquota regressiva de IR
@@ -1491,7 +1504,7 @@ class Debenture:
             allow_download=dl,
             build_df=False,
         )
-        return self._gross_up_from_eval_res(res, base_dt, discount_rate, di_curve=di_curve)
+        return self._gross_up_from_eval_res(res, base_dt, discount_rate, di_curve=di_curve, initial_guess=initial_guess)
 
     def z_spread(self, base_date: Union[datetime.date, str],
                  discount_rate: float,
@@ -1696,15 +1709,14 @@ class Debenture:
             vna_history: Any = None,
             vna_projections: Any = None,
             vna_proj: Optional[float] = None,
-            allow_download: Optional[bool] = None) -> float:
+            allow_download: Optional[bool] = None,
+            initial_guess: Optional[float] = None) -> float:
         """
         Calcula o Yield to Maturity (ou Yield to Call em Letras Financeiras subordinadas)
         implícito a partir de um PU de mercado (`target_pu`), na convenção de cotação do
         indexador do ativo (taxa nominal PRÉ, taxa real IPCA/IGP-M, spread sobre DI ou
         multiplicador percentual do DI).
         """
-        from scipy.optimize import brentq
-
         pu_obj = float(target_pu)
         if pu_obj <= 0.0:
             raise ValueError("'target_pu' deve ser estritamente positivo.")
@@ -1780,14 +1792,11 @@ class Debenture:
 
         low = 1e-4 if self._is_pct_di() else -0.90
         high = 5.0 if self._is_pct_di() else 2.0
-        f_low = _obj(low)
-        f_high = _obj(high)
-        while f_low * f_high > 0.0 and high < 100.0:
-            high *= 2.0
-            f_high = _obj(high)
-        if f_low * f_high > 0.0:
-            raise ValueError(f"Não foi possível isolar a raiz de YTM para {self.ticker} com target_pu={pu_obj}.")
-        return float(brentq(_obj, low, high, xtol=xtol))
+        return brentq_warm(
+            _obj, low, high, initial_guess=initial_guess, half_width=(0.05 if self._is_pct_di() else 0.02),
+            xtol=xtol, expand_high=True, max_high=100.0,
+            error_msg=f"Não foi possível isolar a raiz de YTM para {self.ticker} com target_pu={pu_obj}.",
+        )
 
     def tir(self, base_date: Union[datetime.date, str],
             target_pu: float,
@@ -1801,14 +1810,13 @@ class Debenture:
             vna_history: Any = None,
             vna_projections: Any = None,
             vna_proj: Optional[float] = None,
-            allow_download: Optional[bool] = None) -> float:
+            allow_download: Optional[bool] = None,
+            initial_guess: Optional[float] = None) -> float:
         """
         Calcula a Taxa Interna de Retorno (TIR) efetiva anual em base 252 dias úteis
         sobre os fluxos futuros projetados do ativo para o PU informado (`target_pu`).
         Em títulos indexados ao DI, retorna a taxa total implícita (DI + spread).
         """
-        from scipy.optimize import brentq
-
         pu_obj = float(target_pu)
         if pu_obj <= 0.0:
             raise ValueError("'target_pu' deve ser estritamente positivo.")
@@ -1858,15 +1866,10 @@ class Debenture:
         def _obj(rate: float) -> float:
             return float(_cy_evaluate_gross_up_pv(du_i32, flows_arr, float(rate)) - pu_obj)
 
-        low, high = -0.90, 5.0
-        f_low = _obj(low)
-        f_high = _obj(high)
-        while f_low * f_high > 0.0 and high < 100.0:
-            high *= 2.0
-            f_high = _obj(high)
-        if f_low * f_high > 0.0:
-            raise ValueError(f"Não foi possível isolar a raiz de TIR para {self.ticker} com target_pu={pu_obj}.")
-        return float(brentq(_obj, low, high, xtol=xtol))
+        return brentq_warm(
+            _obj, -0.90, 5.0, initial_guess=initial_guess, half_width=0.02, xtol=xtol, expand_high=True, max_high=100.0,
+            error_msg=f"Não foi possível isolar a raiz de TIR para {self.ticker} com target_pu={pu_obj}.",
+        )
 
     def _prepare_risky_cashflows(
         self,
@@ -2018,10 +2021,9 @@ class Debenture:
         vna_projections: Any = None,
         vna_proj: Optional[float] = None,
         allow_download: Optional[bool] = None,
+        initial_guess: Optional[float] = None,
     ) -> float:
         """Inverte a intensidade constante de default (hazard rate anualizado) implícita no PU de mercado."""
-        from scipy.optimize import brentq
-
         target = float(market_pu)
         prep = self._prepare_risky_cashflows(
             base_date=base_date,
@@ -2055,10 +2057,7 @@ class Debenture:
             return 0.0
         if f0 < -1e-10:
             return float("nan")
-        high = 2.0
-        while _obj(high) > 0.0 and high < 20.0:
-            high *= 2.0
-        return float(brentq(_obj, 0.0, high, xtol=xtol))
+        return brentq_warm(_obj, 0.0, 2.0, initial_guess=initial_guess, half_width=0.02, xtol=xtol, expand_high=True, max_high=20.0)
 
     def credit_dv01(
         self,

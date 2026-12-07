@@ -3034,3 +3034,451 @@ cpdef np.ndarray price_capfloor_scenarios_batch(
         free(uniq_pv)
     return np.asarray(out_mat_buf) if use_ext_buf else out_mat
 
+
+cpdef tuple strip_bachelier_caplet_vols_c(
+    const double[:] mats_arr,
+    const double[:] spreads_arr,
+    const double[:, :] vols_mat,
+    const double[:] t_end_arr,
+    const double[:] fwd_arr,
+    const double[:] scale_arr,
+    const double[:] t_eff_arr,
+    double tol=1e-11,
+):
+    """
+    Executa stripping de caplets SOFR no modelo Normal (Bachelier) via Newton-Raphson
+    analítico com salvaguarda por bisseção em Cython (`nogil`).
+    """
+    cdef Py_ssize_t n_mats = mats_arr.shape[0]
+    cdef Py_ssize_t n_sp = spreads_arr.shape[0]
+    cdef Py_ssize_t n_flows = t_end_arr.shape[0]
+
+    cdef np.ndarray[np.float64_t, ndim=2] out_vols = np.empty((n_mats, n_sp), dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] rep_t = np.empty(n_mats, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] rep_fwd = np.empty(n_mats, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] rep_teff = np.empty(n_mats, dtype=np.float64)
+
+    cdef double[:, ::1] ov = out_vols
+    cdef double[::1] rt = rep_t
+    cdef double[::1] rf = rep_fwd
+    cdef double[::1] rte = rep_teff
+
+    cdef double stack_sqrt[512]
+    cdef double * sqrt_te = &stack_sqrt[0] if n_flows <= 512 else <double *>malloc(n_flows * sizeof(double))
+    cdef double stack_cum[256]
+    cdef double * cum_pv = &stack_cum[0] if n_sp <= 256 else <double *>malloc(n_sp * sizeof(double))
+    if sqrt_te == NULL or cum_pv == NULL:
+        if n_flows > 512 and sqrt_te != NULL:
+            free(sqrt_te)
+        if n_sp > 256 and cum_pv != NULL:
+            free(cum_pv)
+        raise MemoryError("Falha ao alocar buffers temporários em strip_bachelier_caplet_vols_c.")
+
+    cdef Py_ssize_t m_idx, s_idx, k, b_start = 0, b_end = 0
+    cdef int err_m = -1, err_s = -1, it
+    cdef double mat_t, sp, flat_v, cap_mkt, target_b, pv_s, vg_s, px, vg, fm_k, sc_k, sq_k
+    cdef double lo_b, hi_b, flo, fhi, sig, diff, step, prev_lo, prev_hi, v_guess
+
+    with nogil:
+        for k in range(n_flows):
+            sqrt_te[k] = sqrt(t_eff_arr[k]) if t_eff_arr[k] > 0.0 else 0.0
+        for s_idx in range(n_sp):
+            cum_pv[s_idx] = 0.0
+
+        for m_idx in range(n_mats):
+            mat_t = mats_arr[m_idx]
+            b_start = b_end
+            while b_end < n_flows and t_end_arr[b_end] <= mat_t + 1e-9:
+                b_end += 1
+            if b_end <= b_start:
+                err_m = <int>m_idx
+                err_s = -2
+                break
+            rt[m_idx] = t_end_arr[b_end - 1]
+            rf[m_idx] = fwd_arr[b_end - 1]
+            rte[m_idx] = t_eff_arr[b_end - 1]
+
+            for s_idx in range(n_sp):
+                sp = spreads_arr[s_idx]
+                flat_v = vols_mat[m_idx, s_idx]
+                cap_mkt = 0.0
+                for k in range(b_end):
+                    cap_mkt += _bachelier_price_only_c(
+                        fwd_arr[k], fwd_arr[k] + sp, t_eff_arr[k], sqrt_te[k], flat_v, True
+                    ) * scale_arr[k]
+                target_b = cap_mkt - cum_pv[s_idx]
+                if target_b <= 0.0:
+                    err_m = <int>m_idx
+                    err_s = <int>s_idx
+                    break
+
+                pv_s = 0.0
+                for k in range(b_start, b_end):
+                    pv_s += _bachelier_price_only_c(
+                        fwd_arr[k], fwd_arr[k] + sp, t_eff_arr[k], sqrt_te[k], 1e-6, True
+                    ) * scale_arr[k]
+                if pv_s >= target_b:
+                    err_m = <int>m_idx
+                    err_s = <int>s_idx
+                    break
+
+                v_guess = fmax(2e-5, flat_v)
+                lo_b = fmax(1e-6, 0.25 * v_guess)
+                hi_b = fmin(0.50, fmax(v_guess * 2.5, v_guess + 0.02))
+                flo = 0.0
+                fhi = 0.0
+                for k in range(b_start, b_end):
+                    sc_k = scale_arr[k]
+                    flo += _bachelier_price_only_c(fwd_arr[k], fwd_arr[k] + sp, t_eff_arr[k], sqrt_te[k], lo_b, True) * sc_k
+                    fhi += _bachelier_price_only_c(fwd_arr[k], fwd_arr[k] + sp, t_eff_arr[k], sqrt_te[k], hi_b, True) * sc_k
+                flo -= target_b
+                fhi -= target_b
+                if flo * fhi > 0.0:
+                    lo_b = 1e-6
+                    hi_b = 0.50
+                    flo = pv_s - target_b
+                    fhi = 0.0
+                    for k in range(b_start, b_end):
+                        fhi += _bachelier_price_only_c(fwd_arr[k], fwd_arr[k] + sp, t_eff_arr[k], sqrt_te[k], hi_b, True) * scale_arr[k]
+                    fhi -= target_b
+
+                sig = v_guess if (lo_b < v_guess and v_guess < hi_b) else 0.5 * (lo_b + hi_b)
+                for it in range(60):
+                    pv_s = 0.0
+                    vg_s = 0.0
+                    for k in range(b_start, b_end):
+                        sc_k = scale_arr[k]
+                        fm_k = -sp
+                        sq_k = sqrt_te[k]
+                        if t_eff_arr[k] <= 0.0 or sig <= 0.0:
+                            px = fmax(-sp, 0.0)
+                            vg = 0.0
+                        else:
+                            _bachelier_price_vega_precomp_c(fm_k, 1.0, sq_k, sig, True, True, &px, &vg)
+                        pv_s += px * sc_k
+                        vg_s += vg * sc_k
+                    diff = pv_s - target_b
+                    if diff < 0.0 and sig > lo_b:
+                        lo_b = sig
+                        flo = diff
+                    elif diff > 0.0 and sig < hi_b:
+                        hi_b = sig
+                        fhi = diff
+                    if (hi_b - lo_b) <= tol or fabs(diff) <= 1e-13 * fmax(1e-12, target_b):
+                        break
+                    if vg_s > 1e-18:
+                        step = diff / vg_s
+                        sig = sig - step
+                        if fabs(step) <= 0.5 * tol:
+                            break
+                        if sig <= lo_b or sig >= hi_b:
+                            sig = 0.5 * (lo_b + hi_b)
+                    else:
+                        sig = 0.5 * (lo_b + hi_b)
+
+                ov[m_idx, s_idx] = sig
+                cum_pv[s_idx] += target_b
+            if err_m >= 0:
+                break
+
+    if n_flows > 512:
+        free(sqrt_te)
+    if n_sp > 256:
+        free(cum_pv)
+    return (out_vols, rep_t, rep_fwd, rep_teff, err_m, err_s)
+
+
+cpdef np.ndarray svi_residuals_c(
+    double a,
+    double b,
+    double rho,
+    double m,
+    double sig,
+    const double[:] k_np,
+    const double[:] k_chk,
+    const double[:] w_target,
+    const double[:] wt,
+    double w_mean,
+    bint is_lognormal,
+):
+    """Calcula resíduos ponderados SVI + penalidades Lee e borboleta em Cython."""
+    cdef Py_ssize_t n_obs = k_np.shape[0]
+    cdef Py_ssize_t n_chk = k_chk.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n_obs + 3, dtype=np.float64)
+    cdef double[::1] ov = out
+    cdef Py_ssize_t i
+    cdef double w_pred, min_w, pen_w, dk, sq, w_g, wp, wpp, t1, t2, g_k, neg_g, bfly_sq
+
+    with nogil:
+        for i in range(n_obs):
+            w_pred = svi_total_variance(k_np[i], a, b, rho, m, sig)
+            ov[i] = wt[i] * (w_pred - w_target[i]) / w_mean
+        min_w = a + b * sig * sqrt(fmax(1e-8, 1.0 - rho * rho))
+        pen_w = fmax(0.0, 1e-16 - min_w) / w_mean * 100.0
+        ov[n_obs] = pen_w
+        if is_lognormal:
+            ov[n_obs + 1] = fmax(0.0, b * (1.0 + fabs(rho)) - (2.0 - 1e-6)) * 50.0
+            bfly_sq = 0.0
+            for i in range(n_chk):
+                dk = k_chk[i] - m
+                sq = sqrt(dk * dk + sig * sig)
+                w_g = fmax(1e-16, a + b * (rho * dk + sq))
+                wp = b * (rho + dk / sq)
+                wpp = (b * sig * sig) / (sq * sq * sq)
+                t1 = 1.0 - (k_chk[i] * wp) / (2.0 * w_g)
+                t2 = 0.25 * (wp * wp) * (1.0 / w_g + 0.25)
+                g_k = t1 * t1 - t2 + 0.5 * wpp
+                if g_k < 0.0:
+                    neg_g = -g_k
+                    bfly_sq += neg_g * neg_g
+            ov[n_obs + 2] = sqrt(bfly_sq) * 25.0
+        else:
+            ov[n_obs + 1] = 0.0
+            ov[n_obs + 2] = 0.0
+    return out
+
+
+cdef inline double _sabr_eval_point_c(
+    double F,
+    double K,
+    double T,
+    double alpha,
+    double beta,
+    double rho,
+    double nu,
+    double shift,
+    bint is_normal,
+) noexcept nogil:
+    if is_normal:
+        return sabr_normal_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+    return sabr_implied_vol(F + shift, K + shift, T, alpha, beta, rho, nu)
+
+
+cdef void _solve_small_spd(int n, double A[3][3], double b[3], double x[3]) noexcept nogil:
+    cdef int i, j, k, piv
+    cdef double M[3][4]
+    cdef double max_v, tmp, fac
+    for i in range(n):
+        for j in range(n):
+            M[i][j] = A[i][j]
+        M[i][n] = b[i]
+    for k in range(n):
+        piv = k
+        max_v = fabs(M[k][k])
+        for i in range(k + 1, n):
+            if fabs(M[i][k]) > max_v:
+                max_v = fabs(M[i][k])
+                piv = i
+        if piv != k:
+            for j in range(k, n + 1):
+                tmp = M[k][j]
+                M[k][j] = M[piv][j]
+                M[piv][j] = tmp
+        if fabs(M[k][k]) < 1e-24:
+            x[k] = 0.0
+            continue
+        for i in range(k + 1, n):
+            fac = M[i][k] / M[k][k]
+            for j in range(k, n + 1):
+                M[i][j] -= fac * M[k][j]
+    for i in range(n - 1, -1, -1):
+        if fabs(M[i][i]) < 1e-24:
+            x[i] = 0.0
+        else:
+            tmp = M[i][n]
+            for j in range(i + 1, n):
+                tmp -= M[i][j] * x[j]
+            x[i] = tmp / M[i][i]
+
+
+cpdef tuple sabr_shifted_fit_c(
+    double F,
+    const double[:] K_arr,
+    const double[:] vols,
+    const double[:] weights,
+    double T,
+    double beta,
+    double shift,
+    bint is_normal,
+    bint anchor_atm,
+    double atm_target,
+    double init_alpha,
+    double init_rho,
+    double init_nu,
+    double lb_alpha,
+    double ub_alpha,
+    int max_iter=80,
+):
+    """Calibra Shifted-SABR / SABR via Levenberg-Marquardt amortecido em Cython (`nogil`)."""
+    cdef Py_ssize_t n_obs = K_arr.shape[0]
+    cdef int n_p = 2 if anchor_atm else 3
+    cdef double p[3]
+    cdef double lb[3]
+    cdef double ub[3]
+    cdef double p_try[3]
+    cdef double JtJ[3][3]
+    cdef double Jtr[3]
+    cdef double step[3]
+    cdef double diag_base[3]
+    cdef double inv_vscale = 1.0, med_v = 1.0
+    cdef Py_ssize_t i
+    cdef int j, k, it, tri
+    cdef double eps_j, p_orig, p_hi, p_lo, r_hi, r_lo, j_ij, cost, cost_new, lam_lm = 1e-3, max_step, grad_inf
+    cdef double cur_al, cur_rh, cur_nu, pred, diff, v_s = 1.0
+
+    # Escala estável pelo valor mediano/médio
+    v_s = 0.0
+    for i in range(n_obs):
+        v_s += fabs(vols[i])
+    v_s = fmax(1e-8, v_s / fmax(1, n_obs))
+    inv_vscale = 1.0 / v_s
+
+    if anchor_atm:
+        lb[0] = -0.999; ub[0] = 0.999
+        lb[1] = 1e-4;   ub[1] = 10.0
+        p[0] = fmin(0.998, fmax(-0.998, init_rho))
+        p[1] = fmin(9.99, fmax(1e-4, init_nu))
+    else:
+        lb[0] = lb_alpha; ub[0] = ub_alpha
+        lb[1] = -0.999;   ub[1] = 0.999
+        lb[2] = 1e-4;     ub[2] = 10.0
+        p[0] = fmin(ub_alpha * 0.999, fmax(lb_alpha * 1.001, init_alpha))
+        p[1] = fmin(0.998, fmax(-0.998, init_rho))
+        p[2] = fmin(9.99, fmax(1e-4, init_nu))
+
+    cdef double stack_r[256]
+    cdef double stack_J[768]
+    cdef double * r_buf = &stack_r[0] if n_obs <= 256 else <double *>malloc(n_obs * sizeof(double))
+    cdef double * J_buf = &stack_J[0] if n_obs <= 256 else <double *>malloc((3 * n_obs) * sizeof(double))
+    if r_buf == NULL or J_buf == NULL:
+        if n_obs > 256 and r_buf != NULL: free(r_buf)
+        if n_obs > 256 and J_buf != NULL: free(J_buf)
+        return (init_alpha, init_rho, init_nu, 1e30, False)
+
+    cdef bint converged = False
+    with nogil:
+        cost = 0.0
+        if anchor_atm:
+            cur_rh = p[0]; cur_nu = p[1]
+            cur_al = sabr_shifted_alpha_from_atm_vol(F, T, atm_target, beta, cur_rh, cur_nu, shift, is_normal)
+        else:
+            cur_al = p[0]; cur_rh = p[1]; cur_nu = p[2]
+        for i in range(n_obs):
+            pred = _sabr_eval_point_c(F, K_arr[i], T, cur_al, beta, cur_rh, cur_nu, shift, is_normal)
+            diff = weights[i] * (pred - vols[i]) * inv_vscale
+            r_buf[i] = diff
+            cost += 0.5 * diff * diff
+
+        for it in range(max_iter):
+            if cost < 1e-22:
+                converged = True
+                break
+            for j in range(n_p):
+                p_orig = p[j]
+                eps_j = 1e-6 * fmax(1.0, fabs(p_orig))
+                p_hi = fmin(ub[j], p_orig + eps_j)
+                p_lo = fmax(lb[j], p_orig - eps_j)
+                if p_hi - p_lo < 1e-12:
+                    for i in range(n_obs):
+                        J_buf[i * 3 + j] = 0.0
+                    continue
+                p[j] = p_hi
+                if anchor_atm:
+                    cur_al = sabr_shifted_alpha_from_atm_vol(F, T, atm_target, beta, p[0], p[1], shift, is_normal)
+                    cur_rh = p[0]; cur_nu = p[1]
+                else:
+                    cur_al = p[0]; cur_rh = p[1]; cur_nu = p[2]
+                for i in range(n_obs):
+                    J_buf[i * 3 + j] = _sabr_eval_point_c(F, K_arr[i], T, cur_al, beta, cur_rh, cur_nu, shift, is_normal)
+                p[j] = p_lo
+                if anchor_atm:
+                    cur_al = sabr_shifted_alpha_from_atm_vol(F, T, atm_target, beta, p[0], p[1], shift, is_normal)
+                    cur_rh = p[0]; cur_nu = p[1]
+                else:
+                    cur_al = p[0]; cur_rh = p[1]; cur_nu = p[2]
+                for i in range(n_obs):
+                    r_lo = _sabr_eval_point_c(F, K_arr[i], T, cur_al, beta, cur_rh, cur_nu, shift, is_normal)
+                    J_buf[i * 3 + j] = weights[i] * ((J_buf[i * 3 + j] - r_lo) / (p_hi - p_lo)) * inv_vscale
+                p[j] = p_orig
+
+            for j in range(n_p):
+                Jtr[j] = 0.0
+                for k in range(n_p):
+                    JtJ[j][k] = 0.0
+            for i in range(n_obs):
+                for j in range(n_p):
+                    j_ij = J_buf[i * 3 + j]
+                    Jtr[j] -= j_ij * r_buf[i]
+                    for k in range(j, n_p):
+                        JtJ[j][k] += j_ij * J_buf[i * 3 + k]
+            for j in range(n_p):
+                for k in range(j):
+                    JtJ[j][k] = JtJ[k][j]
+            grad_inf = 0.0
+            for j in range(n_p):
+                if fabs(Jtr[j]) > grad_inf:
+                    grad_inf = fabs(Jtr[j])
+            if grad_inf < 1e-10:
+                converged = True
+                break
+
+            for j in range(n_p):
+                diag_base[j] = JtJ[j][j]
+            for tri in range(12):
+                for j in range(n_p):
+                    JtJ[j][j] = diag_base[j] + lam_lm * fmax(1e-6, diag_base[j])
+                _solve_small_spd(n_p, JtJ, Jtr, step)
+                for j in range(n_p):
+                    JtJ[j][j] = diag_base[j]
+
+                max_step = 0.0
+                for j in range(n_p):
+                    p_try[j] = fmin(ub[j], fmax(lb[j], p[j] + step[j]))
+                    if fabs(p_try[j] - p[j]) > max_step:
+                        max_step = fabs(p_try[j] - p[j])
+
+                if anchor_atm:
+                    cur_al = sabr_shifted_alpha_from_atm_vol(F, T, atm_target, beta, p_try[0], p_try[1], shift, is_normal)
+                    cur_rh = p_try[0]; cur_nu = p_try[1]
+                else:
+                    cur_al = p_try[0]; cur_rh = p_try[1]; cur_nu = p_try[2]
+                cost_new = 0.0
+                for i in range(n_obs):
+                    pred = _sabr_eval_point_c(F, K_arr[i], T, cur_al, beta, cur_rh, cur_nu, shift, is_normal)
+                    diff = weights[i] * (pred - vols[i]) * inv_vscale
+                    cost_new += 0.5 * diff * diff
+                if cost_new < cost:
+                    for j in range(n_p):
+                        p[j] = p_try[j]
+                    if anchor_atm:
+                        cur_al = sabr_shifted_alpha_from_atm_vol(F, T, atm_target, beta, p[0], p[1], shift, is_normal)
+                        cur_rh = p[0]; cur_nu = p[1]
+                    else:
+                        cur_al = p[0]; cur_rh = p[1]; cur_nu = p[2]
+                    for i in range(n_obs):
+                        pred = _sabr_eval_point_c(F, K_arr[i], T, cur_al, beta, cur_rh, cur_nu, shift, is_normal)
+                        r_buf[i] = weights[i] * (pred - vols[i]) * inv_vscale
+                    if fabs(cost - cost_new) <= 1e-15 * fmax(1.0, cost) or max_step < 1e-11:
+                        cost = cost_new
+                        converged = True
+                    else:
+                        cost = cost_new
+                        lam_lm = fmax(1e-7, lam_lm * 0.3)
+                    break
+                lam_lm = fmin(1e9, lam_lm * 5.0)
+                if max_step < 1e-12:
+                    converged = True
+                    break
+            if converged:
+                break
+
+        if anchor_atm:
+            cur_rh = p[0]; cur_nu = p[1]
+            cur_al = sabr_shifted_alpha_from_atm_vol(F, T, atm_target, beta, cur_rh, cur_nu, shift, is_normal)
+        else:
+            cur_al = p[0]; cur_rh = p[1]; cur_nu = p[2]
+
+    if n_obs > 256:
+        free(r_buf); free(J_buf)
+    return (cur_al, cur_rh, cur_nu, cost, converged)
+

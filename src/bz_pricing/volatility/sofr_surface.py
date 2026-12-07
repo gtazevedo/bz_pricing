@@ -9,10 +9,14 @@ from bz_pricing.core.curves import Curve
 from bz_pricing.core.options_core import (
     bachelier_price_greeks as _cy_bachelier,
     price_bachelier_batch as _cy_bachelier_batch,
+    price_bachelier_only_batch as _cy_bachelier_only_batch,
+    price_black76_only_batch as _cy_black76_only_batch,
     sabr_shifted_alpha_from_atm_vol as _cy_sabr_shifted_alpha,
     sabr_shifted_eval_vec as _cy_sabr_shifted_vec,
+    sabr_shifted_fit_c as _cy_sabr_shifted_fit_c,
     sabr_shifted_implied_vol as _cy_sabr_shifted_vol,
     sofr_caplet_effective_time as _cy_sofr_eff_time,
+    strip_bachelier_caplet_vols_c as _cy_strip_bachelier_caplet_vols,
 )
 from bz_pricing.core.parallel import mp_pandas_obj, resolve_num_threads
 from bz_pricing.volatility._vol_utils import _normalize_vol_type, monotone_cubic_interp
@@ -47,6 +51,24 @@ class ShiftedSABRSlice:
         self.vol_type = _normalize_vol_type(vol_type)
         self.atm_vol = float(atm_vol) if atm_vol is not None else None
         self.wing_anchors: Optional[Tuple[float, float]] = None
+        self._wing_slope_cache: Optional[Tuple[float, float, float, float]] = None
+
+    def _get_wing_slope_params(self) -> Tuple[float, float, float, float]:
+        if self._wing_slope_cache is not None:
+            return self._wing_slope_cache
+        assert self.wing_anchors is not None
+        sp_lo, sp_hi = self.wing_anchors
+        k_lo = self.F + sp_lo
+        k_hi = self.F + sp_hi
+        eps = 1e-4
+        v_lo = float(self._raw_implied_vol(k_lo))
+        v_lo_in = float(self._raw_implied_vol(k_lo + eps))
+        sl_l = max(0.0, (v_lo - v_lo_in) / eps)
+        v_hi = float(self._raw_implied_vol(k_hi))
+        v_hi_in = float(self._raw_implied_vol(k_hi - eps))
+        sl_r = max(0.0, (v_hi - v_hi_in) / eps)
+        self._wing_slope_cache = (v_lo, sl_l, v_hi, sl_r)
+        return self._wing_slope_cache
 
     def _raw_implied_vol(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
         is_norm = self.vol_type == "normal"
@@ -82,44 +104,58 @@ class ShiftedSABRSlice:
         sp_lo, sp_hi = self.wing_anchors
         k_lo = self.F + sp_lo
         k_hi = self.F + sp_hi
-        scalar = np.isscalar(K)
-        k_arr = np.atleast_1d(np.asarray(K, dtype=np.float64))
+        v_lo, sl_l, v_hi, sl_r = self._get_wing_slope_params()
+        if np.isscalar(K):
+            kf = float(K)
+            if kf < k_lo:
+                return max(1e-8, v_lo + sl_l * (k_lo - kf))
+            if kf > k_hi:
+                return max(1e-8, v_hi + sl_r * (kf - k_hi))
+            return float(self._raw_implied_vol(kf))
+        k_arr = np.asarray(K, dtype=np.float64)
         out = np.asarray(self._raw_implied_vol(k_arr), dtype=np.float64).copy()
-        eps = 1e-4
-        if np.any(k_arr < k_lo):
-            v_lo = float(self._raw_implied_vol(k_lo))
-            v_lo_in = float(self._raw_implied_vol(k_lo + eps))
-            sl_l = max(0.0, (v_lo - v_lo_in) / eps)
-            m_l = k_arr < k_lo
+        m_l = k_arr < k_lo
+        if np.any(m_l):
             out[m_l] = np.maximum(1e-8, v_lo + sl_l * (k_lo - k_arr[m_l]))
-        if np.any(k_arr > k_hi):
-            v_hi = float(self._raw_implied_vol(k_hi))
-            v_hi_in = float(self._raw_implied_vol(k_hi - eps))
-            sl_r = max(0.0, (v_hi - v_hi_in) / eps)
-            m_r = k_arr > k_hi
+        m_r = k_arr > k_hi
+        if np.any(m_r):
             out[m_r] = np.maximum(1e-8, v_hi + sl_r * (k_arr[m_r] - k_hi))
-        return float(out[0]) if scalar else out
+        return out
+
+    def _call_prices_for_wing_scan(self, k_pts: np.ndarray, vols: np.ndarray, df: float) -> np.ndarray:
+        n_pts = len(k_pts)
+        is_c = np.ones(n_pts, dtype=np.int32)
+        t_arr = np.full(n_pts, self.T, dtype=np.float64)
+        ones_s = np.ones(n_pts, dtype=np.float64)
+        if self.vol_type == "normal":
+            return _cy_bachelier_only_batch(
+                is_c, np.full(n_pts, self.F, dtype=np.float64),
+                np.ascontiguousarray(k_pts, dtype=np.float64),
+                np.full(n_pts, float(df), dtype=np.float64), t_arr,
+                np.ascontiguousarray(vols, dtype=np.float64), ones_s,
+            )
+        r_eff = -math.log(max(1e-12, float(df))) / max(1e-8, self.T)
+        return _cy_black76_only_batch(
+            is_c, np.full(n_pts, max(1e-8, self.F + self.shift), dtype=np.float64),
+            np.ascontiguousarray(np.maximum(1e-8, k_pts + self.shift), dtype=np.float64),
+            np.full(n_pts, r_eff, dtype=np.float64), t_arr,
+            np.ascontiguousarray(vols, dtype=np.float64), ones_s,
+        )
 
     def adjust_wings(self, max_spread_bps: float = 250.0, df: float = 1.0) -> "ShiftedSABRSlice":
         """Amortece asas extremas do Shifted-SABR para eliminar convexidade borboleta negativa."""
         max_sp = float(max_spread_bps) * 1e-4
         sp_l = np.linspace(-max_sp, -0.001, 21)
         sp_r = np.linspace(0.001, max_sp, 21)
-        sp_lo = -max_sp
-        sp_hi = max_sp
+        if self.vol_type != "normal":
+            min_allowed = -(self.F + self.shift) + 1e-5
+            sp_l = np.linspace(max(min_allowed, -max_sp), -0.001, 21)
+        sp_lo = float(sp_l[0]) if len(sp_l) > 0 else -max_sp
+        sp_hi = float(sp_r[-1]) if len(sp_r) > 0 else max_sp
         if len(sp_l) >= 3:
             k_l = self.F + sp_l
             v_l = np.asarray(self._raw_implied_vol(k_l), dtype=np.float64)
-            n_l = len(sp_l)
-            c_l = _cy_bachelier_batch(
-                np.ones(n_l, dtype=np.int32),
-                np.full(n_l, self.F, dtype=np.float64),
-                k_l,
-                np.full(n_l, float(df), dtype=np.float64),
-                np.full(n_l, self.T, dtype=np.float64),
-                v_l,
-                np.ones(n_l, dtype=np.float64),
-            )[0]
+            c_l = self._call_prices_for_wing_scan(k_l, v_l, df)
             d2_l = np.diff(c_l, 2)
             for idx_i in range(len(d2_l) - 1, -1, -1):
                 if d2_l[idx_i] < -1e-10:
@@ -128,16 +164,7 @@ class ShiftedSABRSlice:
         if len(sp_r) >= 3:
             k_r = self.F + sp_r
             v_r = np.asarray(self._raw_implied_vol(k_r), dtype=np.float64)
-            n_r = len(sp_r)
-            c_r = _cy_bachelier_batch(
-                np.ones(n_r, dtype=np.int32),
-                np.full(n_r, self.F, dtype=np.float64),
-                k_r,
-                np.full(n_r, float(df), dtype=np.float64),
-                np.full(n_r, self.T, dtype=np.float64),
-                v_r,
-                np.ones(n_r, dtype=np.float64),
-            )[0]
+            c_r = self._call_prices_for_wing_scan(k_r, v_r, df)
             d2_r = np.diff(c_r, 2)
             for idx_i in range(len(d2_r)):
                 if d2_r[idx_i] < -1e-10:
@@ -169,7 +196,7 @@ class ShiftedSABRSlice:
         return self.implied_vol(self.F + strike_spread)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        out = {
             "kind": "ShiftedSABRSlice",
             "alpha": self.alpha,
             "beta": self.beta,
@@ -181,10 +208,13 @@ class ShiftedSABRSlice:
             "vol_type": self.vol_type,
             "atm_vol": self.atm_vol,
         }
+        if self.wing_anchors is not None:
+            out["wing_anchors"] = [self.wing_anchors[0], self.wing_anchors[1]]
+        return out
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ShiftedSABRSlice":
-        return cls(
+        sl = cls(
             alpha=float(data["alpha"]),
             beta=float(data["beta"]),
             rho=float(data["rho"]),
@@ -195,6 +225,35 @@ class ShiftedSABRSlice:
             vol_type=str(data.get("vol_type", "normal")),
             atm_vol=float(data["atm_vol"]) if data.get("atm_vol") is not None else None,
         )
+        wa = data.get("wing_anchors")
+        if wa is not None:
+            sl.wing_anchors = (float(wa[0]), float(wa[1]))
+        return sl
+
+    @staticmethod
+    def _unpack_init_params(
+        init_params: Any, default_alpha: float, default_rho: float = 0.0, default_nu: float = 0.35
+    ) -> Tuple[float, float, float]:
+        if init_params is None:
+            return default_alpha, default_rho, default_nu
+        if isinstance(init_params, dict):
+            return (
+                float(init_params.get("alpha", default_alpha)),
+                float(init_params.get("rho", default_rho)),
+                float(init_params.get("nu", default_nu)),
+            )
+        if hasattr(init_params, "rho") and hasattr(init_params, "nu"):
+            return (
+                float(getattr(init_params, "alpha", default_alpha)),
+                float(init_params.rho),
+                float(init_params.nu),
+            )
+        seq = list(init_params)
+        if len(seq) == 2:
+            return default_alpha, float(seq[0]), float(seq[1])
+        if len(seq) >= 3:
+            return float(seq[0]), float(seq[1]), float(seq[2])
+        return default_alpha, default_rho, default_nu
 
     @classmethod
     def fit(
@@ -209,10 +268,11 @@ class ShiftedSABRSlice:
         vol_type: str = "normal",
         anchor_atm: bool = True,
         atm_vol: Optional[float] = None,
+        init_params: Optional[Any] = None,
     ) -> "ShiftedSABRSlice":
         """
-        Calibra `(alpha, rho, nu)` para o modelo Shifted-SABR com `beta` e `shift` fixos
-        e ancoragem opcional exata na volatilidade ATM.
+        Calibra `(alpha, rho, nu)` para o modelo Shifted-SABR com `beta` e `shift` fixos,
+        suporte a `warm-start` via `init_params` e ancoragem opcional exata na volatilidade ATM.
         """
         vt = _normalize_vol_type(vol_type)
         is_norm = vt == "normal"
@@ -220,8 +280,8 @@ class ShiftedSABRSlice:
         shift_val = float(shift)
         fwd = float(F)
         t_val = max(1e-6, float(T))
-        k_np = np.asarray(K_arr, dtype=np.float64)
-        v_np = np.asarray(vols, dtype=np.float64)
+        k_np = np.ascontiguousarray(K_arr, dtype=np.float64)
+        v_np = np.ascontiguousarray(vols, dtype=np.float64)
         if len(k_np) == 0 or len(k_np) != len(v_np):
             raise ValueError("K_arr e vols devem ser não vazios e possuir o mesmo comprimento.")
 
@@ -240,6 +300,13 @@ class ShiftedSABRSlice:
             wt = np.sqrt(w_raw / w_mean) if w_mean > 0.0 else np.ones_like(k_np)
 
         v_scale = max(1e-8, float(np.median(v_np)))
+        f_s = max(1e-8, fwd + shift_val)
+        alpha0 = (v_scale / (f_s ** beta_val)) if is_norm else (v_scale * (f_s ** (1.0 - beta_val)))
+        lb_a = max(1e-10, alpha0 * 1e-4)
+        ub_a = max(10.0, alpha0 * 50.0)
+        init_al, init_rh, init_nu = cls._unpack_init_params(
+            init_params, min(ub_a * 0.95, max(lb_a * 1.05, alpha0)), 0.0, 0.35
+        )
         use_anchor = bool(anchor_atm or (atm_vol is not None))
 
         if use_anchor:
@@ -254,42 +321,52 @@ class ShiftedSABRSlice:
                 else:
                     atm_target = float(vs_u[int(np.argmin(np.abs(ks_u - fwd)))])
 
-            def _res_anchored(params):
-                rh, nu = float(params[0]), float(params[1])
-                al = _cy_sabr_shifted_alpha(fwd, t_val, atm_target, beta_val, rh, nu, shift_val, is_norm)
-                pred = _cy_sabr_shifted_vec(fwd, k_np, t_val, al, beta_val, rh, nu, shift_val, is_norm)
+            al, rh, nu, _, conv = _cy_sabr_shifted_fit_c(
+                fwd, k_np, v_np, wt, t_val, beta_val, shift_val, is_norm,
+                True, atm_target, init_al, init_rh, init_nu, lb_a, ub_a, 80,
+            )
+            if not conv:
+                def _res_anchored(params):
+                    rh_c, nu_c = float(params[0]), float(params[1])
+                    al_c = _cy_sabr_shifted_alpha(fwd, t_val, atm_target, beta_val, rh_c, nu_c, shift_val, is_norm)
+                    pred = _cy_sabr_shifted_vec(fwd, k_np, t_val, al_c, beta_val, rh_c, nu_c, shift_val, is_norm)
+                    return wt * (pred - v_np) / v_scale
+
+                res = least_squares(
+                    _res_anchored,
+                    np.array([min(0.998, max(-0.998, rh)), min(9.99, max(1e-4, nu))], dtype=np.float64),
+                    bounds=(np.array([-0.999, 1e-4]), np.array([0.999, 10.0])),
+                    x_scale="jac",
+                    max_nfev=1500,
+                )
+                rh, nu = float(res.x[0]), float(res.x[1])
+                al = float(_cy_sabr_shifted_alpha(fwd, t_val, atm_target, beta_val, rh, nu, shift_val, is_norm))
+            return cls(al, beta_val, rh, nu, fwd, t_val, shift=shift_val, vol_type=vt, atm_vol=atm_target)
+
+        al, rh, nu, _, conv = _cy_sabr_shifted_fit_c(
+            fwd, k_np, v_np, wt, t_val, beta_val, shift_val, is_norm,
+            False, 0.0, init_al, init_rh, init_nu, lb_a, ub_a, 80,
+        )
+        if not conv:
+            x0 = np.array([
+                min(ub_a * 0.99, max(lb_a * 1.01, al)),
+                min(0.998, max(-0.998, rh)),
+                min(9.99, max(1e-4, nu)),
+            ], dtype=np.float64)
+
+            def _res(params):
+                al_c, rh_c, nu_c = float(params[0]), float(params[1]), float(params[2])
+                pred = _cy_sabr_shifted_vec(fwd, k_np, t_val, al_c, beta_val, rh_c, nu_c, shift_val, is_norm)
                 return wt * (pred - v_np) / v_scale
 
             res = least_squares(
-                _res_anchored,
-                np.array([0.0, 0.35], dtype=np.float64),
-                bounds=(np.array([-0.999, 1e-4]), np.array([0.999, 10.0])),
+                _res,
+                x0,
+                bounds=(np.array([lb_a, -0.999, 1e-4]), np.array([ub_a, 0.999, 10.0])),
                 x_scale="jac",
                 max_nfev=1500,
             )
-            rh, nu = float(res.x[0]), float(res.x[1])
-            al = float(_cy_sabr_shifted_alpha(fwd, t_val, atm_target, beta_val, rh, nu, shift_val, is_norm))
-            return cls(al, beta_val, rh, nu, fwd, t_val, shift=shift_val, vol_type=vt, atm_vol=atm_target)
-
-        f_s = max(1e-8, fwd + shift_val)
-        alpha0 = (v_scale / (f_s ** beta_val)) if is_norm else (v_scale * (f_s ** (1.0 - beta_val)))
-        lb_a = max(1e-10, alpha0 * 1e-4)
-        ub_a = max(10.0, alpha0 * 50.0)
-        x0 = np.array([min(ub_a * 0.95, max(lb_a * 1.05, alpha0)), 0.0, 0.35], dtype=np.float64)
-
-        def _res(params):
-            al, rh, nu = float(params[0]), float(params[1]), float(params[2])
-            pred = _cy_sabr_shifted_vec(fwd, k_np, t_val, al, beta_val, rh, nu, shift_val, is_norm)
-            return wt * (pred - v_np) / v_scale
-
-        res = least_squares(
-            _res,
-            x0,
-            bounds=(np.array([lb_a, -0.999, 1e-4]), np.array([ub_a, 0.999, 10.0])),
-            x_scale="jac",
-            max_nfev=1500,
-        )
-        al, rh, nu = [float(v) for v in res.x]
+            al, rh, nu = [float(v) for v in res.x]
         return cls(al, beta_val, rh, nu, fwd, t_val, shift=shift_val, vol_type=vt)
 
 
@@ -390,69 +467,40 @@ def _strip_bucket_vols(
     vols_mat: np.ndarray,
     sched: Dict[str, np.ndarray],
 ) -> Tuple[Dict[float, np.ndarray], Dict[float, float], Dict[float, float]]:
-    """Executa o stripping bucket a bucket usando `price_bachelier_batch` em Cython."""
-    t_end = sched["t_end"]
-    fwd = sched["fwd"]
-    scale = sched["scale"]
-    t_eff = sched["t_eff"]
-
+    """Executa o stripping bucket a bucket via Newton-Raphson analítico em Cython (`nogil`)."""
+    mats_arr = np.ascontiguousarray(mats, dtype=np.float64)
+    sp_arr = np.ascontiguousarray(spreads, dtype=np.float64)
+    v_mat_c = np.ascontiguousarray(vols_mat, dtype=np.float64)
+    out_vols, rep_t, rep_fwd, rep_teff, err_m, err_s = _cy_strip_bachelier_caplet_vols(
+        mats_arr,
+        sp_arr,
+        v_mat_c,
+        np.ascontiguousarray(sched["t_end"], dtype=np.float64),
+        np.ascontiguousarray(sched["fwd"], dtype=np.float64),
+        np.ascontiguousarray(sched["scale"], dtype=np.float64),
+        np.ascontiguousarray(sched["t_eff"], dtype=np.float64),
+        1e-11,
+    )
+    if err_m >= 0:
+        if err_s == -2:
+            raise ValueError(f"Bucket vazio até a maturidade {mats[err_m]}.")
+        raise ValueError(
+            f"Arbitragem de calendário na cotação do Cap em T={mats[err_m]}, spread={float(sp_arr[err_s])}: "
+            "valor incremental abaixo do intrínseco."
+        )
     stripped_by_bucket: Dict[float, np.ndarray] = {}
     fwd_by_bucket: Dict[float, float] = {}
     teff_by_bucket: Dict[float, float] = {}
-    cum_pv = np.zeros(len(spreads), dtype=np.float64)
-    prev_mat = 0.0
-
-    for m_idx, mat_t in enumerate(mats):
-        b_mask = (t_end > prev_mat + 1e-9) & (t_end <= mat_t + 1e-9)
-        a_mask = t_end <= mat_t + 1e-9
-        if not np.any(b_mask):
-            raise ValueError(f"Bucket vazio até a maturidade {mat_t}.")
-
-        f_all, s_all, te_all = fwd[a_mask], scale[a_mask], t_eff[a_mask]
-        f_b, s_b, te_b = fwd[b_mask], scale[b_mask], t_eff[b_mask]
-        ic_all = np.ones(len(f_all), dtype=np.int32)
-        ones_all = np.ones(len(f_all), dtype=np.float64)
-        ic_b = np.ones(len(f_b), dtype=np.int32)
-        ones_b = np.ones(len(f_b), dtype=np.float64)
-        v_flat_buf = np.empty(len(f_all), dtype=np.float64)
-        v_cand_buf = np.empty(len(f_b), dtype=np.float64)
-
-        bucket_vols = np.empty(len(spreads), dtype=np.float64)
-        for s_idx, sp in enumerate(spreads):
-            k_all = f_all + float(sp)
-            v_flat_buf.fill(float(vols_mat[m_idx, s_idx]))
-            cap_mkt = float(np.sum(_cy_bachelier_batch(ic_all, f_all, k_all, ones_all, te_all, v_flat_buf, s_all)[0]))
-            target_bucket = cap_mkt - float(cum_pv[s_idx])
-            k_b = f_b + float(sp)
-
-            def _bucket_err(sig_cand: float) -> float:
-                v_cand_buf.fill(float(sig_cand))
-                val = float(np.sum(_cy_bachelier_batch(ic_b, f_b, k_b, ones_b, te_b, v_cand_buf, s_b)[0]))
-                return val - target_bucket
-
-            if target_bucket <= 0.0 or _bucket_err(1e-6) >= 0.0:
-                raise ValueError(
-                    f"Arbitragem de calendário na cotação do Cap em T={mat_t}, spread={sp}: valor incremental abaixo do intrínseco."
-                )
-            v_guess = max(2e-5, float(vols_mat[m_idx, s_idx]))
-            lo_b = max(1e-6, 0.25 * v_guess)
-            hi_b = min(0.50, max(v_guess * 2.5, v_guess + 0.02))
-            if _bucket_err(lo_b) * _bucket_err(hi_b) > 0.0:
-                lo_b, hi_b = 1e-6, 0.50
-            bucket_vols[s_idx] = float(brentq(_bucket_err, lo_b, hi_b, xtol=1e-11))
-            cum_pv[s_idx] += target_bucket
-
-        rep_t = float(t_end[b_mask][-1])
-        stripped_by_bucket[rep_t] = bucket_vols
-        fwd_by_bucket[rep_t] = float(f_b[-1])
-        teff_by_bucket[rep_t] = float(te_b[-1])
-        prev_mat = mat_t
-
+    for m_idx in range(len(mats)):
+        rt = float(rep_t[m_idx])
+        stripped_by_bucket[rt] = out_vols[m_idx].copy()
+        fwd_by_bucket[rt] = float(rep_fwd[m_idx])
+        teff_by_bucket[rt] = float(rep_teff[m_idx])
     return stripped_by_bucket, fwd_by_bucket, teff_by_bucket
 
 
 def _fit_sabr_caplet_molecule(
-    items: Sequence[Tuple[float, np.ndarray, float, float, Optional[float]]],
+    items: Sequence[Tuple[float, np.ndarray, float, float, Optional[float], Optional[Any]]],
     spreads: np.ndarray,
     beta: float,
     shift: float,
@@ -460,7 +508,9 @@ def _fit_sabr_caplet_molecule(
 ) -> List[Tuple[float, ShiftedSABRSlice]]:
     """Calibra uma molécula de vencimentos de caplets SOFR com Shifted-SABR."""
     out: List[Tuple[float, ShiftedSABRSlice]] = []
-    for rep_t, b_vols, f_rep, t_eff_rep, atm_v in items:
+    prev_sl: Optional[ShiftedSABRSlice] = None
+    for rep_t, b_vols, f_rep, t_eff_rep, atm_v, ws in items:
+        init_use = ws if ws is not None else prev_sl
         sl = ShiftedSABRSlice.fit(
             F=f_rep,
             K_arr=f_rep + spreads,
@@ -471,13 +521,15 @@ def _fit_sabr_caplet_molecule(
             vol_type="normal",
             anchor_atm=anchor_atm,
             atm_vol=atm_v,
+            init_params=init_use,
         )
         out.append((rep_t, sl))
+        prev_sl = sl
     return out
 
 
 def _fit_sabr_swaption_molecule(
-    items: Sequence[Tuple[float, float, float, np.ndarray, Optional[float]]],
+    items: Sequence[Tuple[float, float, float, np.ndarray, Optional[float], Optional[Any]]],
     spreads: np.ndarray,
     beta: float,
     shift: float,
@@ -485,7 +537,9 @@ def _fit_sabr_swaption_molecule(
 ) -> List[Tuple[Tuple[float, float], ShiftedSABRSlice]]:
     """Calibra uma molécula `(expiry, tenor)` do cubo de swaptions SOFR com Shifted-SABR."""
     out: List[Tuple[Tuple[float, float], ShiftedSABRSlice]] = []
-    for e, tn, f_swp, vols_ij, atm_v in items:
+    prev_sl: Optional[ShiftedSABRSlice] = None
+    for e, tn, f_swp, vols_ij, atm_v, ws in items:
+        init_use = ws if ws is not None else prev_sl
         sl = ShiftedSABRSlice.fit(
             F=f_swp,
             K_arr=f_swp + spreads,
@@ -496,8 +550,10 @@ def _fit_sabr_swaption_molecule(
             vol_type="normal",
             anchor_atm=anchor_atm,
             atm_vol=atm_v,
+            init_params=init_use,
         )
         out.append(((e, tn), sl))
+        prev_sl = sl
     return out
 
 
@@ -561,14 +617,15 @@ class SOFRCapletVolSurface:
         mean_reversion: float = 0.0,
         include_first_period: Optional[bool] = None,
         anchor_atm: bool = True,
+        warm_start: Optional[Any] = None,
         n_jobs: int = 1,
         mp_batches: int = 1,
-        backend: str = "process",
+        backend: str = "thread",
     ) -> "SOFRCapletVolSurface":
         """
         Constrói a superfície de caplets por stripping exato de cotações flat de Caps SOFR
         (matriz `maturidades x spreads`) seguido de ajuste Shifted-SABR por vencimento
-        (com paralelismo opcional entre fatias via `n_jobs`).
+        (com suporte a `warm_start` do dia anterior e paralelismo via `n_jobs`).
         """
         mats = sorted([float(m) for m in cap_maturities_years])
         spreads = np.asarray(strike_spreads, dtype=np.float64)
@@ -586,6 +643,16 @@ class SOFRCapletVolSurface:
         sched = _build_caplet_schedule(mats[-1], discount_curve, delta, basis, in_arrears, mean_reversion, t_first)
         stripped_by_bucket, fwd_by_bucket, teff_by_bucket = _strip_bucket_vols(mats, spreads, vols_mat, sched)
 
+        ws_map = warm_start.slices if isinstance(warm_start, SOFRCapletVolSurface) else (warm_start if isinstance(warm_start, dict) else None)
+
+        def _find_caplet_ws(rep_t_val: float) -> Optional[Any]:
+            if not ws_map:
+                return None
+            if rep_t_val in ws_map:
+                return ws_map[rep_t_val]
+            nearest_k = min(ws_map.keys(), key=lambda k: abs(float(k) - rep_t_val))
+            return ws_map[nearest_k]
+
         atm_idx = int(np.argmin(np.abs(spreads)))
         has_atm = abs(spreads[atm_idx]) < 1e-12
         items = [
@@ -595,6 +662,7 @@ class SOFRCapletVolSurface:
                 fwd_by_bucket[rep_t],
                 teff_by_bucket[rep_t],
                 float(b_vols[atm_idx]) if has_atm else None,
+                _find_caplet_ws(rep_t),
             )
             for rep_t, b_vols in stripped_by_bucket.items()
         ]
@@ -755,14 +823,15 @@ class SOFRSwaptionVolCube:
         shift: float = 0.0,
         anchor_atm: bool = True,
         day_count_basis: float = 365.0,
+        warm_start: Optional[Any] = None,
         n_jobs: int = 1,
         mp_batches: int = 1,
-        backend: str = "process",
+        backend: str = "thread",
     ) -> "SOFRSwaptionVolCube":
         """
         Calibra o cubo 3D a partir de tensor `(n_expiries, n_tenors, n_spreads)`
         de volatilidades normais e matriz `(n_expiries, n_tenors)` de taxas forward swap,
-        com suporte opcional a calibração paralela das fatias via `n_jobs`.
+        com suporte a `warm_start` e calibração paralela das fatias via `n_jobs`.
         """
         exps = [float(e) for e in expiries]
         tens = [float(t) for t in tenors]
@@ -775,6 +844,17 @@ class SOFRSwaptionVolCube:
         if fwd_mat.shape != (len(exps), len(tens)):
             raise ValueError("forward_swap_rates deve possuir shape (len(expiries), len(tenors)).")
 
+        ws_grid = warm_start.grid if isinstance(warm_start, SOFRSwaptionVolCube) else (warm_start if isinstance(warm_start, dict) else None)
+
+        def _find_cube_ws(e_val: float, t_val: float) -> Optional[Any]:
+            if not ws_grid:
+                return None
+            key = (e_val, t_val)
+            if key in ws_grid:
+                return ws_grid[key]
+            nearest_k = min(ws_grid.keys(), key=lambda kt: abs(kt[0] - e_val) + abs(kt[1] - t_val))
+            return ws_grid[nearest_k]
+
         atm_idx = int(np.argmin(np.abs(spreads)))
         has_atm = abs(spreads[atm_idx]) < 1e-12
         items = [
@@ -784,6 +864,7 @@ class SOFRSwaptionVolCube:
                 float(fwd_mat[i, j]),
                 cube_arr[i, j, :],
                 float(cube_arr[i, j, atm_idx]) if has_atm else None,
+                _find_cube_ws(e, tn),
             )
             for i, e in enumerate(exps)
             for j, tn in enumerate(tens)
@@ -839,11 +920,11 @@ class SOFRSwaptionVolCube:
         else:
             raise ValueError("Informe 'strike_spread' ou ('strike', 'forward') para consultar o cubo.")
 
-        vols_by_tenor = [self._vol_for_tenor(e_q, tn, sp) for tn in self.tenors]
         if len(self.tenors) == 1 or t_q <= self.tenors[0]:
-            return float(vols_by_tenor[0])
+            return float(self._vol_for_tenor(e_q, self.tenors[0], sp))
         if t_q >= self.tenors[-1]:
-            return float(vols_by_tenor[-1])
+            return float(self._vol_for_tenor(e_q, self.tenors[-1], sp))
+        vols_by_tenor = [self._vol_for_tenor(e_q, tn, sp) for tn in self.tenors]
         if len(self.tenors) >= 3:
             return max(1e-8, float(monotone_cubic_interp(self.tenors, vols_by_tenor, t_q)))
         return max(1e-8, float(np.interp(t_q, self.tenors, vols_by_tenor)))

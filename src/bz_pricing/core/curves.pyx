@@ -1045,6 +1045,8 @@ cdef class NelsonSiegelCurve(Curve):
         day_count_basis: float = 365.0,
         compounding="continuous",
         freq: int = 1,
+        initial_guess=None,
+        bounds=(0.05, 15.0),
     ):
         """Ajusta os parâmetros de Nelson-Siegel por projeção de variáveis sobre vértices de mercado."""
         from scipy.optimize import minimize_scalar
@@ -1057,7 +1059,20 @@ cdef class NelsonSiegelCurve(Curve):
             err = X @ betas - z_targets
             return float(np.dot(err, err))
 
-        best_res = minimize_scalar(_loss, bounds=(0.05, 15.0), method="bounded")
+        b_lo, b_hi = float(bounds[0]), float(bounds[1])
+        best_res = None
+        if initial_guess is not None:
+            lam_ws = float(initial_guess[3] if hasattr(initial_guess, "__len__") else getattr(initial_guess, "_lambda1", initial_guess))
+            w_lo = max(b_lo, min(b_hi * 0.99, 0.5 * lam_ws))
+            w_hi = min(b_hi, max(w_lo + 1e-3, 2.0 * lam_ws))
+            local_res = minimize_scalar(_loss, bounds=(w_lo, w_hi), method="bounded", options={"xatol": 1e-6})
+            best_res = local_res
+            if float(local_res.fun) > 1e-10 and (abs(float(local_res.x) - w_lo) < 1e-3 or abs(float(local_res.x) - w_hi) < 1e-3):
+                full_res = minimize_scalar(_loss, bounds=(b_lo, b_hi), method="bounded")
+                if float(full_res.fun) < float(best_res.fun):
+                    best_res = full_res
+        if best_res is None:
+            best_res = minimize_scalar(_loss, bounds=(b_lo, b_hi), method="bounded")
         lam_opt = float(best_res.x)
         X_opt = _design_matrix_ns_sv(taus, lam_opt)
         betas, _, _, _ = np.linalg.lstsq(X_opt, z_targets, rcond=None)
@@ -1182,6 +1197,8 @@ cdef class SvenssonCurve(Curve):
         day_count_basis: float = 365.0,
         compounding="continuous",
         freq: int = 1,
+        initial_guess=None,
+        early_stop_cost: float = 1e-12,
     ):
         """Ajusta os seis parâmetros de Svensson por projeção de variáveis com múltiplos chutes iniciais."""
         from scipy.optimize import least_squares
@@ -1193,12 +1210,25 @@ cdef class SvenssonCurve(Curve):
             betas, _, _, _ = np.linalg.lstsq(X, z_targets, rcond=None)
             return X @ betas - z_targets
 
-        starts = [(0.7, 2.5), (1.5, 5.0), (0.3, 1.5), (2.0, 8.0)]
+        starts = []
+        if initial_guess is not None:
+            if hasattr(initial_guess, "_lambda1") and hasattr(initial_guess, "_lambda2"):
+                starts.append((float(initial_guess._lambda1), float(initial_guess._lambda2)))
+            elif hasattr(initial_guess, "__len__") and len(initial_guess) == 2:
+                starts.append((float(initial_guess[0]), float(initial_guess[1])))
+            elif hasattr(initial_guess, "__len__") and len(initial_guess) >= 6:
+                starts.append((float(initial_guess[4]), float(initial_guess[5])))
+        starts.extend([(0.7, 2.5), (1.5, 5.0), (0.3, 1.5), (2.0, 8.0)])
+
         best_res = None
         for l1_0, l2_0 in starts:
-            cur = least_squares(_res, [l1_0, l2_0], bounds=([0.05, 0.05], [15.0, 20.0]), max_nfev=300)
+            l1_c = min(14.99, max(0.051, float(l1_0)))
+            l2_c = min(19.99, max(0.051, float(l2_0)))
+            cur = least_squares(_res, [l1_c, l2_c], bounds=([0.05, 0.05], [15.0, 20.0]), max_nfev=300)
             if best_res is None or cur.cost < best_res.cost:
                 best_res = cur
+            if float(cur.cost) <= float(early_stop_cost):
+                break
 
         lam1_opt, lam2_opt = float(best_res.x[0]), float(best_res.x[1])
         X_opt = _design_matrix_ns_sv(taus, lam1_opt, lam2_opt)

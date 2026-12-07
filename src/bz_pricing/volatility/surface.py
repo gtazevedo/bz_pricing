@@ -19,7 +19,9 @@ from bz_pricing.core.options_core import (
     sabr_eval_vec as _cy_sabr_eval_vec,
     sabr_implied_vol as _cy_sabr_vol,
     sabr_normal_implied_vol as _cy_sabr_normal_vol,
+    sabr_shifted_fit_c as _cy_sabr_shifted_fit_c,
     svi_eval_vec as _cy_svi_eval_vec,
+    svi_residuals_c as _cy_svi_residuals_c,
     svi_total_variance as _cy_svi_total_var,
 )
 from bz_pricing.volatility._vol_utils import (
@@ -46,24 +48,21 @@ def _svi_residual_vector(
     vt: str,
 ) -> np.ndarray:
     """Calcula resíduos ponderados da fatia SVI com penalizações de não arbitragem estática."""
-    w_pred = _cy_svi_eval_vec(k_np, a, b, rho, m, sig)
-    min_w = a + b * sig * math.sqrt(max(1e-8, 1.0 - rho * rho))
-    pen_w = max(0.0, 1e-16 - min_w) / w_mean * 100.0
-    if vt == "lognormal":
-        pen_lee = max(0.0, b * (1.0 + abs(rho)) - (2.0 - 1e-6)) * 50.0
-        dk = k_chk - m
-        sq = np.sqrt(dk * dk + sig * sig)
-        w_g = np.maximum(1e-16, a + b * (rho * dk + sq))
-        wp = b * (rho + dk / sq)
-        wpp = (b * sig * sig) / (sq * sq * sq)
-        term1 = (1.0 - (k_chk * wp) / (2.0 * w_g)) ** 2
-        term2 = 0.25 * (wp * wp) * (1.0 / w_g + 0.25)
-        g_k = term1 - term2 + 0.5 * wpp
-        pen_bfly = float(np.sqrt(np.sum(np.maximum(0.0, -g_k) ** 2))) * 25.0
-    else:
-        pen_lee = 0.0
-        pen_bfly = 0.0
-    return np.concatenate([wt * (w_pred - w_target) / w_mean, [pen_w, pen_lee, pen_bfly]])
+    res = _cy_svi_residuals_c(
+        a,
+        b,
+        rho,
+        m,
+        sig,
+        k_np,
+        k_chk,
+        w_target,
+        wt,
+        1.0,
+        vt == "lognormal",
+    )
+    res[:-2] /= w_mean
+    return res
 
 
 class SVISlice:
@@ -214,22 +213,24 @@ class SVISlice:
         vol_type: str = "lognormal",
         anchor_atm: bool = False,
         atm_vol: Optional[float] = None,
+        init_params: Optional[Union["SVISlice", Dict[str, float], Sequence[float]]] = None,
     ) -> "SVISlice":
         """
         Calibra a fatia SVI por mínimos quadrados não lineares adaptados à escala da variância total,
-        com suporte opcional a ancoragem ATM exata (`anchor_atm=True` / `atm_vol`) e volatilidade normal.
+        com suporte opcional a ancoragem ATM exata (`anchor_atm=True` / `atm_vol`), volatilidade normal
+        e warm-start via `init_params`.
         """
         vt = _normalize_vol_type(vol_type)
-        k_np = np.asarray(k_arr, dtype=np.float64)
-        vals = np.asarray(vols_or_w, dtype=np.float64)
+        k_np = np.ascontiguousarray(k_arr, dtype=np.float64)
+        vals = np.ascontiguousarray(vols_or_w, dtype=np.float64)
         t_eff = max(1e-8, float(T))
-        w_target = vals if input_is_total_var else (vals * vals * t_eff)
+        w_target = vals if input_is_total_var else np.ascontiguousarray(vals * vals * t_eff, dtype=np.float64)
         if weights is None:
             wt = np.ones_like(k_np)
         else:
             w_raw = np.maximum(0.0, np.asarray(weights, dtype=np.float64))
             wt_mean = float(np.mean(w_raw)) if len(w_raw) > 0 else 1.0
-            wt = np.sqrt(w_raw / wt_mean) if wt_mean > 0.0 else np.ones_like(k_np)
+            wt = np.ascontiguousarray(np.sqrt(w_raw / wt_mean) if wt_mean > 0.0 else np.ones_like(k_np), dtype=np.float64)
 
         w_mean = max(1e-16, float(np.mean(w_target)))
         w_max = max(1e-16, float(np.max(w_target)))
@@ -243,9 +244,34 @@ class SVISlice:
         m0 = float(k_np[idx_min])
         sig0 = max(1e-5, min(0.5, 0.1 * k_span))
         b0 = max(1e-6, w_span / max(1e-4, 0.5 * k_span))
+        a0 = max(-0.5 * w_max, w_min * 0.6)
+        rho0 = 0.0
 
-        k_chk = np.unique(
-            np.concatenate([np.linspace(min(-0.1, k_min_v * 1.5), max(0.1, k_max_v * 1.5), 41), k_np])
+        if init_params is not None:
+            if isinstance(init_params, SVISlice):
+                a0 = float(init_params.a)
+                b0 = float(init_params.b)
+                rho0 = float(init_params.rho)
+                m0 = float(init_params.m)
+                sig0 = float(init_params.sigma)
+            elif isinstance(init_params, dict):
+                a0 = float(init_params.get("a", a0))
+                b0 = float(init_params.get("b", b0))
+                rho0 = float(init_params.get("rho", rho0))
+                m0 = float(init_params.get("m", m0))
+                sig0 = float(init_params.get("sigma", sig0))
+            else:
+                seq = list(init_params)
+                if len(seq) == 4:
+                    b0, rho0, m0, sig0 = [float(v) for v in seq]
+                elif len(seq) >= 5:
+                    a0, b0, rho0, m0, sig0 = [float(v) for v in seq[:5]]
+
+        k_chk = np.ascontiguousarray(
+            np.unique(
+                np.concatenate([np.linspace(min(-0.1, k_min_v * 1.5), max(0.1, k_max_v * 1.5), 41), k_np])
+            ),
+            dtype=np.float64,
         )
 
         use_anchor = bool(anchor_atm or (atm_vol is not None))
@@ -268,27 +294,27 @@ class SVISlice:
             m_ub = k_max_v + k_span
             sig_ub = max(2.0, 2.0 * k_span)
             x0 = np.clip(
-                np.array([b0, 0.0, m0, sig0], dtype=np.float64),
+                np.array([b0, rho0, m0, sig0], dtype=np.float64),
                 np.array([1e-8, -0.998, m_lb + 1e-6, 1e-6]),
                 np.array([b_ub * 0.99, 0.998, m_ub - 1e-6, sig_ub * 0.99]),
             )
             lb = np.array([1e-8, -0.999, m_lb, 1e-7], dtype=np.float64)
             ub = np.array([b_ub, 0.999, m_ub, sig_ub], dtype=np.float64)
 
+            is_log = vt == "lognormal"
+
             def _res_anchored(params):
-                b, rho, m, sig = params
+                b, rho, m, sig = float(params[0]), float(params[1]), float(params[2]), float(params[3])
                 a = w_atm - b * (-rho * m + math.sqrt(m * m + sig * sig))
-                return _svi_residual_vector(
-                    float(a), float(b), float(rho), float(m), float(sig),
-                    k_np, k_chk, w_target, wt, w_mean, vt,
-                )
+                out_r = _cy_svi_residuals_c(a, b, rho, m, sig, k_np, k_chk, w_target, wt, 1.0, is_log)
+                out_r[:-2] /= w_mean
+                return out_r
 
             res = least_squares(_res_anchored, x0, bounds=(lb, ub), x_scale="jac", max_nfev=2500)
             b, rho, m, sig = [float(v) for v in res.x]
             a = w_atm - b * (-rho * m + math.sqrt(m * m + sig * sig))
             return cls(a, b, rho, m, sig, float(T), vol_type=vt, atm_vol=atm_target)
 
-        a0 = max(-0.5 * w_max, w_min * 0.6)
         m_lb = k_min_v - k_span
         m_ub = k_max_v + k_span
         b_ub = max(5.0, 20.0 * b0)
@@ -296,17 +322,29 @@ class SVISlice:
         lb = np.array([-2.0 * w_max, 1e-8, -0.999, m_lb, 1e-7], dtype=np.float64)
         ub = np.array([2.0 * w_max, b_ub, 0.999, m_ub, sig_ub], dtype=np.float64)
         x0 = np.clip(
-            np.array([a0, b0, 0.0, m0, sig0], dtype=np.float64),
+            np.array([a0, b0, rho0, m0, sig0], dtype=np.float64),
             lb + 1e-9,
             ub - 1e-9,
         )
 
+        is_log = vt == "lognormal"
+
         def _res(params):
-            a, b, rho, m, sig = params
-            return _svi_residual_vector(
-                float(a), float(b), float(rho), float(m), float(sig),
-                k_np, k_chk, w_target, wt, w_mean, vt,
+            out_r = _cy_svi_residuals_c(
+                float(params[0]),
+                float(params[1]),
+                float(params[2]),
+                float(params[3]),
+                float(params[4]),
+                k_np,
+                k_chk,
+                w_target,
+                wt,
+                1.0,
+                is_log,
             )
+            out_r[:-2] /= w_mean
+            return out_r
 
         res = least_squares(_res, x0, bounds=(lb, ub), x_scale="jac", max_nfev=2500)
         a, b, rho, m, sig = [float(v) for v in res.x]
@@ -526,28 +564,54 @@ class SABRSlice:
         vol_type: str = "lognormal",
         anchor_atm: bool = False,
         atm_vol: Optional[float] = None,
+        init_params: Optional[Union["SABRSlice", Dict[str, float], Sequence[float]]] = None,
     ) -> "SABRSlice":
         """
-        Calibra (alpha, rho, nu) com beta fixo sobre um smile lognormal ou normal,
-        com suporte opcional a ancoragem exata da volatilidade ATM via equação cúbica de Hagan.
+        Calibra (alpha, rho, nu) com beta fixo sobre um smile lognormal ou normal em Cython LM,
+        com fallback para `scipy.optimize.least_squares`, suporte opcional a ancoragem ATM
+        via equação cúbica de Hagan e warm-start via `init_params`.
         """
         vt = _normalize_vol_type(vol_type)
         is_norm = vt == "normal"
         beta_val = (0.0 if is_norm else 0.5) if beta is None else float(beta)
-        k_np = np.asarray(K_arr, dtype=np.float64)
-        v_np = np.asarray(vols, dtype=np.float64)
+        k_np = np.ascontiguousarray(K_arr, dtype=np.float64)
+        v_np = np.ascontiguousarray(vols, dtype=np.float64)
         if weights is None:
             wt = np.ones_like(k_np)
         else:
             w_raw = np.maximum(0.0, np.asarray(weights, dtype=np.float64))
             w_mean = float(np.mean(w_raw)) if len(w_raw) > 0 else 1.0
-            wt = np.sqrt(w_raw / w_mean) if w_mean > 0.0 else np.ones_like(k_np)
+            wt = np.ascontiguousarray(np.sqrt(w_raw / w_mean) if w_mean > 0.0 else np.ones_like(k_np), dtype=np.float64)
 
         v_scale = max(1e-8, float(np.median(v_np)))
         fwd = float(F)
         t_val = float(T)
 
+        alpha0 = (
+            max(1e-6, v_scale / max(1e-12, fwd ** beta_val))
+            if is_norm
+            else max(1e-6, v_scale * (fwd ** (1.0 - beta_val)))
+        )
+        rho0 = -0.2
+        nu0 = 0.5
+        if init_params is not None:
+            if isinstance(init_params, SABRSlice):
+                alpha0 = float(init_params.alpha)
+                rho0 = float(init_params.rho)
+                nu0 = float(init_params.nu)
+            elif isinstance(init_params, dict):
+                alpha0 = float(init_params.get("alpha", alpha0))
+                rho0 = float(init_params.get("rho", rho0))
+                nu0 = float(init_params.get("nu", nu0))
+            else:
+                seq = list(init_params)
+                if len(seq) == 2:
+                    rho0, nu0 = float(seq[0]), float(seq[1])
+                elif len(seq) >= 3:
+                    alpha0, rho0, nu0 = float(seq[0]), float(seq[1]), float(seq[2])
+
         use_anchor = bool(anchor_atm or (atm_vol is not None))
+        atm_target = 0.0
         if use_anchor:
             if atm_vol is not None:
                 atm_target = float(atm_vol)
@@ -559,8 +623,43 @@ class SABRSlice:
                     atm_target = monotone_cubic_interp(ks_u, vs_u, fwd)
                 else:
                     atm_target = float(vs_u[int(np.argmin(np.abs(ks_u - fwd)))])
+            if init_params is None:
+                rho0 = -0.1
 
-            x0_a = np.array([-0.1, 0.5], dtype=np.float64)
+        lb_alpha = max(1e-10, alpha0 * 1e-4)
+        ub_alpha = max(10.0, alpha0 * 50.0)
+        al_fit, rh_fit, nu_fit, cost_fit, conv = _cy_sabr_shifted_fit_c(
+            fwd,
+            k_np,
+            v_np,
+            wt,
+            t_val,
+            beta_val,
+            0.0,
+            is_norm,
+            use_anchor,
+            atm_target,
+            alpha0,
+            rho0,
+            nu0,
+            lb_alpha,
+            ub_alpha,
+            80,
+        )
+        if conv or cost_fit < 1e-5:
+            return cls(
+                float(al_fit),
+                beta_val,
+                float(rh_fit),
+                float(nu_fit),
+                fwd,
+                t_val,
+                vol_type=vt,
+                atm_vol=(atm_target if use_anchor else None),
+            )
+
+        if use_anchor:
+            x0_a = np.array([min(0.998, max(-0.998, float(rh_fit))), min(9.99, max(1e-4, float(nu_fit)))], dtype=np.float64)
             lb_a = np.array([-0.999, 1e-4], dtype=np.float64)
             ub_a = np.array([0.999, 10.0], dtype=np.float64)
 
@@ -575,14 +674,7 @@ class SABRSlice:
             al = float(_cy_sabr_alpha_from_atm(fwd, t_val, atm_target, beta_val, rh, nu, is_norm))
             return cls(al, beta_val, rh, nu, fwd, t_val, vol_type=vt, atm_vol=atm_target)
 
-        alpha0 = (
-            max(1e-6, v_scale / max(1e-12, fwd ** beta_val))
-            if is_norm
-            else max(1e-6, v_scale * (fwd ** (1.0 - beta_val)))
-        )
-        lb_alpha = max(1e-10, alpha0 * 1e-4)
-        ub_alpha = max(10.0, alpha0 * 50.0)
-        x0 = np.array([min(ub_alpha * 0.95, max(lb_alpha * 1.05, alpha0)), -0.2, 0.5], dtype=np.float64)
+        x0 = np.array([min(ub_alpha * 0.99, max(lb_alpha * 1.01, float(al_fit))), min(0.998, max(-0.998, float(rh_fit))), min(9.99, max(1e-4, float(nu_fit)))], dtype=np.float64)
         lb = np.array([lb_alpha, -0.999, 1e-4], dtype=np.float64)
         ub = np.array([ub_alpha, 0.999, 10.0], dtype=np.float64)
 
