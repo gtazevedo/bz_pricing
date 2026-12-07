@@ -1275,6 +1275,8 @@ class LognormalMixtureSlice:
         smooth_damping: bool = True,
         use_hazard_damping: bool = False,
         fit_diagnostics: Optional[Dict[str, object]] = None,
+        wing_mode: str = "linear_var",
+        use_wing_extrap: Optional[bool] = None,
     ):
         self.p = np.ascontiguousarray(weights, dtype=np.float64)
         self.xi = np.ascontiguousarray(xis, dtype=np.float64)
@@ -1285,6 +1287,15 @@ class LognormalMixtureSlice:
         if len(self.xi) != self.N or len(self.Sigma) != self.N or self.N < 2:
             raise ValueError("weights, xis e sigmas_total devem possuir o mesmo tamanho (>= 2).")
 
+        wm = str(wing_mode).strip().lower()
+        if wm not in ("none", "linear_var", "exp_quadratic"):
+            raise ValueError(f"wing_mode inválido '{wing_mode}'; use 'none', 'linear_var' ou 'exp_quadratic'.")
+        if use_wing_extrap is False:
+            wm = "none"
+        elif use_wing_extrap is True and wm == "none":
+            wm = "linear_var"
+        self.wing_mode = wm
+
         self.P_survival = float(np.sum(self.p))
         self.Q_default = max(0.0, 1.0 - self.P_survival)
         self.lambda_hazard = -math.log(max(1e-12, self.P_survival)) / self.T if self.Q_default > 1e-12 else 0.0
@@ -1294,6 +1305,7 @@ class LognormalMixtureSlice:
         self.use_hazard_damping = bool(use_hazard_damping)
         self.fit_diagnostics: Dict[str, object] = dict(fit_diagnostics) if fit_diagnostics is not None else {}
         self._wing_cache: Dict[Tuple[float, float, bool], Tuple[float, float, float, float, float, float, float, float]] = {}
+        self._wing_c2_cache: Dict[Tuple[float, float, bool], Tuple[float, Any, float, Any]] = {}
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -1306,6 +1318,7 @@ class LognormalMixtureSlice:
             "k_min_damp": self.k_min_damp,
             "smooth_damping": self.smooth_damping,
             "use_hazard_damping": self.use_hazard_damping,
+            "wing_mode": self.wing_mode,
             "fit_diagnostics": dict(self.fit_diagnostics) if self.fit_diagnostics else {},
         }
 
@@ -1321,6 +1334,7 @@ class LognormalMixtureSlice:
             smooth_damping=bool(data.get("smooth_damping", True)),
             use_hazard_damping=bool(data.get("use_hazard_damping", False)),
             fit_diagnostics=data.get("fit_diagnostics"),
+            wing_mode=str(data.get("wing_mode", "linear_var")),
         )
 
     @staticmethod
@@ -1464,51 +1478,40 @@ class LognormalMixtureSlice:
         k_fb = self.F * math.exp(x_a)
         return k_fb, self._raw_implied_vol(k_fb, r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
 
-    def implied_vol(
-        self,
-        strikes: Union[float, Sequence[float], np.ndarray],
-        r_cont: float = 0.0,
-        beta_sigma: float = 1.0,
-        use_wing_extrap: bool = True,
-        apply_hazard_damping: Optional[bool] = None,
-    ) -> Union[float, np.ndarray]:
-        """Volatilidade implícita da mistura com extrapolação de Roger Lee segura contra underflow nas asas."""
-        scalar = np.isscalar(strikes)
-        k_arr = np.atleast_1d(np.asarray(strikes, dtype=np.float64))
-        damp_flag = self.use_hazard_damping if apply_hazard_damping is None else bool(apply_hazard_damping)
+    def _get_c2_wings(
+        self, r_cont: float, beta_sigma: float, damp_flag: bool
+    ) -> Tuple[float, Any, float, Any]:
+        w_key = (float(r_cont), float(beta_sigma), bool(damp_flag))
+        cached = self._wing_c2_cache.get(w_key)
+        if cached is not None:
+            return cached
+        from bz_pricing.volatility.chimera import ExpQuadraticWing
 
-        if not use_wing_extrap:
-            res = np.array(
-                [
-                    self._raw_implied_vol(
-                        float(k), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag
-                    )
-                    for k in k_arr
-                ],
-                dtype=np.float64,
-            )
-            return float(res[0]) if scalar else res
-
-        sig_atm = self._raw_implied_vol(self.F, r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
-        v_est = max(0.05, 3.0 * sig_atm)
-        sqrt_t = math.sqrt(self.T)
-        k_min_target = self.F * math.exp(-4.0 * v_est * sqrt_t - 0.5 * v_est * v_est * self.T)
-        k_max_target = self.F * math.exp(5.0 * v_est * sqrt_t + 0.5 * v_est * v_est * self.T)
-
-        k_min, v_min_iv = self._safe_wing_anchor(k_min_target, True, r_cont, beta_sigma, damp_flag)
-        k_max, v_max_iv = self._safe_wing_anchor(k_max_target, False, r_cont, beta_sigma, damp_flag)
-
-        x_min = math.log(k_min / self.F)
-        x_max = math.log(k_max / self.F)
-        w_min = v_min_iv * v_min_iv * self.T
-        w_max = v_max_iv * v_max_iv * self.T
-
+        k_min, x_min, w_min, slope_left, k_max, x_max, w_max, slope_right = self._get_wing_params(
+            r_cont, beta_sigma, damp_flag
+        )
         eps = 1e-3
-        v_min_in = self._raw_implied_vol(k_min * math.exp(eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
-        v_max_in = self._raw_implied_vol(k_max * math.exp(-eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
-        slope_left = min(2.0, max(0.0, (w_min - v_min_in * v_min_in * self.T) / eps))
-        slope_right = min(2.0, max(0.0, (w_max - v_max_in * v_max_in * self.T) / eps))
-        return k_min, x_min, w_min, slope_left, k_max, x_max, w_max, slope_right
+        v_lo_1 = self._raw_implied_vol(k_min * math.exp(eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
+        v_lo_2 = self._raw_implied_vol(k_min * math.exp(2.0 * eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
+        w_lo_1 = v_lo_1 * v_lo_1 * self.T
+        w_lo_2 = v_lo_2 * v_lo_2 * self.T
+        s0_l = max(0.0, (-3.0 * w_min + 4.0 * w_lo_1 - w_lo_2) / (-2.0 * eps))
+        c0_l = (w_min - 2.0 * w_lo_1 + w_lo_2) / (eps * eps)
+
+        v_hi_1 = self._raw_implied_vol(k_max * math.exp(-eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
+        v_hi_2 = self._raw_implied_vol(k_max * math.exp(-2.0 * eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
+        w_hi_1 = v_hi_1 * v_hi_1 * self.T
+        w_hi_2 = v_hi_2 * v_hi_2 * self.T
+        s0_r = max(0.0, (3.0 * w_max - 4.0 * w_hi_1 + w_hi_2) / (2.0 * eps))
+        c0_r = (w_max - 2.0 * w_hi_1 + w_hi_2) / (eps * eps)
+
+        wing_l = ExpQuadraticWing(k_anchor=x_min, w0=w_min, s0=s0_l, c0=c0_l, T=self.T, side="left", s_inf=min(1.98, slope_left))
+        wing_r = ExpQuadraticWing(k_anchor=x_max, w0=w_max, s0=s0_r, c0=c0_r, T=self.T, side="right", s_inf=min(1.98, slope_right))
+        res = (k_min, wing_l, k_max, wing_r)
+        if len(self._wing_c2_cache) >= 32:
+            self._wing_c2_cache.clear()
+        self._wing_c2_cache[w_key] = res
+        return res
 
     def _get_wing_params(
         self, r_cont: float, beta_sigma: float, damp_flag: bool
@@ -1552,15 +1555,31 @@ class LognormalMixtureSlice:
         strikes: Union[float, Sequence[float], np.ndarray],
         r_cont: float = 0.0,
         beta_sigma: float = 1.0,
-        use_wing_extrap: bool = True,
+        use_wing_extrap: Optional[bool] = None,
         apply_hazard_damping: Optional[bool] = None,
+        wing_mode: Optional[str] = None,
     ) -> Union[float, np.ndarray]:
-        """Volatilidade implícita da mistura com extrapolação de Roger Lee segura contra underflow nas asas."""
+        """Volatilidade implícita da mistura LNM com modo de asa configurável ('none', 'linear_var', 'exp_quadratic')."""
         scalar = np.isscalar(strikes)
         k_arr = np.atleast_1d(np.asarray(strikes, dtype=np.float64))
         damp_flag = self.use_hazard_damping if apply_hazard_damping is None else bool(apply_hazard_damping)
 
-        if not use_wing_extrap:
+        if wing_mode is not None:
+            eff_mode = str(wing_mode).strip().lower()
+        elif use_wing_extrap is False:
+            eff_mode = "none"
+        elif use_wing_extrap is True:
+            eff_mode = "linear_var" if self.wing_mode == "none" else self.wing_mode
+        else:
+            eff_mode = self.wing_mode
+
+        if eff_mode == "none":
+            if scalar:
+                return float(
+                    self._raw_implied_vol(
+                        float(k_arr[0]), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag
+                    )
+                )
             res = np.fromiter(
                 (
                     self._raw_implied_vol(
@@ -1571,7 +1590,38 @@ class LognormalMixtureSlice:
                 dtype=np.float64,
                 count=len(k_arr),
             )
-            return float(res[0]) if scalar else res
+            return res
+
+        if eff_mode == "exp_quadratic":
+            k_min, wing_l, k_max, wing_r = self._get_c2_wings(r_cont, beta_sigma, damp_flag)
+            kf_arr = np.maximum(1e-12, k_arr)
+            if scalar:
+                kf = float(kf_arr[0])
+                if kf < k_min:
+                    return float(wing_l.implied_vol(math.log(kf / self.F)))
+                if kf > k_max:
+                    return float(wing_r.implied_vol(math.log(kf / self.F)))
+                return float(self._raw_implied_vol(kf, r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag))
+            out = np.empty(len(kf_arr), dtype=np.float64)
+            left_m = kf_arr < k_min
+            right_m = kf_arr > k_max
+            mid_m = ~(left_m | right_m)
+            if np.any(left_m):
+                out[left_m] = wing_l.implied_vol(np.log(kf_arr[left_m] / self.F))
+            if np.any(right_m):
+                out[right_m] = wing_r.implied_vol(np.log(kf_arr[right_m] / self.F))
+            if np.any(mid_m):
+                k_mid = kf_arr[mid_m]
+                ic_mid = k_mid >= self.F
+                px_mid = self.option_prices_vec(k_mid, ic_mid, r_cont=r_cont, apply_hazard_damping=damp_flag, beta_sigma=beta_sigma)
+                r_f = float(r_cont)
+                fallback_iv = float(np.average((float(beta_sigma) * self.Sigma) / math.sqrt(self.T), weights=np.maximum(self.p, 1e-8)))
+                mid_ivs = np.empty(len(k_mid), dtype=np.float64)
+                for idx_m, (km, pm, icm) in enumerate(zip(k_mid, px_mid, ic_mid)):
+                    iv = float(_cy_iv_black76(float(pm), self.F, float(km), r_f, self.T, bool(icm)))
+                    mid_ivs[idx_m] = iv if (math.isfinite(iv) and iv > 1e-6) else fallback_iv
+                out[mid_m] = mid_ivs
+            return out
 
         k_min, x_min, w_min, slope_left, k_max, x_max, w_max, slope_right = self._get_wing_params(
             r_cont, beta_sigma, damp_flag
@@ -1634,6 +1684,11 @@ class LognormalMixtureSlice:
         max_Q_default: float = 0.35,
         init_params: Optional[Any] = None,
         skip_stage1_if_warm: bool = True,
+        wing_mode: str = "linear_var",
+        use_wing_extrap: Optional[bool] = None,
+        anchor_atm: bool = False,
+        atm_vol: Optional[float] = None,
+        anchors: Optional[Sequence[Tuple[float, float]]] = None,
     ) -> "LognormalMixtureSlice":
         """
         Calibra a mistura de lognormais com estado de default em múltiplos estágios utilizando
@@ -1686,6 +1741,39 @@ class LognormalMixtureSlice:
             obs_w = obs_w / max(1e-8, float(np.median(obs_w)))
         else:
             raise ValueError(f"weighting inválido: {weighting}. Use 'price', 'vega' ou 'bid_ask'.")
+
+        n_mkt = len(k_np)
+        anchor_pts: List[Tuple[float, float]] = []
+        if anchors:
+            for ka, va in anchors:
+                anchor_pts.append((float(ka), float(va)))
+        if anchor_atm or (atm_vol is not None):
+            if atm_vol is not None:
+                v_atm_t = float(atm_vol)
+            elif np.any(valid_iv_mask):
+                ks_v = k_np[valid_iv_mask]
+                vs_v = ivs[valid_iv_mask]
+                ord_v = np.argsort(ks_v)
+                ks_v, vs_v = ks_v[ord_v], vs_v[ord_v]
+                v_atm_t = float(np.interp(fwd, ks_v, vs_v))
+            else:
+                v_atm_t = ann_med_iv
+            anchor_pts.append((fwd, v_atm_t))
+
+        if anchor_pts:
+            med_w = float(np.median(obs_w)) if len(obs_w) > 0 else 1.0
+            ex_k, ex_p, ex_ic, ex_w = [], [], [], []
+            for ka, va in anchor_pts:
+                ica = ka >= fwd
+                pa, _, _, vega_a = _cy_black76(fwd, ka, r_c, t_val, va, bool(ica))
+                ex_k.append(ka)
+                ex_p.append(float(pa))
+                ex_ic.append(1 if ica else 0)
+                ex_w.append(25.0 * med_w * (ann_med_iv / max(1e-8, float(vega_a) / max(1e-8, float(np.median(p_np))))))
+            k_np = np.ascontiguousarray(np.concatenate([k_np, np.array(ex_k, dtype=np.float64)]))
+            p_np = np.ascontiguousarray(np.concatenate([p_np, np.array(ex_p, dtype=np.float64)]))
+            is_c = np.ascontiguousarray(np.concatenate([is_c, np.array(ex_ic, dtype=np.uint8)]))
+            obs_w = np.ascontiguousarray(np.concatenate([obs_w, np.array(ex_w, dtype=np.float64)]))
 
         k_span = max(0.05, float(np.max(np.abs(np.log(k_np / fwd)))))
         eta0 = np.full(n - 1, max(0.03, (0.8 * k_span) / (n - 1)), dtype=np.float64)
@@ -1877,9 +1965,19 @@ class LognormalMixtureSlice:
         p_opt, xi_opt, sig_opt, q_opt, _ = _unpack(sol.x)
         k_damp = min(float(np.min(k_np)), 0.9 * fwd)
 
-        sl_out = cls(p_opt, xi_opt, sig_opt, forward=fwd, T=t_val, k_min_damp=k_damp)
-        pred_prices = _cy_bbg_mix_prices_vec(k_np, is_c, fwd, r_c, t_val, p_opt, xi_opt, sig_opt, q_opt, 1.0)
-        pred_ivs = np.asarray(sl_out.implied_vol(k_np, r_cont=r_c), dtype=np.float64)
+        sl_out = cls(
+            p_opt,
+            xi_opt,
+            sig_opt,
+            forward=fwd,
+            T=t_val,
+            k_min_damp=k_damp,
+            wing_mode=wing_mode,
+            use_wing_extrap=use_wing_extrap,
+        )
+        pred_prices_all = _cy_bbg_mix_prices_vec(k_np, is_c, fwd, r_c, t_val, p_opt, xi_opt, sig_opt, q_opt, 1.0)
+        pred_prices = pred_prices_all[:n_mkt]
+        pred_ivs = np.asarray(sl_out.implied_vol(k_np[:n_mkt], r_cont=r_c), dtype=np.float64)
         mask_diag = valid_iv_mask & np.isfinite(pred_ivs)
         if np.any(mask_diag):
             err_bps = (pred_ivs[mask_diag] - ivs[mask_diag]) * 1e4
@@ -1892,7 +1990,7 @@ class LognormalMixtureSlice:
         hit_rate = None
         if bid_ask_spreads is not None:
             half_sp = 0.5 * np.asarray(bid_ask_spreads, dtype=np.float64)
-            hit_rate = float(np.mean(np.abs(pred_prices - p_np) <= half_sp + 1e-12))
+            hit_rate = float(np.mean(np.abs(pred_prices - p_np[:n_mkt]) <= half_sp + 1e-12))
 
         sl_out.fit_diagnostics = {
             "weighting": w_mode,
@@ -1902,8 +2000,10 @@ class LognormalMixtureSlice:
             "nfev": int(sol.nfev),
             "rmse_vol_bps": rmse_bps,
             "max_vol_err_bps": max_bps,
-            "rmse_price": float(np.sqrt(np.mean((pred_prices - p_np) ** 2))),
+            "rmse_price": float(np.sqrt(np.mean((pred_prices - p_np[:n_mkt]) ** 2))),
             "bid_ask_hit_rate": hit_rate,
+            "wing_mode": sl_out.wing_mode,
+            "anchors": anchor_pts if anchor_pts else None,
         }
         return sl_out
 
@@ -2260,6 +2360,10 @@ class BloombergMixtureSurface:
         reference_long_tenors: Optional[Sequence[int]] = None,
         spread_grid: Optional[Dict[int, Tuple[Sequence[float], Sequence[float]]]] = None,
         warm_start: Optional[Any] = None,
+        wing_mode: str = "linear_var",
+        anchor_atm: bool = False,
+        atm_vol: Optional[Union[float, Dict[int, float]]] = None,
+        anchors: Optional[Dict[int, Sequence[Tuple[float, float]]]] = None,
     ) -> "BloombergMixtureSurface":
         """
         Calibra a superfície multi-vencimento em cascata com warm-start, suporte opcional à
@@ -2384,6 +2488,8 @@ class BloombergMixtureSurface:
                         ba_sp_arr = np.concatenate([ba_sp_arr, np.full(len(extra_k), 2.0 * med_sp)])
 
             max_q_k = q_ceil_by_du.get(du_k, 0.35) if (allow_default and enforce_term_monotonicity) else 0.35
+            atm_k = atm_vol.get(du_k) if isinstance(atm_vol, dict) else atm_vol
+            anc_k = anchors.get(du_k) if isinstance(anchors, dict) else None
             sl = LognormalMixtureSlice.fit(
                 strikes=ks_use,
                 market_prices=ps_use,
@@ -2401,6 +2507,10 @@ class BloombergMixtureSurface:
                 init_slice=prev_slice,
                 preset=preset,
                 max_Q_default=max_q_k,
+                wing_mode=wing_mode,
+                anchor_atm=anchor_atm,
+                atm_vol=atm_k,
+                anchors=anc_k,
             )
             fitted[du_k] = sl
             prev_sig = sl.Sigma
@@ -2527,10 +2637,11 @@ class BloombergMixtureSurface:
         return {"passed": all_ok, "anchors": checks}
 
     def adjust_wings(self, max_slope: float = 2.0) -> Dict[str, object]:
-        """Verifica e valida o truncamento/damping das asas de todas as fatias segundo o limite de Roger Lee."""
+        """Verifica honestamente as inclinações antes do clamping e repara as asas conforme o limite de Roger Lee."""
         wing_details = []
         all_ok = True
         eps = 1e-3
+        max_sl = float(max_slope)
         for du_k in self.dus:
             sl = self.slices[du_k]
             sig_atm = sl._raw_implied_vol(sl.F, r_cont=0.0)
@@ -2542,17 +2653,35 @@ class BloombergMixtureSurface:
             k_hi, v_hi = sl._safe_wing_anchor(k_max_t, False, 0.0, 1.0, sl.use_hazard_damping)
             v_lo_in = sl._raw_implied_vol(k_lo * math.exp(eps), r_cont=0.0)
             v_hi_in = sl._raw_implied_vol(k_hi * math.exp(-eps), r_cont=0.0)
-            slope_l = min(float(max_slope), max(0.0, (v_lo * v_lo * sl.T - v_lo_in * v_lo_in * sl.T) / eps))
-            slope_r = min(float(max_slope), max(0.0, (v_hi * v_hi * sl.T - v_hi_in * v_hi_in * sl.T) / eps))
-            ok = (slope_l <= float(max_slope) + 1e-9) and (slope_r <= float(max_slope) + 1e-9)
-            all_ok = all_ok and ok
+            raw_slope_l = (v_lo * v_lo * sl.T - v_lo_in * v_lo_in * sl.T) / eps
+            raw_slope_r = (v_hi * v_hi * sl.T - v_hi_in * v_hi_in * sl.T) / eps
+            raw_ok = (
+                math.isfinite(raw_slope_l)
+                and math.isfinite(raw_slope_r)
+                and (raw_slope_l <= max_sl + 1e-9)
+                and (raw_slope_r <= max_sl + 1e-9)
+            )
+            slope_l = min(max_sl, max(0.0, raw_slope_l))
+            slope_r = min(max_sl, max(0.0, raw_slope_r))
+            if not raw_ok:
+                x_lo = math.log(k_lo / sl.F)
+                x_hi = math.log(k_hi / sl.F)
+                w_lo = v_lo * v_lo * sl.T
+                w_hi = v_hi * v_hi * sl.T
+                sl._wing_cache[(0.0, 1.0, bool(sl.use_hazard_damping))] = (
+                    k_lo, x_lo, w_lo, slope_l, k_hi, x_hi, w_hi, slope_r
+                )
+            all_ok = all_ok and raw_ok
             wing_details.append({
                 "du": int(du_k),
                 "k_wing_left": float(k_lo),
                 "k_wing_right": float(k_hi),
+                "raw_slope_left": float(raw_slope_l),
+                "raw_slope_right": float(raw_slope_r),
                 "slope_left": float(slope_l),
                 "slope_right": float(slope_r),
-                "passed": ok,
+                "repaired": not raw_ok,
+                "passed": raw_ok,
             })
         return {"passed": all_ok, "slices": wing_details}
 

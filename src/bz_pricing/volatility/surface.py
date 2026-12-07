@@ -771,6 +771,34 @@ class VolatilitySurface:
         return surf
 
     @classmethod
+    def from_chimera(
+        cls,
+        slices_by_du: Dict[int, object],
+        time_interp: str = "total_variance",
+        slice_forwards: Optional[Dict[int, float]] = None,
+        vol_type: Optional[str] = None,
+    ) -> "VolatilitySurface":
+        """Constrói `VolatilitySurface` heterogênea aceitando SVI, SABR, ShiftedSABR, LNM e ChimeraSlice."""
+        fwds = (
+            slice_forwards
+            if slice_forwards is not None
+            else {int(k): float(getattr(v, "F")) for k, v in slices_by_du.items() if hasattr(v, "F")}
+        )
+        inferred_vt = vol_type or (
+            getattr(next(iter(slices_by_du.values())), "vol_type", "lognormal") if slices_by_du else "lognormal"
+        )
+        surf = cls(
+            list(slices_by_du.keys()),
+            smile_mode="chimera",
+            smile_interp="chimera",
+            time_interp=time_interp,
+            slice_forwards=fwds,
+            vol_type=inferred_vt,
+        )
+        surf._slices = {int(k): v for k, v in slices_by_du.items()}
+        return surf
+
+    @classmethod
     def from_delta_grid(
         cls,
         dus: Sequence[int],
@@ -814,20 +842,17 @@ class VolatilitySurface:
             surf._slices[int(du)] = (k_sorted, v_arr)
         return surf
 
-    def _eval_slice(
-        self,
-        du: int,
+    @staticmethod
+    def _eval_slice_obj_scalar(
+        sl: Any,
         strike: Optional[float] = None,
         delta: Optional[float] = None,
         forward: Optional[float] = None,
     ) -> float:
-        sl = self._slices[du]
-        if self.smile_mode == "svi":
-            assert isinstance(sl, SVISlice)
+        if isinstance(sl, SVISlice):
             if strike is not None and forward is not None:
                 k = math.log(float(strike) / float(forward))
             elif delta is not None:
-                # Ponto fixo para k(delta) consistente com sigma(k)
                 sig_est = sl.implied_vol(0.0)
                 k = 0.0
                 for _ in range(5):
@@ -836,20 +861,42 @@ class VolatilitySurface:
                     sig_est = float(sl.implied_vol(k))
                 return sig_est
             else:
-                raise ValueError("Informe 'strike' e 'forward' (ou 'delta') para superfície SVI.")
+                raise ValueError("Informe 'strike' e 'forward' (ou 'delta') para fatia SVI.")
             return float(sl.implied_vol(k))
-
-        if self.smile_mode == "sabr":
-            assert isinstance(sl, SABRSlice)
+        if isinstance(sl, SABRSlice):
             if strike is None:
-                raise ValueError("Informe 'strike' para superfície SABR.")
+                raise ValueError("Informe 'strike' para fatia SABR.")
             return float(sl.implied_vol(float(strike)))
-
-        if self.smile_mode == "bloomberg_mixture":
+        if type(sl).__name__ == "LognormalMixtureSlice":
             if strike is None:
-                raise ValueError("Informe 'strike' para superfície Bloomberg Mixture.")
+                raise ValueError("Informe 'strike' para fatia Bloomberg Mixture.")
             fwd_use = sl.F if forward is None else float(forward)
             return float(sl.implied_vol(float(strike) * (sl.F / max(1e-12, fwd_use))))
+        if strike is None:
+            raise ValueError("Informe 'strike' para avaliar a fatia de volatilidade.")
+        return float(sl.implied_vol(float(strike)))
+
+    @staticmethod
+    def _eval_slice_obj_vec(sl: Any, k_arr: np.ndarray, forward: Optional[float] = None) -> np.ndarray:
+        if isinstance(sl, SVISlice):
+            if forward is None:
+                raise ValueError("Informe 'forward' para avaliação vetorial de superfície SVI.")
+            return np.asarray(sl.implied_vol(np.log(np.maximum(1e-12, k_arr) / float(forward))), dtype=np.float64)
+        if type(sl).__name__ == "LognormalMixtureSlice":
+            fwd_use = sl.F if forward is None else float(forward)
+            return np.asarray(sl.implied_vol(k_arr * (sl.F / max(1e-12, fwd_use))), dtype=np.float64)
+        return np.asarray(sl.implied_vol(k_arr), dtype=np.float64)
+
+    def _eval_slice(
+        self,
+        du: int,
+        strike: Optional[float] = None,
+        delta: Optional[float] = None,
+        forward: Optional[float] = None,
+    ) -> float:
+        sl = self._slices[du]
+        if self.smile_mode in ("svi", "sabr", "bloomberg_mixture", "chimera") or hasattr(sl, "implied_vol"):
+            return self._eval_slice_obj_scalar(sl, strike=strike, delta=delta, forward=forward)
 
         x_nodes, y_nodes = sl
         if self.smile_mode == "grid_delta":
@@ -925,15 +972,8 @@ class VolatilitySurface:
     ) -> np.ndarray:
         k_arr = np.ascontiguousarray(strikes, dtype=np.float64)
         sl = self._slices[du]
-        if self.smile_mode == "svi":
-            if forward is None:
-                raise ValueError("Informe 'forward' para avaliação vetorial de superfície SVI.")
-            return np.asarray(sl.implied_vol(np.log(np.maximum(1e-12, k_arr) / float(forward))), dtype=np.float64)
-        if self.smile_mode == "sabr":
-            return np.asarray(sl.implied_vol(k_arr), dtype=np.float64)
-        if self.smile_mode == "bloomberg_mixture":
-            fwd_use = sl.F if forward is None else float(forward)
-            return np.asarray(sl.implied_vol(k_arr * (sl.F / max(1e-12, fwd_use))), dtype=np.float64)
+        if self.smile_mode in ("svi", "sabr", "bloomberg_mixture", "chimera") or hasattr(sl, "implied_vol"):
+            return self._eval_slice_obj_vec(sl, k_arr, forward=forward)
         if self.smile_mode == "grid_strike":
             x_nodes, y_nodes = sl
             if self.smile_interp != "exponential":
@@ -1106,6 +1146,14 @@ class VolatilitySurface:
                 from bz_pricing.volatility.bloomberg_surface import LognormalMixtureSlice
 
                 surf._slices[du_i] = LognormalMixtureSlice.from_dict(s_data)
+            elif kind == "ShiftedSABRSlice":
+                from bz_pricing.volatility.sofr_surface import ShiftedSABRSlice
+
+                surf._slices[du_i] = ShiftedSABRSlice.from_dict(s_data)
+            elif kind == "ChimeraSlice":
+                from bz_pricing.volatility.chimera import ChimeraSlice
+
+                surf._slices[du_i] = ChimeraSlice.from_dict(s_data)
             else:
                 surf._slices[du_i] = (
                     np.asarray(s_data["x"], dtype=np.float64),
@@ -1758,10 +1806,30 @@ def validate_slice_out_of_sample(
             forward=fwd,
             r_cont=r_c,
             T=t_val,
+            anchor_atm=anchor_atm,
+            atm_vol=atm_vol,
         )
         pred_vols_test = np.asarray(fitted_slice.implied_vol(k_arr[~mask], r_cont=r_c), dtype=np.float64)
+    elif mdl_low == "chimera":
+        from bz_pricing.volatility.chimera import ChimeraSlice
+
+        fitted_slice = ChimeraSlice.fit(
+            strikes=k_arr[mask],
+            vols_or_prices=mkt_vols[mask],
+            forward=fwd,
+            T=t_val,
+            body_model="svi",
+            r_cont=r_c,
+            vol_type=vt,
+            beta=sabr_beta,
+            weights=fit_weights,
+            wing_mode="exp_quadratic",
+            anchor_atm=anchor_atm,
+            atm_vol=atm_vol,
+        )
+        pred_vols_test = np.asarray(fitted_slice.implied_vol(k_arr[~mask]), dtype=np.float64)
     else:
-        raise ValueError(f"Modelo '{model}' não suportado; use 'svi', 'sabr' ou 'bloomberg_mixture'.")
+        raise ValueError(f"Modelo '{model}' não suportado; use 'svi', 'sabr', 'bloomberg_mixture' ou 'chimera'.")
 
     if is_norm:
         pred_prices_test = np.array(

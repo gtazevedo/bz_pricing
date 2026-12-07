@@ -84,6 +84,9 @@ _EXPORTS: Dict[str, Tuple[str, str]] = {
     "SVISlice": ("bz_pricing.volatility.surface", "SVISlice"),
     "SABRSlice": ("bz_pricing.volatility.surface", "SABRSlice"),
     "VolatilitySurface": ("bz_pricing.volatility.surface", "VolatilitySurface"),
+    "ExpQuadraticWing": ("bz_pricing.volatility.chimera", "ExpQuadraticWing"),
+    "ChimeraSlice": ("bz_pricing.volatility.chimera", "ChimeraSlice"),
+    "ChimeraSurface": ("bz_pricing.volatility.chimera", "ChimeraSurface"),
     "ShiftedSABRSlice": ("bz_pricing.volatility.sofr_surface", "ShiftedSABRSlice"),
     "SOFRCapletVolSurface": ("bz_pricing.volatility.sofr_surface", "SOFRCapletVolSurface"),
     "SOFRSwaptionVolCube": ("bz_pricing.volatility.sofr_surface", "SOFRSwaptionVolCube"),
@@ -201,6 +204,7 @@ if TYPE_CHECKING:
         KalmanDividendFilter,
         LognormalMixtureSlice,
     )
+    from bz_pricing.volatility.chimera import ChimeraSlice, ChimeraSurface, ExpQuadraticWing
     from bz_pricing.volatility.sofr_surface import SOFRCapletVolSurface, SOFRSwaptionVolCube, ShiftedSABRSlice
     from bz_pricing.volatility.surface import SABRSlice, SVISlice, VolatilitySurface
 

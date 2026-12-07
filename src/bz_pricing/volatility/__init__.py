@@ -24,12 +24,20 @@ from .sofr_surface import (
     SOFRSwaptionVolCube,
     ShiftedSABRSlice,
 )
+from .chimera import (
+    ExpQuadraticWing,
+    ChimeraSlice,
+    ChimeraSurface,
+)
 
 __all__ = [
     "SVISlice",
     "SABRSlice",
     "ShiftedSABRSlice",
     "VolatilitySurface",
+    "ExpQuadraticWing",
+    "ChimeraSlice",
+    "ChimeraSurface",
     "SOFRCapletVolSurface",
     "SOFRSwaptionVolCube",
     "BloombergMixtureSurface",
