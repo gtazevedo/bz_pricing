@@ -4,7 +4,7 @@ from typing import Any, List, Union, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from bz_pricing.core.calendars import coerce_date, get_calendar
+from bz_pricing.core.calendars import bizdays_batch, coerce_date, get_calendar
 from bz_pricing.core.curves import Curve
 from bz_pricing.core.discount import compounding_factor as _cy_compounding_factor
 from bz_pricing.core.vna_engine import (
@@ -106,6 +106,31 @@ class TituloPublico:
             raise TypeError(f"Formato não suportado para custom_cashflows: {type(custom_cashflows)}")
         return sorted(rows, key=lambda x: x[0])
 
+    def _dus_for_dates(self, base_date: datetime.date, dates: List[datetime.date]) -> np.ndarray:
+        if not dates:
+            return np.empty(0, dtype=np.int32)
+        return np.ascontiguousarray(bizdays_batch(self.calendar, base_date, dates), dtype=np.int32)
+
+    def _df_from_indexed_coupon_bond(
+        self, bond_c: Any, real_curve: Curve, vna_val: float, coupon_dates: List[datetime.date]
+    ) -> pd.DataFrame:
+        details = bond_c.cashflow_details(real_curve, vna=vna_val)
+        n_det = len(details)
+        return pd.DataFrame([
+            {
+                'data_fluxo': coupon_dates[i],
+                'du': du_val,
+                'tipo': 'Cupom + Principal' if i == n_det - 1 else 'Cupom',
+                'fluxo_cotação': fl_cot,
+                'taxa_real': rate,
+                'fator_desconto': df,
+                'cotação_descontada': pv_cot,
+                'vna': vna_val,
+                'valor_presente': pv_fin,
+            }
+            for i, (du_val, fl_cot, rate, df, pv_cot, pv_fin) in enumerate(details)
+        ])
+
     def _evaluate_custom_cashflows(
         self,
         base_date: datetime.date,
@@ -115,15 +140,25 @@ class TituloPublico:
         rate_col_name: str = "taxa",
     ) -> pd.DataFrame:
         raw = self._parse_custom_cashflows_raw(custom_cashflows)
-        rows = []
         vna_val = float(vna) if vna is not None else 0.0
-        for dt, tipo, val, is_cot in raw:
-            if dt <= base_date:
-                continue
+        fut = [(dt, tipo, val, is_cot) for dt, tipo, val, is_cot in raw if dt > base_date]
+        if not fut:
+            return pd.DataFrame()
+        for _, _, _, is_cot in fut:
             if is_cot and vna_val <= 0.0:
                 raise ValueError("Informe 'vna' positivo para avaliar custom_cashflows em base de cotação (`fluxo_cotação`).")
-            du = int(self.calendar.bizdays(base_date, dt))
-            rate = float(curve.get_rate(du)) if du > 0 else 0.0
+
+        dt_list = [x[0] for x in fut]
+        dus = bizdays_batch(self.calendar, base_date, dt_list)
+        rates = np.zeros(len(fut), dtype=np.float64)
+        pos_mask = dus > 0
+        if np.any(pos_mask):
+            rates[pos_mask] = np.asarray(curve.get_rates(dus[pos_mask].astype(np.float64)), dtype=np.float64)
+
+        rows = []
+        for idx, (dt, tipo, val, is_cot) in enumerate(fut):
+            du = int(dus[idx])
+            rate = float(rates[idx])
             df_comp = _cy_compounding_factor(rate, du / 252.0, 0, 1, 14) if du > 0 else 1.0
             if is_cot:
                 pv_cot = round((val / df_comp) * 1e10) / 1e10
@@ -219,26 +254,28 @@ class LTN(TituloPublico):
         super().__init__(maturity_date, calendar_name, custom_cashflows=custom_cashflows, holidays=holidays)
         self.face_value = face_value
 
-    def cashflow_table(self, base_date: Union[datetime.date, str], curve: Curve, custom_cashflows: Any = None) -> pd.DataFrame:
-        base_date = self._normalize_date(base_date)
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._evaluate_custom_cashflows(base_date, curve, cf)
-        du = self.calendar.bizdays(base_date, self.maturity_date)
-        bond_c = _LTN_C(du, self.face_value)
+    def _df_from_ltn(self, bond_c: _LTN_C, curve: Curve) -> pd.DataFrame:
         details = bond_c.cashflow_details(curve)
-        rows = []
-        for du_val, fl_nom, rate, df, pv in details:
-            rows.append({
+        return pd.DataFrame([
+            {
                 'data_fluxo': self.maturity_date,
                 'du': du_val,
                 'tipo': 'Principal',
                 'fluxo_nominal': fl_nom,
                 'taxa': rate,
                 'fator_desconto': df,
-                'valor_presente': pv
-            })
-        return pd.DataFrame(rows)
+                'valor_presente': pv,
+            }
+            for du_val, fl_nom, rate, df, pv in details
+        ])
+
+    def cashflow_table(self, base_date: Union[datetime.date, str], curve: Curve, custom_cashflows: Any = None) -> pd.DataFrame:
+        base_date = self._normalize_date(base_date)
+        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
+        if cf is not None:
+            return self._evaluate_custom_cashflows(base_date, curve, cf)
+        du = self.calendar.bizdays(base_date, self.maturity_date)
+        return self._df_from_ltn(_LTN_C(du, self.face_value), curve)
 
     def present_value(self, base_date: Union[datetime.date, str], curve: Curve, return_cashflows: bool = False,
                       custom_cashflows: Any = None) -> Union[float, Tuple[float, pd.DataFrame]]:
@@ -266,7 +303,7 @@ class LTN(TituloPublico):
         bond_c = _LTN_C(du, self.face_value)
         pu = bond_c.present_value(curve)
         if return_cashflows:
-            return pu, self.cashflow_table(base_date, curve)
+            return pu, self._df_from_ltn(bond_c, curve)
         return pu
 
     def duration(self, base_date: Union[datetime.date, str], curve: Curve = None, custom_cashflows: Any = None) -> float:
@@ -329,28 +366,30 @@ class NTNF(TituloPublico):
 
         return sorted(dates)
 
+    def _df_from_ntnf(self, bond_c: _NTNF_C, curve: Curve, coupon_dates: List[datetime.date]) -> pd.DataFrame:
+        details = bond_c.cashflow_details(curve)
+        n_det = len(details)
+        return pd.DataFrame([
+            {
+                'data_fluxo': coupon_dates[i],
+                'du': du_val,
+                'tipo': 'Cupom + Principal' if i == n_det - 1 else 'Cupom',
+                'fluxo_nominal': fl_nom,
+                'taxa': rate,
+                'fator_desconto': df,
+                'valor_presente': pv,
+            }
+            for i, (du_val, fl_nom, rate, df, pv) in enumerate(details)
+        ])
+
     def cashflow_table(self, base_date: Union[datetime.date, str], curve: Curve, custom_cashflows: Any = None) -> pd.DataFrame:
         base_date = self._normalize_date(base_date)
         cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
         if cf is not None:
             return self._evaluate_custom_cashflows(base_date, curve, cf)
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
-        bond_c = _NTNF_C(dus, self.coupon_rate, self.face_value)
-        details = bond_c.cashflow_details(curve)
-        rows = []
-        for i, (du_val, fl_nom, rate, df, pv) in enumerate(details):
-            tipo = 'Cupom + Principal' if i == len(details) - 1 else 'Cupom'
-            rows.append({
-                'data_fluxo': coupon_dates[i],
-                'du': du_val,
-                'tipo': tipo,
-                'fluxo_nominal': fl_nom,
-                'taxa': rate,
-                'fator_desconto': df,
-                'valor_presente': pv
-            })
-        return pd.DataFrame(rows)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._df_from_ntnf(_NTNF_C(dus, self.coupon_rate, self.face_value), curve, coupon_dates)
 
     def present_value(self, base_date: Union[datetime.date, str], curve: Curve, return_cashflows: bool = False,
                       custom_cashflows: Any = None) -> Union[float, Tuple[float, pd.DataFrame]]:
@@ -374,11 +413,11 @@ class NTNF(TituloPublico):
             return pu
 
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNF_C(dus, self.coupon_rate, self.face_value)
         pu = bond_c.present_value(curve)
         if return_cashflows:
-            return pu, self.cashflow_table(base_date, curve)
+            return pu, self._df_from_ntnf(bond_c, curve, coupon_dates)
         return pu
 
     def duration(self, base_date: Union[datetime.date, str], curve: Curve, custom_cashflows: Any = None) -> float:
@@ -389,7 +428,7 @@ class NTNF(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNF_C(dus, self.coupon_rate, self.face_value)
         return bond_c.duration(curve)
 
@@ -401,7 +440,7 @@ class NTNF(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNF_C(dus, self.coupon_rate, self.face_value)
         return bond_c.modified_duration(curve)
 
@@ -413,7 +452,7 @@ class NTNF(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNF_C(dus, self.coupon_rate, self.face_value)
         return bond_c.dv01(curve)
 
@@ -427,19 +466,10 @@ class LFT(TituloPublico):
                  custom_cashflows: Any = None, holidays: Any = None):
         super().__init__(maturity_date, calendar_name, custom_cashflows=custom_cashflows, holidays=holidays)
 
-    def cashflow_table(self, base_date: Union[datetime.date, str], agio_curve: Curve, vna: float = None,
-                       custom_cashflows: Any = None) -> pd.DataFrame:
-        base_date = self._normalize_date(base_date)
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._evaluate_custom_cashflows(base_date, agio_curve, cf, vna=vna, rate_col_name='taxa_ágio')
-        du = self.calendar.bizdays(base_date, self.maturity_date)
-        bond_c = _LFT_C(du)
-        vna_val = float(vna) if vna is not None else 0.0
+    def _df_from_lft(self, bond_c: _LFT_C, agio_curve: Curve, vna_val: float) -> pd.DataFrame:
         details = bond_c.cashflow_details(agio_curve, vna=vna_val)
-        rows = []
-        for du_val, fl_base, rate, df, cot, v, pu in details:
-            rows.append({
+        return pd.DataFrame([
+            {
                 'data_fluxo': self.maturity_date,
                 'du': du_val,
                 'tipo': 'Resgate VNA',
@@ -448,9 +478,20 @@ class LFT(TituloPublico):
                 'fator_desconto': df,
                 'cotação': cot,
                 'vna': v,
-                'valor_presente': pu
-            })
-        return pd.DataFrame(rows)
+                'valor_presente': pu,
+            }
+            for du_val, fl_base, rate, df, cot, v, pu in details
+        ])
+
+    def cashflow_table(self, base_date: Union[datetime.date, str], agio_curve: Curve, vna: float = None,
+                       custom_cashflows: Any = None) -> pd.DataFrame:
+        base_date = self._normalize_date(base_date)
+        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
+        if cf is not None:
+            return self._evaluate_custom_cashflows(base_date, agio_curve, cf, vna=vna, rate_col_name='taxa_ágio')
+        du = self.calendar.bizdays(base_date, self.maturity_date)
+        vna_val = float(vna) if vna is not None else 0.0
+        return self._df_from_lft(_LFT_C(du), agio_curve, vna_val)
 
     def cotacao(self, base_date: Union[datetime.date, str], agio_curve: Curve) -> float:
         base_date = self._normalize_date(base_date)
@@ -498,7 +539,7 @@ class LFT(TituloPublico):
             if effective_vna <= 0.0 and selic_curve is not None:
                 selic_r = selic_curve.get_rate(du)
                 effective_vna = math.trunc((1000.0 * _cy_compounding_factor(selic_r, du / 252.0, 0, 1, 14)) * 1e6) / 1e6
-            return pu, self.cashflow_table(base_date, agio_curve, vna=effective_vna)
+            return pu, self._df_from_lft(bond_c, agio_curve, effective_vna)
         return pu
 
     def duration(self, base_date: Union[datetime.date, str], agio_curve: Curve = None, custom_cashflows: Any = None) -> float:
@@ -597,31 +638,15 @@ class NTNB(TituloPublico):
             return self._evaluate_custom_cashflows(base_date, real_curve, cf, vna=vna_val, rate_col_name='taxa_real')
 
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
-        bond_c = _NTNB_C(dus, self.coupon_rate)
-        details = bond_c.cashflow_details(real_curve, vna=vna_val)
-        rows = []
-        for i, (du_val, fl_cot, rate, df, pv_cot, pv_fin) in enumerate(details):
-            tipo = 'Cupom + Principal' if i == len(details) - 1 else 'Cupom'
-            rows.append({
-                'data_fluxo': coupon_dates[i],
-                'du': du_val,
-                'tipo': tipo,
-                'fluxo_cotação': fl_cot,
-                'taxa_real': rate,
-                'fator_desconto': df,
-                'cotação_descontada': pv_cot,
-                'vna': vna_val,
-                'valor_presente': pv_fin
-            })
-        return pd.DataFrame(rows)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._df_from_indexed_coupon_bond(_NTNB_C(dus, self.coupon_rate), real_curve, vna_val, coupon_dates)
 
     def cotacao(self, base_date: Union[datetime.date, str], real_curve: Curve) -> float:
         base_date = self._normalize_date(base_date)
         if base_date >= self.maturity_date:
             return 100.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNB_C(dus, self.coupon_rate)
         return bond_c.cotacao(real_curve)
 
@@ -643,25 +668,12 @@ class NTNB(TituloPublico):
             return (res["pu"], res["df"]) if return_cashflows else res["pu"]
 
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNB_C(dus, self.coupon_rate)
 
         pu = bond_c.present_value(real_curve, vna=vna_val)
         if return_cashflows:
-            df_flows = self.cashflow_table(
-                base_date=base_date,
-                real_curve=real_curve,
-                vna=vna_val,
-                inflation_curve=inflation_curve,
-                base_vna=base_vna,
-                base_vna_date=base_vna_date,
-                ipca_proj=ipca_proj,
-                vna_engine=vna_engine,
-                allow_download=allow_download,
-                ipca_history=ipca_history,
-                ipca_projections=ipca_projections,
-            )
-            return pu, df_flows
+            return pu, self._df_from_indexed_coupon_bond(bond_c, real_curve, vna_val, coupon_dates)
         return pu
 
     def duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
@@ -672,7 +684,7 @@ class NTNB(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNB_C(dus, self.coupon_rate)
         return bond_c.duration(real_curve)
 
@@ -684,7 +696,7 @@ class NTNB(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNB_C(dus, self.coupon_rate)
         return bond_c.modified_duration(real_curve)
 
@@ -703,7 +715,7 @@ class NTNB(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNB_C(dus, self.coupon_rate)
         return bond_c.dv01(real_curve, vna=vna_val)
 
@@ -742,6 +754,23 @@ class NTNBPrincipal(TituloPublico):
             ipca_projections=ipca_projections,
         )
 
+    def _df_from_ntnbp(self, bond_c: _NTNBP_C, real_curve: Curve, vna_val: float) -> pd.DataFrame:
+        details = bond_c.cashflow_details(real_curve, vna=vna_val)
+        return pd.DataFrame([
+            {
+                'data_fluxo': self.maturity_date,
+                'du': du_val,
+                'tipo': 'Principal',
+                'fluxo_cotação': fl_base,
+                'taxa_real': rate,
+                'fator_desconto': df,
+                'cotação': cot,
+                'vna': v,
+                'valor_presente': pu,
+            }
+            for du_val, fl_base, rate, df, cot, v, pu in details
+        ])
+
     def cashflow_table(self, base_date: Union[datetime.date, str], real_curve: Curve, vna: float = None,
                        inflation_curve: Curve = None, base_vna: float = None, base_vna_date: Union[datetime.date, str] = None,
                        ipca_proj: Optional[float] = None, vna_engine: Optional[VNAEngine] = None,
@@ -757,22 +786,7 @@ class NTNBPrincipal(TituloPublico):
         if cf is not None:
             return self._evaluate_custom_cashflows(base_date, real_curve, cf, vna=vna_val, rate_col_name='taxa_real')
         du = self.calendar.bizdays(base_date, self.maturity_date)
-        bond_c = _NTNBP_C(du)
-        details = bond_c.cashflow_details(real_curve, vna=vna_val)
-        rows = []
-        for du_val, fl_base, rate, df, cot, v, pu in details:
-            rows.append({
-                'data_fluxo': self.maturity_date,
-                'du': du_val,
-                'tipo': 'Principal',
-                'fluxo_cotação': fl_base,
-                'taxa_real': rate,
-                'fator_desconto': df,
-                'cotação': cot,
-                'vna': v,
-                'valor_presente': pu
-            })
-        return pd.DataFrame(rows)
+        return self._df_from_ntnbp(_NTNBP_C(du), real_curve, vna_val)
 
     def cotacao(self, base_date: Union[datetime.date, str], real_curve: Curve) -> float:
         base_date = self._normalize_date(base_date)
@@ -803,7 +817,7 @@ class NTNBPrincipal(TituloPublico):
         bond_c = _NTNBP_C(du)
         pu = bond_c.present_value(real_curve, vna=vna_val)
         if return_cashflows:
-            return pu, self.cashflow_table(base_date, real_curve, vna=vna_val)
+            return pu, self._df_from_ntnbp(bond_c, real_curve, vna_val)
         return pu
 
     def duration(self, base_date: Union[datetime.date, str], real_curve: Curve = None, custom_cashflows: Any = None) -> float:
@@ -947,31 +961,15 @@ class NTNC(TituloPublico):
             return self._evaluate_custom_cashflows(base_date, real_curve, cf, vna=vna_val, rate_col_name='taxa_real')
 
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
-        bond_c = _NTNC_C(dus, self.coupon_rate)
-        details = bond_c.cashflow_details(real_curve, vna=vna_val)
-        rows = []
-        for i, (du_val, fl_cot, rate, df, pv_cot, pv_fin) in enumerate(details):
-            tipo = 'Cupom + Principal' if i == len(details) - 1 else 'Cupom'
-            rows.append({
-                'data_fluxo': coupon_dates[i],
-                'du': du_val,
-                'tipo': tipo,
-                'fluxo_cotação': fl_cot,
-                'taxa_real': rate,
-                'fator_desconto': df,
-                'cotação_descontada': pv_cot,
-                'vna': vna_val,
-                'valor_presente': pv_fin
-            })
-        return pd.DataFrame(rows)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._df_from_indexed_coupon_bond(_NTNC_C(dus, self.coupon_rate), real_curve, vna_val, coupon_dates)
 
     def cotacao(self, base_date: Union[datetime.date, str], real_curve: Curve) -> float:
         base_date = self._normalize_date(base_date)
         if base_date >= self.maturity_date:
             return 100.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNC_C(dus, self.coupon_rate)
         return bond_c.cotacao(real_curve)
 
@@ -1006,26 +1004,11 @@ class NTNC(TituloPublico):
             return (res["pu"], res["df"]) if return_cashflows else res["pu"]
 
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNC_C(dus, self.coupon_rate)
         pu = bond_c.present_value(real_curve, vna=vna_val)
         if return_cashflows:
-            df_flows = self.cashflow_table(
-                base_date=base_date,
-                real_curve=real_curve,
-                vna=vna_val,
-                inflation_curve=inflation_curve,
-                base_vna=base_vna,
-                base_vna_date=base_vna_date,
-                igpm_proj=igpm_proj,
-                vna_engine=vna_engine,
-                allow_download=allow_download,
-                igpm_history=igpm_history,
-                igpm_projections=igpm_projections,
-                base_index=base_index,
-                current_index=current_index,
-            )
-            return pu, df_flows
+            return pu, self._df_from_indexed_coupon_bond(bond_c, real_curve, vna_val, coupon_dates)
         return pu
 
     def duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
@@ -1036,7 +1019,7 @@ class NTNC(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNC_C(dus, self.coupon_rate)
         return bond_c.duration(real_curve)
 
@@ -1048,7 +1031,7 @@ class NTNC(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNC_C(dus, self.coupon_rate)
         return bond_c.modified_duration(real_curve)
 
@@ -1078,6 +1061,6 @@ class NTNC(TituloPublico):
         if base_date >= self.maturity_date:
             return 0.0
         coupon_dates = self.get_coupon_dates(base_date)
-        dus = np.array([self.calendar.bizdays(base_date, d) for d in coupon_dates], dtype=np.int32)
+        dus = self._dus_for_dates(base_date, coupon_dates)
         bond_c = _NTNC_C(dus, self.coupon_rate)
         return bond_c.dv01(real_curve, vna=vna_val)

@@ -595,8 +595,14 @@ class Debenture:
 
         ev_codes = np.empty(len(ev_strs), dtype=np.int32)
         ev_labels: List[str] = []
+        amort_mask = np.zeros(len(ev_strs), dtype=bool)
+        princ_mask = np.zeros(len(ev_strs), dtype=bool)
         for i, ev_s in enumerate(ev_strs):
             ev_low = ev_s.lower()
+            if "amort" in ev_low:
+                amort_mask[i] = True
+            if "amort" in ev_low or "venc" in ev_low or "princ" in ev_low or "resgate" in ev_low:
+                princ_mask[i] = True
             if "juros" in ev_low:
                 ev_codes[i] = 0
                 ev_labels.append("Juros")
@@ -617,6 +623,8 @@ class Debenture:
             "ev_labels": tuple(ev_labels),
             "tipo_list": tipo_strs,
             "perc_arr": np.ascontiguousarray(perc_arr, dtype=np.float64),
+            "amort_mask": amort_mask,
+            "princ_mask": princ_mask,
             "is_sorted": is_sorted,
         }
         self._compiled_schedule_cache = compiled
@@ -641,15 +649,18 @@ class Debenture:
         if "IPCA" not in self.indexador and "IGP" not in self.indexador:
             saldo = float(self.nominal_value)
             if self.cashflows_df is not None and not self.cashflows_df.empty:
-                past_amorts = self.cashflows_df[
-                    (self.cashflows_df["data_pagamento"] <= base_dt) &
-                    (self.cashflows_df["evento"].str.contains("amort", case=False, na=False))
-                ]
-                for _, r in past_amorts.iterrows():
-                    perc = float(r.get("taxa_percentual", 0.0) or 0.0)
-                    if perc > 0.0:
-                        base_a = float(self.nominal_value) if self.amortizacao_sobre_vne else saldo
-                        saldo = max(0.0, saldo - math.trunc((base_a * (perc / 100.0)) * self._value_scale) / self._value_scale)
+                sched = self._get_compiled_schedule()
+                base_ord = base_dt.toordinal()
+                mask = (sched["pay_ords"] <= base_ord) & sched["amort_mask"]
+                if np.any(mask):
+                    perc_past = sched["perc_arr"][mask]
+                    v_nom = float(self.nominal_value)
+                    scale = self._value_scale
+                    sobre_vne = self.amortizacao_sobre_vne
+                    for perc in perc_past:
+                        if perc > 0.0:
+                            base_a = v_nom if sobre_vne else saldo
+                            saldo = max(0.0, saldo - math.trunc((base_a * (float(perc) / 100.0)) * scale) / scale)
             return saldo
         dl = self.allow_download if allow_download is None else bool(allow_download)
         hist = vna_history if vna_history is not None else self.vna_history
@@ -897,6 +908,11 @@ class Debenture:
             "du_arr": np.empty(0, dtype=np.int32),
             "fluxo_arr": np.empty(0, dtype=np.float64),
             "taxa_desc_arr": np.empty(0, dtype=np.float64),
+            "df_arr": np.empty(0, dtype=np.float64),
+            "pay_ords": np.empty(0, dtype=np.int64),
+            "is_juros": np.empty(0, dtype=bool),
+            "princ_mask": np.empty(0, dtype=bool),
+            "calc_ctx": None,
         }
 
     def _evaluate_cashflows_core(
@@ -961,6 +977,15 @@ class Debenture:
                 "du_arr": du_arr_c,
                 "fluxo_arr": fl_arr,
                 "taxa_desc_arr": r_desc_arr_c,
+                "df_arr": df_arr_c,
+                "pay_ords": np.fromiter((d.toordinal() for d in d_list), dtype=np.int64, count=len(d_list)),
+                "is_juros": np.fromiter(("juros" in s.lower() for s in tipo_list_c), dtype=bool, count=len(tipo_list_c)),
+                "princ_mask": np.fromiter(
+                    ("amort" in s.lower() or "venc" in s.lower() or "princ" in s.lower() or "resgate" in s.lower() for s in tipo_list_c),
+                    dtype=bool,
+                    count=len(tipo_list_c),
+                ),
+                "calc_ctx": (True, du_arr_c, fl_arr),
             }
 
         vna_val = self.resolve_vna(
@@ -1093,6 +1118,11 @@ class Debenture:
             "du_arr": du_arr,
             "fluxo_arr": fluxo_arr,
             "taxa_desc_arr": taxa_desc_arr,
+            "df_arr": df_arr,
+            "pay_ords": pay_ords[keep_idx],
+            "is_juros": (ev_arr == 0),
+            "princ_mask": sched["princ_mask"][keep_idx],
+            "calc_ctx": (False, du_arr, yf_arr, perc_arr, ev_arr, r_di_arr, float(vna_val), float(fator_acruado_di), is_di, is_pct_di),
         }
 
     def cashflow_table(self, base_date: Union[datetime.date, str],
@@ -1226,6 +1256,41 @@ class Debenture:
         )
         return math.trunc((pu_val / pu_par_atual) * 1e6) / 1e4
 
+    def _evaluate_metric(
+        self,
+        metric_idx: int,
+        base_date: Union[datetime.date, str],
+        discount_rate_or_curve: Union[float, Curve],
+        vna: Optional[float] = None,
+        last_coupon_date: Union[datetime.date, str] = None,
+        di_curve: Optional[Union[float, Curve]] = None,
+        pu_par_val: Optional[float] = None,
+        fator_di_acumulado: Optional[float] = None,
+        custom_cashflows: Any = None,
+        di_daily_rates: Any = None,
+        vna_history: Any = None,
+        vna_projections: Any = None,
+        vna_proj: Optional[float] = None,
+        allow_download: Optional[bool] = None,
+    ) -> float:
+        res = self._evaluate_cashflows_core(
+            base_date=base_date,
+            discount_rate_or_curve=discount_rate_or_curve,
+            vna=vna,
+            last_coupon_date=last_coupon_date,
+            di_curve=di_curve,
+            pu_par_val=pu_par_val,
+            fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows,
+            di_daily_rates=di_daily_rates,
+            vna_history=vna_history,
+            vna_projections=vna_projections,
+            vna_proj=vna_proj,
+            allow_download=allow_download,
+            build_df=False,
+        )
+        return 0.0 if res["empty"] else float(res["metrics"][metric_idx])
+
     def duration(self, base_date: Union[datetime.date, str],
                  discount_rate_or_curve: Union[float, Curve],
                  vna: Optional[float] = None,
@@ -1242,25 +1307,12 @@ class Debenture:
         """
         Calcula a Macaulay Duration em dias úteis (DU).
         """
-        df_flows = self.cashflow_table(
-            base_date=base_date,
-            discount_rate_or_curve=discount_rate_or_curve,
-            vna=vna,
-            last_coupon_date=last_coupon_date,
-            di_curve=di_curve,
-            pu_par_val=pu_par_val,
-            fator_di_acumulado=fator_di_acumulado,
-            custom_cashflows=custom_cashflows,
-            di_daily_rates=di_daily_rates,
-            vna_history=vna_history,
-            vna_projections=vna_projections,
-            vna_proj=vna_proj,
-            allow_download=allow_download,
+        return self._evaluate_metric(
+            1, base_date, discount_rate_or_curve, vna=vna, last_coupon_date=last_coupon_date,
+            di_curve=di_curve, pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows, di_daily_rates=di_daily_rates, vna_history=vna_history,
+            vna_projections=vna_projections, vna_proj=vna_proj, allow_download=allow_download,
         )
-        if df_flows.empty:
-            return 0.0
-
-        return float(df_flows.attrs["cython_metrics"][1])
 
     def modified_duration(self, base_date: Union[datetime.date, str],
                           discount_rate_or_curve: Union[float, Curve],
@@ -1279,25 +1331,12 @@ class Debenture:
         Calcula a Duration Modificada em anos (base BUS/252):
         D_mod = (1 / P) * sum( (t_k / (1 + y_k)) * PV_k ), onde t_k = DU_k / 252.
         """
-        df_flows = self.cashflow_table(
-            base_date=base_date,
-            discount_rate_or_curve=discount_rate_or_curve,
-            vna=vna,
-            last_coupon_date=last_coupon_date,
-            di_curve=di_curve,
-            pu_par_val=pu_par_val,
-            fator_di_acumulado=fator_di_acumulado,
-            custom_cashflows=custom_cashflows,
-            di_daily_rates=di_daily_rates,
-            vna_history=vna_history,
-            vna_projections=vna_projections,
-            vna_proj=vna_proj,
-            allow_download=allow_download,
+        return self._evaluate_metric(
+            3, base_date, discount_rate_or_curve, vna=vna, last_coupon_date=last_coupon_date,
+            di_curve=di_curve, pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows, di_daily_rates=di_daily_rates, vna_history=vna_history,
+            vna_projections=vna_projections, vna_proj=vna_proj, allow_download=allow_download,
         )
-        if df_flows.empty:
-            return 0.0
-
-        return float(df_flows.attrs["cython_metrics"][3])
 
     def dv01(self, base_date: Union[datetime.date, str],
              discount_rate_or_curve: Union[float, Curve],
@@ -1317,25 +1356,12 @@ class Debenture:
         de deslocamento paralelo na taxa de desconto:
         DV01 = PU * D_mod * 0.0001.
         """
-        df_flows = self.cashflow_table(
-            base_date=base_date,
-            discount_rate_or_curve=discount_rate_or_curve,
-            vna=vna,
-            last_coupon_date=last_coupon_date,
-            di_curve=di_curve,
-            pu_par_val=pu_par_val,
-            fator_di_acumulado=fator_di_acumulado,
-            custom_cashflows=custom_cashflows,
-            di_daily_rates=di_daily_rates,
-            vna_history=vna_history,
-            vna_projections=vna_projections,
-            vna_proj=vna_proj,
-            allow_download=allow_download,
+        return self._evaluate_metric(
+            4, base_date, discount_rate_or_curve, vna=vna, last_coupon_date=last_coupon_date,
+            di_curve=di_curve, pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows, di_daily_rates=di_daily_rates, vna_history=vna_history,
+            vna_projections=vna_projections, vna_proj=vna_proj, allow_download=allow_download,
         )
-        if df_flows.empty:
-            return 0.0
-
-        return float(df_flows.attrs["cython_metrics"][4])
 
     def convexity(self, base_date: Union[datetime.date, str],
                   discount_rate_or_curve: Union[float, Curve],
@@ -1354,25 +1380,12 @@ class Debenture:
         Calcula a Convexidade Analítica em anos^2 (base BUS/252):
         C = (1 / P) * sum( (t_k * (t_k + 1) / (1 + y_k)^2) * PV_k ), onde t_k = DU_k / 252.
         """
-        df_flows = self.cashflow_table(
-            base_date=base_date,
-            discount_rate_or_curve=discount_rate_or_curve,
-            vna=vna,
-            last_coupon_date=last_coupon_date,
-            di_curve=di_curve,
-            pu_par_val=pu_par_val,
-            fator_di_acumulado=fator_di_acumulado,
-            custom_cashflows=custom_cashflows,
-            di_daily_rates=di_daily_rates,
-            vna_history=vna_history,
-            vna_projections=vna_projections,
-            vna_proj=vna_proj,
-            allow_download=allow_download,
+        return self._evaluate_metric(
+            5, base_date, discount_rate_or_curve, vna=vna, last_coupon_date=last_coupon_date,
+            di_curve=di_curve, pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows, di_daily_rates=di_daily_rates, vna_history=vna_history,
+            vna_projections=vna_projections, vna_proj=vna_proj, allow_download=allow_download,
         )
-        if df_flows.empty:
-            return 0.0
-
-        return float(df_flows.attrs["cython_metrics"][5])
 
     @staticmethod
     def _ir_regressive_rate(calendar_days: int) -> float:
@@ -1385,64 +1398,31 @@ class Debenture:
             return 0.175
         return 0.150
 
-    def gross_up_rate(self, base_date: Union[datetime.date, str],
-                      discount_rate: float,
-                      vna: Optional[float] = None,
-                      last_coupon_date: Union[datetime.date, str] = None,
-                      di_curve: Optional[Union[float, Curve]] = None,
-                      pu_par_val: Optional[float] = None,
-                      fator_di_acumulado: Optional[float] = None,
-                      di_daily_rates: Any = None,
-                      vna_history: Any = None,
-                      vna_projections: Any = None,
-                      vna_proj: Optional[float] = None,
-                      allow_download: Optional[bool] = None) -> float:
-        """
-        Calcula a taxa nominal com gross-up de IR (Lei 12.431 / ativos incentivados)
-        conforme metodologia ANBIMA de Z-Spread: retorna a alíquota regressiva de IR
-        sobre cada parcela futura de juros e encontra a taxa que preserva o PU indicativo.
-        """
+    def _gross_up_from_eval_res(
+        self,
+        res: Dict[str, Any],
+        base_dt: datetime.date,
+        discount_rate: float,
+        di_curve: Optional[Union[float, Curve]] = None,
+    ) -> float:
         from scipy.optimize import brentq
 
-        dl = self.allow_download if allow_download is None else bool(allow_download)
-        base_dt = self._normalize_date(base_date)
-        vna_atual = self.resolve_vna(
-            base_dt,
-            vna=vna,
-            vna_history=vna_history,
-            vna_projections=vna_projections,
-            vna_proj=vna_proj,
-            allow_download=dl,
-        )
-        pu_target, df_flows = self.present_value(
-            base_dt,
-            float(discount_rate),
-            vna=vna_atual,
-            last_coupon_date=last_coupon_date,
-            return_cashflows=True,
-            di_curve=di_curve,
-            pu_par_val=pu_par_val,
-            fator_di_acumulado=fator_di_acumulado,
-            di_daily_rates=di_daily_rates,
-            vna_history=vna_history,
-            vna_projections=vna_projections,
-            vna_proj=vna_proj,
-            allow_download=dl,
-        )
-        if df_flows.empty or pu_target <= 0.0:
+        pu_target = float(res["pu"])
+        if res["empty"] or pu_target <= 0.0:
             return float(discount_rate)
 
-        du_arr = df_flows["du"].to_numpy(dtype=np.float64)
-        flows_arr = df_flows["fluxo_nominal"].to_numpy(dtype=np.float64).copy()
-        is_juros = df_flows["evento"].astype(str).str.lower().str.contains("juros", regex=False).to_numpy()
+        du_i32 = res["du_arr"]
+        du_arr = du_i32.astype(np.float64)
+        flows_arr = res["fluxo_arr"].copy()
+        is_juros = res["is_juros"]
         if np.any(is_juros):
-            pay_dates_s = df_flows["data_pagamento"].iloc[np.flatnonzero(is_juros)]
-            for idx_j, d_raw in zip(np.flatnonzero(is_juros), pay_dates_s):
-                dc = max(1, (self._normalize_date(d_raw) - base_dt).days)
+            pay_ords = res["pay_ords"]
+            base_ord = base_dt.toordinal()
+            for idx_j in np.flatnonzero(is_juros):
+                dc = max(1, int(pay_ords[idx_j] - base_ord))
                 aliq = self._ir_regressive_rate(dc)
                 flows_arr[idx_j] /= 1.0 - aliq
 
-        du_i32 = du_arr.astype(np.int32)
         is_di = self._is_di_linked()
         is_pct_di = self._is_pct_di()
 
@@ -1468,6 +1448,50 @@ class Debenture:
         low = max(-0.90, float(discount_rate) - 0.05)
         high = float(discount_rate) + 0.50
         return float(brentq(_pv_diff, low, high, xtol=1e-10))
+
+    def gross_up_rate(self, base_date: Union[datetime.date, str],
+                      discount_rate: float,
+                      vna: Optional[float] = None,
+                      last_coupon_date: Union[datetime.date, str] = None,
+                      di_curve: Optional[Union[float, Curve]] = None,
+                      pu_par_val: Optional[float] = None,
+                      fator_di_acumulado: Optional[float] = None,
+                      di_daily_rates: Any = None,
+                      vna_history: Any = None,
+                      vna_projections: Any = None,
+                      vna_proj: Optional[float] = None,
+                      allow_download: Optional[bool] = None) -> float:
+        """
+        Calcula a taxa nominal com gross-up de IR (Lei 12.431 / ativos incentivados)
+        conforme metodologia ANBIMA de Z-Spread: retorna a alíquota regressiva de IR
+        sobre cada parcela futura de juros e encontra a taxa que preserva o PU indicativo.
+        """
+        dl = self.allow_download if allow_download is None else bool(allow_download)
+        base_dt = self._normalize_date(base_date)
+        vna_atual = self.resolve_vna(
+            base_dt,
+            vna=vna,
+            vna_history=vna_history,
+            vna_projections=vna_projections,
+            vna_proj=vna_proj,
+            allow_download=dl,
+        )
+        res = self._evaluate_cashflows_core(
+            base_dt,
+            float(discount_rate),
+            vna=vna_atual,
+            last_coupon_date=last_coupon_date,
+            di_curve=di_curve,
+            pu_par_val=pu_par_val,
+            fator_di_acumulado=fator_di_acumulado,
+            di_daily_rates=di_daily_rates,
+            vna_history=vna_history,
+            vna_projections=vna_projections,
+            vna_proj=vna_proj,
+            allow_download=dl,
+            build_df=False,
+        )
+        return self._gross_up_from_eval_res(res, base_dt, discount_rate, di_curve=di_curve)
 
     def z_spread(self, base_date: Union[datetime.date, str],
                  discount_rate: float,
@@ -1645,19 +1669,11 @@ class Debenture:
                 out["z_spread"] = float(((j_rate * r_scalar) + 1.0) / (j_rate + 1.0) - 1.0)
             elif not self._is_di_linked() and risk_free_rate is not None:
                 i_eff = (
-                    self.gross_up_rate(
-                        base_date=base_date,
-                        discount_rate=r_scalar,
-                        vna=vna_atual,
-                        last_coupon_date=last_coupon_date,
+                    self._gross_up_from_eval_res(
+                        res,
+                        self._normalize_date(base_date),
+                        r_scalar,
                         di_curve=di_curve,
-                        pu_par_val=pu_par_atual,
-                        fator_di_acumulado=fator_di_acumulado,
-                        di_daily_rates=di_daily_rates,
-                        vna_history=vna_history,
-                        vna_projections=vna_projections,
-                        vna_proj=vna_proj,
-                        allow_download=dl,
                     )
                     if incentivada
                     else r_scalar
@@ -1714,22 +1730,53 @@ class Debenture:
                 allow_download=dl,
             )
 
-        def _obj(rate: float) -> float:
-            pu_val = self.present_value(
-                base_dt,
-                float(rate),
-                vna=vna_atual,
-                last_coupon_date=last_coupon_date,
-                di_curve=di_curve,
-                pu_par_val=pu_par_atual,
-                fator_di_acumulado=fator_di_acumulado,
-                di_daily_rates=di_daily_rates,
-                vna_history=vna_history,
-                vna_projections=vna_projections,
-                vna_proj=vna_proj,
-                allow_download=dl,
-            )
-            return float(pu_val - pu_obj)
+        eval_res = self._evaluate_cashflows_core(
+            base_dt,
+            0.0,
+            vna=vna_atual,
+            last_coupon_date=last_coupon_date,
+            di_curve=di_curve,
+            pu_par_val=pu_par_atual,
+            fator_di_acumulado=fator_di_acumulado,
+            di_daily_rates=di_daily_rates,
+            vna_history=vna_history,
+            vna_projections=vna_projections,
+            vna_proj=vna_proj,
+            allow_download=dl,
+            build_df=False,
+        )
+        ctx = eval_res["calc_ctx"]
+        value_scale = float(self._value_scale)
+
+        if ctx is None:
+            def _obj(rate: float) -> float:
+                return float(-pu_obj)
+        elif ctx[0]:
+            _, du_arr_c, fl_arr_c = ctx
+            r_buf = np.empty(len(du_arr_c), dtype=np.float64)
+
+            def _obj(rate: float) -> float:
+                r_buf.fill(float(rate))
+                _, pv_arr_c, _ = _cy_compute_custom_credit_flows(du_arr_c, fl_arr_c, r_buf, value_scale)
+                pu_val = math.trunc(float(np.sum(pv_arr_c)) * value_scale) / value_scale
+                return float(pu_val - pu_obj)
+        else:
+            _, du_arr_s, yf_arr_s, perc_arr_s, ev_arr_s, r_di_arr_s, vna_s, fac_s, is_di_s, is_pct_s = ctx
+            r_buf = np.empty(len(du_arr_s), dtype=np.float64)
+            coupon_r = float(self.coupon_rate)
+            mult_di = float(self.multiplicador_di)
+            is_cricra = bool(self._is_cricra)
+            amort_vne = bool(self.amortizacao_sobre_vne)
+
+            def _obj(rate: float) -> float:
+                r_buf.fill(float(rate))
+                _, _, _, _, pv_arr_s, _ = _cy_compute_credit_cashflows(
+                    du_arr_s, yf_arr_s, perc_arr_s, ev_arr_s, r_buf, r_di_arr_s,
+                    vna_s, fac_s, coupon_r, mult_di, value_scale,
+                    is_cricra, is_di_s, is_pct_s, amort_vne,
+                )
+                pu_val = math.trunc(float(np.sum(pv_arr_s)) * value_scale) / value_scale
+                return float(pu_val - pu_obj)
 
         low = 1e-4 if self._is_pct_di() else -0.90
         high = 5.0 if self._is_pct_di() else 2.0
@@ -1787,7 +1834,7 @@ class Debenture:
                 allow_download=dl,
             )
 
-        df_flows = self.cashflow_table(
+        res = self._evaluate_cashflows_core(
             base_dt,
             0.0,
             vna=vna_atual,
@@ -1800,13 +1847,13 @@ class Debenture:
             vna_projections=vna_projections,
             vna_proj=vna_proj,
             allow_download=dl,
+            build_df=False,
         )
-        if df_flows.empty:
+        if res["empty"]:
             raise ValueError(f"Não há fluxos futuros após {base_dt} para o cálculo de TIR de {self.ticker}.")
 
-        du_arr = df_flows["du"].to_numpy(dtype=np.float64)
-        du_i32 = du_arr.astype(np.int32)
-        flows_arr = df_flows["fluxo_nominal"].to_numpy(dtype=np.float64)
+        du_i32 = res["du_arr"]
+        flows_arr = res["fluxo_arr"]
 
         def _obj(rate: float) -> float:
             return float(_cy_evaluate_gross_up_pv(du_i32, flows_arr, float(rate)) - pu_obj)
@@ -1820,6 +1867,73 @@ class Debenture:
         if f_low * f_high > 0.0:
             raise ValueError(f"Não foi possível isolar a raiz de TIR para {self.ticker} com target_pu={pu_obj}.")
         return float(brentq(_obj, low, high, xtol=xtol))
+
+    def _prepare_risky_cashflows(
+        self,
+        base_date: Union[datetime.date, str],
+        risk_free_rate_or_curve: Union[float, Curve],
+        vna: Optional[float] = None,
+        last_coupon_date: Union[datetime.date, str] = None,
+        di_curve: Optional[Union[float, Curve]] = None,
+        pu_par_val: Optional[float] = None,
+        fator_di_acumulado: Optional[float] = None,
+        custom_cashflows: Any = None,
+        di_daily_rates: Any = None,
+        vna_history: Any = None,
+        vna_projections: Any = None,
+        vna_proj: Optional[float] = None,
+        allow_download: Optional[bool] = None,
+    ) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, float, np.ndarray]]:
+        dl = self.allow_download if allow_download is None else bool(allow_download)
+        base_dt = self._normalize_date(base_date)
+        res = self._evaluate_cashflows_core(
+            base_dt,
+            risk_free_rate_or_curve,
+            vna=vna,
+            last_coupon_date=last_coupon_date,
+            di_curve=di_curve,
+            pu_par_val=pu_par_val,
+            fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows,
+            di_daily_rates=di_daily_rates,
+            vna_history=vna_history,
+            vna_projections=vna_projections,
+            vna_proj=vna_proj,
+            allow_download=dl,
+            build_df=False,
+        )
+        if res["empty"]:
+            return None
+
+        principal_ref = float(res["vna"])
+        du_series = res["du_arr"]
+        fl_series = res["fluxo_arr"]
+        fd_series = res["df_arr"]
+        princ_mask = res["princ_mask"]
+
+        grouped_cf: Dict[int, float] = {}
+        grouped_df: Dict[int, float] = {}
+        grouped_princ: Dict[int, float] = {}
+        for idx_i in range(len(du_series)):
+            d_k = int(du_series[idx_i])
+            fl_i = float(fl_series[idx_i])
+            grouped_cf[d_k] = grouped_cf.get(d_k, 0.0) + fl_i
+            if d_k not in grouped_df:
+                grouped_df[d_k] = 1.0 / max(1e-12, float(fd_series[idx_i]))
+            if princ_mask[idx_i]:
+                grouped_princ[d_k] = grouped_princ.get(d_k, 0.0) + fl_i
+
+        sorted_dus = np.array(sorted(grouped_cf.keys()), dtype=np.int32)
+        cf_arr = np.fromiter((grouped_cf[int(d_k)] for d_k in sorted_dus), dtype=np.float64, count=len(sorted_dus))
+        df_arr = np.fromiter((grouped_df[int(d_k)] for d_k in sorted_dus), dtype=np.float64, count=len(sorted_dus))
+
+        outstanding_arr = np.empty(len(sorted_dus), dtype=np.float64)
+        saldo_rem = principal_ref
+        for idx_f, d_k in enumerate(sorted_dus):
+            outstanding_arr[idx_f] = max(0.0, saldo_rem)
+            saldo_rem = max(0.0, saldo_rem - grouped_princ.get(int(d_k), 0.0))
+
+        return sorted_dus, cf_arr, df_arr, principal_ref, outstanding_arr
 
     def risky_present_value(
         self,
@@ -1844,11 +1958,9 @@ class Debenture:
         Calcula o Valor Presente ajustado ao risco de crédito (Duffie-Singleton / Jarrow-Turnbull),
         retornando `pv_risky`, `pv_risk_free`, `cva`, `expected_loss_pct` e `survival_at_maturity`.
         """
-        dl = self.allow_download if allow_download is None else bool(allow_download)
-        base_dt = self._normalize_date(base_date)
-        df_flows = self.cashflow_table(
-            base_dt,
-            risk_free_rate_or_curve,
+        prep = self._prepare_risky_cashflows(
+            base_date=base_date,
+            risk_free_rate_or_curve=risk_free_rate_or_curve,
             vna=vna,
             last_coupon_date=last_coupon_date,
             di_curve=di_curve,
@@ -1859,63 +1971,22 @@ class Debenture:
             vna_history=vna_history,
             vna_projections=vna_projections,
             vna_proj=vna_proj,
-            allow_download=dl,
+            allow_download=allow_download,
         )
-        if df_flows.empty:
+        if prep is None:
             return {"pv_risky": 0.0, "pv_risk_free": 0.0, "cva": 0.0, "expected_loss_pct": 0.0, "survival_at_maturity": 1.0}
 
+        sorted_dus, cf_arr, df_arr, principal_ref, outstanding_arr = prep
         if hazard_curve is None:
             lam = 0.0 if hazard_rate is None else max(0.0, float(hazard_rate))
-            hz = HazardRateCurve([int(df_flows["du"].max())], [lam], recovery_rate=recovery_rate)
+            q_arr = np.exp(-lam * (np.maximum(0.0, sorted_dus.astype(np.float64)) / 252.0))
         else:
-            hz = hazard_curve
-            recovery_rate = hz.recovery_rate
-
-        has_custom = (custom_cashflows is not None or self.custom_cashflows is not None)
-        principal_ref = (
-            float(vna)
-            if vna is not None
-            else (
-                float(self.nominal_value)
-                if has_custom
-                else self.resolve_vna(
-                    base_dt,
-                    vna_history=vna_history,
-                    vna_projections=vna_projections,
-                    vna_proj=vna_proj,
-                    allow_download=dl,
-                )
+            recovery_rate = hazard_curve.recovery_rate
+            q_arr = np.fromiter(
+                (hazard_curve.survival_prob(int(d_k)) for d_k in sorted_dus),
+                dtype=np.float64,
+                count=len(sorted_dus),
             )
-        )
-
-        # Consolida fluxos de mesma data (du) preservando o saldo devedor antes de cada amortização
-        grouped_cf: Dict[int, float] = {}
-        grouped_df: Dict[int, float] = {}
-        grouped_princ: Dict[int, float] = {}
-        du_series = df_flows["du"].to_numpy(dtype=np.int32)
-        fl_series = df_flows["fluxo_nominal"].to_numpy(dtype=np.float64)
-        fd_series = df_flows["fator_desconto"].to_numpy(dtype=np.float64)
-        ev_series = df_flows["evento"].astype(str).tolist()
-        for du_i, fl_i, fd_i, ev_i in zip(du_series, fl_series, fd_series, ev_series):
-            d_k = int(du_i)
-            grouped_cf[d_k] = grouped_cf.get(d_k, 0.0) + float(fl_i)
-            if d_k not in grouped_df:
-                grouped_df[d_k] = 1.0 / max(1e-12, float(fd_i))
-            ev_l = ev_i.lower()
-            if "amort" in ev_l or "venc" in ev_l or "princ" in ev_l or "resgate" in ev_l:
-                grouped_princ[d_k] = grouped_princ.get(d_k, 0.0) + float(fl_i)
-
-        sorted_dus = sorted(grouped_cf.keys())
-        du_arr = np.array(sorted_dus, dtype=np.int32)
-        cf_arr = np.array([grouped_cf[d_k] for d_k in sorted_dus], dtype=np.float64)
-        df_arr = np.array([grouped_df[d_k] for d_k in sorted_dus], dtype=np.float64)
-        q_arr = np.array([hz.survival_prob(int(d_k)) for d_k in sorted_dus], dtype=np.float64)
-
-        outstanding_arr = np.empty(len(sorted_dus), dtype=np.float64)
-        saldo_rem = principal_ref
-        for idx_f, d_k in enumerate(sorted_dus):
-            outstanding_arr[idx_f] = max(0.0, saldo_rem)
-            saldo_rem = max(0.0, saldo_rem - grouped_princ.get(d_k, 0.0))
 
         pv_r, pv_rf, cva = _cy_risky_bond_pv(
             cf_arr, df_arr, q_arr, float(recovery_rate), principal_ref, outstanding_arr
@@ -1951,24 +2022,33 @@ class Debenture:
         """Inverte a intensidade constante de default (hazard rate anualizado) implícita no PU de mercado."""
         from scipy.optimize import brentq
 
+        target = float(market_pu)
+        prep = self._prepare_risky_cashflows(
+            base_date=base_date,
+            risk_free_rate_or_curve=risk_free_rate_or_curve,
+            vna=vna,
+            last_coupon_date=last_coupon_date,
+            di_curve=di_curve,
+            pu_par_val=pu_par_val,
+            fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows,
+            di_daily_rates=di_daily_rates,
+            vna_history=vna_history,
+            vna_projections=vna_projections,
+            vna_proj=vna_proj,
+            allow_download=allow_download,
+        )
+        if prep is None:
+            return 0.0 if abs(-target) <= 1e-10 else float("nan")
+
+        sorted_dus, cf_arr, df_arr, principal_ref, outstanding_arr = prep
+        t_years = np.maximum(0.0, sorted_dus.astype(np.float64)) / 252.0
+        rec = float(recovery_rate)
+
         def _obj(lam: float) -> float:
-            return self.risky_present_value(
-                base_date=base_date,
-                risk_free_rate_or_curve=risk_free_rate_or_curve,
-                hazard_rate=lam,
-                recovery_rate=recovery_rate,
-                vna=vna,
-                last_coupon_date=last_coupon_date,
-                di_curve=di_curve,
-                pu_par_val=pu_par_val,
-                fator_di_acumulado=fator_di_acumulado,
-                custom_cashflows=custom_cashflows,
-                di_daily_rates=di_daily_rates,
-                vna_history=vna_history,
-                vna_projections=vna_projections,
-                vna_proj=vna_proj,
-                allow_download=allow_download,
-            )["pv_risky"] - float(market_pu)
+            q_arr = np.exp(-max(0.0, float(lam)) * t_years)
+            pv_r, _, _ = _cy_risky_bond_pv(cf_arr, df_arr, q_arr, rec, principal_ref, outstanding_arr)
+            return float(pv_r - target)
 
         f0 = _obj(0.0)
         if abs(f0) <= 1e-10:
@@ -2000,36 +2080,38 @@ class Debenture:
         allow_download: Optional[bool] = None,
     ) -> float:
         """Sensibilidade do PV com risco a um choque paralelo de +1 bp (0,0001) na curva de hazard rate."""
+        prep = self._prepare_risky_cashflows(
+            base_date=base_date,
+            risk_free_rate_or_curve=risk_free_rate_or_curve,
+            vna=vna,
+            last_coupon_date=last_coupon_date,
+            di_curve=di_curve,
+            pu_par_val=pu_par_val,
+            fator_di_acumulado=fator_di_acumulado,
+            custom_cashflows=custom_cashflows,
+            di_daily_rates=di_daily_rates,
+            vna_history=vna_history,
+            vna_projections=vna_projections,
+            vna_proj=vna_proj,
+            allow_download=allow_download,
+        )
+        if prep is None:
+            return 0.0
+
+        sorted_dus, cf_arr, df_arr, principal_ref, outstanding_arr = prep
         if hazard_curve is None:
-            p0 = self.risky_present_value(
-                base_date, risk_free_rate_or_curve, hazard_rate=hazard_rate, recovery_rate=recovery_rate,
-                vna=vna, last_coupon_date=last_coupon_date, di_curve=di_curve,
-                pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado, custom_cashflows=custom_cashflows,
-                di_daily_rates=di_daily_rates, vna_history=vna_history, vna_projections=vna_projections,
-                vna_proj=vna_proj, allow_download=allow_download,
-            )["pv_risky"]
-            p1 = self.risky_present_value(
-                base_date, risk_free_rate_or_curve, hazard_rate=hazard_rate + 1e-4, recovery_rate=recovery_rate,
-                vna=vna, last_coupon_date=last_coupon_date, di_curve=di_curve,
-                pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado, custom_cashflows=custom_cashflows,
-                di_daily_rates=di_daily_rates, vna_history=vna_history, vna_projections=vna_projections,
-                vna_proj=vna_proj, allow_download=allow_download,
-            )["pv_risky"]
+            t_years = np.maximum(0.0, sorted_dus.astype(np.float64)) / 252.0
+            rec = float(recovery_rate)
+            q0 = np.exp(-max(0.0, float(hazard_rate)) * t_years)
+            q1 = np.exp(-max(0.0, float(hazard_rate + 1e-4)) * t_years)
         else:
-            p0 = self.risky_present_value(
-                base_date, risk_free_rate_or_curve, hazard_curve=hazard_curve,
-                vna=vna, last_coupon_date=last_coupon_date, di_curve=di_curve,
-                pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado, custom_cashflows=custom_cashflows,
-                di_daily_rates=di_daily_rates, vna_history=vna_history, vna_projections=vna_projections,
-                vna_proj=vna_proj, allow_download=allow_download,
-            )["pv_risky"]
-            p1 = self.risky_present_value(
-                base_date, risk_free_rate_or_curve, hazard_curve=hazard_curve.shifted(1e-4),
-                vna=vna, last_coupon_date=last_coupon_date, di_curve=di_curve,
-                pu_par_val=pu_par_val, fator_di_acumulado=fator_di_acumulado, custom_cashflows=custom_cashflows,
-                di_daily_rates=di_daily_rates, vna_history=vna_history, vna_projections=vna_projections,
-                vna_proj=vna_proj, allow_download=allow_download,
-            )["pv_risky"]
+            rec = float(hazard_curve.recovery_rate)
+            hz1 = hazard_curve.shifted(1e-4)
+            q0 = np.fromiter((hazard_curve.survival_prob(int(d_k)) for d_k in sorted_dus), dtype=np.float64, count=len(sorted_dus))
+            q1 = np.fromiter((hz1.survival_prob(int(d_k)) for d_k in sorted_dus), dtype=np.float64, count=len(sorted_dus))
+
+        p0, _, _ = _cy_risky_bond_pv(cf_arr, df_arr, q0, rec, principal_ref, outstanding_arr)
+        p1, _, _ = _cy_risky_bond_pv(cf_arr, df_arr, q1, rec, principal_ref, outstanding_arr)
         return float(abs(p0 - p1))
 
 

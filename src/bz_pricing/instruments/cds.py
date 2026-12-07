@@ -15,7 +15,12 @@ from bz_pricing.core.credit_core import (
 )
 from bz_pricing.core.curves import Curve, FlatCurve
 from bz_pricing.instruments.credit import HazardRateCurve
-from bz_pricing.instruments.offshore_bonds import _resolve_discount_factor, _to_date
+from bz_pricing.instruments.offshore_bonds import (
+    _ShiftedCurve,
+    _curve_zero_rates_and_dfs,
+    _resolve_discount_factor,
+    _to_date,
+)
 
 _IMM_MONTHS = (3, 6, 9, 12)
 
@@ -183,21 +188,49 @@ def extract_df_grid_act365(
         grid_days.append(max_days)
     grid_days = sorted(set(grid_days))
 
-    t_list = []
-    df_list = []
-    for dc_i in grid_days:
-        dt_i = base_date + datetime.timedelta(days=int(dc_i))
-        _, df_i = _resolve_discount_factor(discount_curve, base_date, dt_i, calendar, "ACT/365", "auto")
-        t_y = dc_i / 365.0
-        df_eff = float(df_i) * (math.exp(-float(rate_shock) * t_y) if rate_shock != 0.0 else 1.0)
-        t_list.append(t_y)
-        df_list.append(max(1e-15, df_eff))
+    dc_arr = np.ascontiguousarray(grid_days, dtype=np.float64)
+    t_grid = np.ascontiguousarray(dc_arr / 365.0, dtype=np.float64)
 
-    return np.ascontiguousarray(t_list, dtype=np.float64), np.ascontiguousarray(df_list, dtype=np.float64)
+    has_conv = getattr(discount_curve, "has_convention", False) or isinstance(discount_curve, _ShiftedCurve)
+    interp = getattr(discount_curve, "interpolator", None)
+    basis_meta = getattr(discount_curve, "day_count_basis", None)
+    if basis_meta is None and interp is not None:
+        basis_meta = getattr(interp, "day_count_basis", None)
+    comp_meta = getattr(discount_curve, "compounding", None)
+    if comp_meta is None and interp is not None:
+        comp_meta = getattr(interp, "compounding", None)
+    is_non_b3 = (
+        isinstance(discount_curve, _ShiftedCurve)
+        or (basis_meta is not None and abs(float(basis_meta) - 252.0) > 1e-6)
+        or (
+            comp_meta is not None
+            and str(comp_meta).strip().lower() not in ("exponential", "exponential_b3", "exp_252", "b3")
+        )
+    )
+
+    if (has_conv and is_non_b3 and not (interp is not None and interp.__class__.__name__ == "FlatForward252LinearInterpolator")) and hasattr(discount_curve, "get_rates"):
+        _, df_arr = _curve_zero_rates_and_dfs(discount_curve, dc_arr, t_grid)
+    elif (not (has_conv and is_non_b3)) and hasattr(discount_curve, "get_rates"):
+        t_query = np.ascontiguousarray(np.maximum(1.0, dc_arr), dtype=np.float64)
+        r_arr = np.asarray(discount_curve.get_rates(t_query, dc_arr), dtype=np.float64)
+        df_arr = np.exp(-r_arr * t_grid)
+    else:
+        df_arr = np.fromiter(
+            (
+                float(_resolve_discount_factor(discount_curve, base_date, base_date + datetime.timedelta(days=int(dc_i)), calendar, "ACT/365", "auto")[1])
+                for dc_i in grid_days
+            ),
+            dtype=np.float64,
+            count=len(grid_days),
+        )
+
+    if rate_shock != 0.0:
+        df_arr = df_arr * np.exp(-float(rate_shock) * t_grid)
+    df_grid = np.ascontiguousarray(np.maximum(1e-15, df_arr), dtype=np.float64)
+    return t_grid, df_grid
 
 
 def _hazard_nodes_act365(hazard_curve: HazardRateCurve) -> Tuple[np.ndarray, np.ndarray]:
-    scale_t = 365.0 / float(hazard_curve.day_count_basis)
     # Mantém a relação de tempo consistente quando a curva já está em ACT/365 (fator 1.0)
     if abs(float(hazard_curve.day_count_basis) - 365.0) < 1e-9:
         return (
@@ -585,6 +618,7 @@ class CDS:
     ) -> pd.DataFrame:
         """Calcula o CS01 por vértice via re-bootstrap completo da curva de hazard rate ISDA."""
         base_dt = _to_date(base_date)
+        prep = self._prepare_arrays(base_dt, discount_curve)
         hz_base = HazardRateCurve.from_cds_quotes(
             base_dt,
             pillar_tenors,
@@ -599,11 +633,12 @@ class CDS:
             step_in_days=self.step_in_days,
             cash_settle_days=self.cash_settle_days,
         )
-        base_pv = self.price(base_dt, discount_curve, hz_base)
+        base_pv = 0.0 if prep["empty"] else float(self.side_sign * self._eval_legs(prep, hz_base)[7])
         bump_dec = float(bump_bp) * 1e-4
+        base_sp_list = [float(x) for x in pillar_spreads]
         rows = []
         for idx_p, (ten_p, sp_p) in enumerate(zip(pillar_tenors, pillar_spreads)):
-            bumped_sp = list(float(x) for x in pillar_spreads)
+            bumped_sp = list(base_sp_list)
             bumped_sp[idx_p] += bump_dec
             hz_up = HazardRateCurve.from_cds_quotes(
                 base_dt,
@@ -619,7 +654,7 @@ class CDS:
                 step_in_days=self.step_in_days,
                 cash_settle_days=self.cash_settle_days,
             )
-            up_pv = self.price(base_dt, discount_curve, hz_up)
+            up_pv = 0.0 if prep["empty"] else float(self.side_sign * self._eval_legs(prep, hz_up)[7])
             rows.append({
                 "pillar": str(ten_p),
                 "quote_spread": float(sp_p),
@@ -655,7 +690,11 @@ class CDS:
         up_sp = self._eval_legs(prep, spread_or_hazard, spread_shock=spread_shock + bump_dec, recovery_shock=recovery_shock)[7]
         cs01_val = self.side_sign * ((up_sp - clean_b) / float(bump_bp))
 
-        prep_ir = self._prepare_arrays(base_date, discount_curve, rate_shock=rate_shock + 1e-4)
+        df_v_up = np.ascontiguousarray(
+            np.maximum(1e-15, prep["df_v"] * np.exp(-1e-4 * prep["df_t"])),
+            dtype=np.float64,
+        )
+        prep_ir = {**prep, "df_v": df_v_up}
         up_ir = self._eval_legs(prep_ir, spread_or_hazard, spread_shock=spread_shock, recovery_shock=recovery_shock)[7]
         ir_dv01 = self.side_sign * (up_ir - clean_b)
 
@@ -690,7 +729,7 @@ class CDS:
     ) -> pd.DataFrame:
         """Avalia uma grade de choques de spread (em bps) e retorna MtM, PnL e CS01."""
         prep = self._prepare_arrays(base_date, discount_curve)
-        base_clean = self.price(base_date, discount_curve, spread_or_hazard)
+        base_clean = 0.0 if prep["empty"] else float(self.side_sign * self._eval_legs(prep, spread_or_hazard)[7])
         rows = []
         for sh_bp in spread_shocks_bps:
             sh_dec = float(sh_bp) * 1e-4
@@ -769,29 +808,6 @@ class CDX(CDS):
             self.index_factor = min(1.0, max(0.0, float(active_w / tot_w) if tot_w > 0.0 else 0.0))
         else:
             self.index_factor = max(0.0, float(self.n_constituents - self.defaulted_count) / float(self.n_constituents))
-
-    @classmethod
-    def from_tenor(
-        cls,
-        ticker: str,
-        base_date: Union[datetime.date, str],
-        tenor_years: float = 5.0,
-        running_coupon: float = 0.01,
-        notional: float = 10_000_000.0,
-        side: str = "BUY_PROTECTION",
-        recovery_rate: float = 0.40,
-        **kwargs: Any,
-    ) -> "CDX":
-        mat_dt = resolve_imm_maturity(base_date, tenor_years=tenor_years)
-        return cls(
-            ticker=ticker,
-            maturity_date=mat_dt,
-            running_coupon=running_coupon,
-            notional=notional,
-            side=side,
-            recovery_rate=recovery_rate,
-            **kwargs,
-        )
 
     def _normalize_constituents(
         self,
@@ -886,9 +902,10 @@ class CDX(CDS):
         spread_shock: float = 0.0,
         rate_shock: float = 0.0,
         recovery_shock: float = 0.0,
+        _prep: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Avalia o valor intrínseco do CDX somando a precificação em lote Cython dos constituintes ativos."""
-        prep = self._prepare_arrays(base_date, discount_curve, rate_shock=0.0)
+        prep = _prep if _prep is not None else self._prepare_arrays(base_date, discount_curve, rate_shock=0.0)
         if prep["empty"]:
             return {
                 "intrinsic_clean_npv": 0.0, "intrinsic_dirty_npv": 0.0,
@@ -999,8 +1016,14 @@ class CDX(CDS):
         constituent_spreads: Optional[Union[Sequence[float], Dict[str, float]]] = None,
     ) -> Dict[str, float]:
         """Compara o spread e o MtM cotados do índice contra a cesta intrínseca de constituintes."""
-        idx_npv = self.price(base_date, discount_curve, float(index_spread))
-        intr = self.intrinsic_valuation(base_date, discount_curve, constituent_spreads=constituent_spreads)
+        prep = self._prepare_arrays(base_date, discount_curve, rate_shock=0.0)
+        idx_npv = 0.0 if prep["empty"] else float(self.side_sign * self._eval_legs(prep, float(index_spread))[7])
+        intr = self.intrinsic_valuation(
+            base_date,
+            discount_curve,
+            constituent_spreads=constituent_spreads,
+            _prep=prep,
+        )
         intr_sp = float(intr["intrinsic_par_spread"])
         return {
             "index_spread": float(index_spread),

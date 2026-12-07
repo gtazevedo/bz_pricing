@@ -1,3 +1,4 @@
+from bisect import bisect_right
 import datetime
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -186,25 +187,31 @@ class CallableBond:
         raise TypeError(f"Tipo de título '{type(bond).__name__}' não suportado em CallableBond.from_bond.")
 
     def _bus252_coupon_dates(self, base_dt: datetime.date) -> Tuple[datetime.date, List[datetime.date]]:
-        step_months = 12 // self.freq
-        dates: List[datetime.date] = []
-        k = 0
+        sig = (self.maturity_date, self.issue_date, self.freq)
         lower = min(base_dt, self.issue_date) if self.issue_date is not None else base_dt
-        while True:
-            tot_m = (self.maturity_date.year * 12 + (self.maturity_date.month - 1)) - k * step_months
-            y, m0 = divmod(tot_m, 12)
-            m = m0 + 1
-            d_max = (datetime.date(y + (m // 12), (m % 12) + 1, 1) - datetime.timedelta(days=1)).day
-            dt = datetime.date(y, m, min(self.maturity_date.day, d_max))
-            dates.append(dt)
-            if dt <= lower and dt <= base_dt:
-                break
-            k += 1
-        dates.reverse()
-        future = [d for d in dates if d > base_dt]
-        past_eq = [d for d in dates if d <= base_dt]
-        prev_cpn = past_eq[-1] if past_eq else dates[0]
-        return prev_cpn, future
+        cache = getattr(self, "_bus252_dates_cache", None)
+        if cache is not None and cache[0] == sig and cache[1] <= lower:
+            dates = cache[2]
+        else:
+            step_months = 12 // self.freq
+            dates_list: List[datetime.date] = []
+            k = 0
+            while True:
+                tot_m = (self.maturity_date.year * 12 + (self.maturity_date.month - 1)) - k * step_months
+                y, m0 = divmod(tot_m, 12)
+                m = m0 + 1
+                d_max = (datetime.date(y + (m // 12), (m % 12) + 1, 1) - datetime.timedelta(days=1)).day
+                dt = datetime.date(y, m, min(self.maturity_date.day, d_max))
+                dates_list.append(dt)
+                if dt <= lower and dt <= base_dt:
+                    break
+                k += 1
+            dates_list.reverse()
+            dates = tuple(dates_list)
+            self._bus252_dates_cache = (sig, lower, dates)
+        pos = bisect_right(dates, base_dt)
+        prev_cpn = dates[pos - 1] if pos > 0 else dates[0]
+        return prev_cpn, list(dates[pos:])
 
     def _cashflow_schedule(self, base_dt: datetime.date) -> Tuple[List[datetime.date], List[float]]:
         """Retorna `(future_dates, amounts)` futuros estritamente após `base_dt`."""
@@ -402,20 +409,9 @@ class CallableBond:
 
         n_pts = len(grid_times)
         t_grid = np.ascontiguousarray(grid_times, dtype=np.float64)
-        dfs_grid = np.empty(n_pts, dtype=np.float64)
+        dfs_grid = self._dfs_for_tree_grid(base_dt, t_grid, grid_dates, time_basis, rate_or_curve)
         cf_grid = np.zeros(n_pts, dtype=np.float64)
-        dfs_grid[0] = 1.0
-
         for i in range(1, n_pts):
-            d_i = grid_dates[i]
-            if d_i is not None and isinstance(rate_or_curve, Curve) and self.day_count != "BUS/252":
-                # Avaliação exata no calendário sobre nós contratuais
-                _, df_i = _resolve_discount_factor(
-                    rate_or_curve, base_dt, d_i, self.calendar, self.day_count, "auto"
-                )
-                dfs_grid[i] = float(df_i)
-            else:
-                dfs_grid[i] = self._discount_at_tree_time(base_dt, float(t_grid[i]), time_basis, rate_or_curve)
             t_key = round(float(t_grid[i]), 9)
             if t_key in cf_by_t:
                 cf_grid[i] = cf_by_t[t_key]
@@ -432,6 +428,7 @@ class CallableBond:
             "base_dt": base_dt,
             "time_basis": time_basis,
             "t_grid": t_grid,
+            "grid_dates": grid_dates,
             "dfs_grid": np.ascontiguousarray(dfs_grid, dtype=np.float64),
             "cf_grid": np.ascontiguousarray(cf_grid, dtype=np.float64),
             "call_active": np.ascontiguousarray(call_active, dtype=np.int32),
@@ -439,6 +436,71 @@ class CallableBond:
             "put_active": np.ascontiguousarray(put_active, dtype=np.int32),
             "put_dirty": np.ascontiguousarray(put_dirty, dtype=np.float64),
         }
+
+    def _dfs_for_tree_grid(
+        self,
+        base_dt: datetime.date,
+        t_grid: np.ndarray,
+        grid_dates: List[Optional[datetime.date]],
+        time_basis: float,
+        rate_or_curve: Union[float, Curve],
+    ) -> np.ndarray:
+        n_pts = len(t_grid)
+        if not isinstance(rate_or_curve, Curve):
+            r_f = float(rate_or_curve)
+            if self.day_count == "BUS/252":
+                dfs_grid = np.power(1.0 + r_f, -t_grid)
+            else:
+                dfs_grid = np.exp(-r_f * t_grid)
+            dfs_grid[0] = 1.0
+            return np.ascontiguousarray(dfs_grid, dtype=np.float64)
+
+        t_pos = t_grid[1:]
+        if self.day_count == "BUS/252":
+            du_q = np.maximum(1e-8, t_pos * 252.0)
+            dc_q = t_pos * 365.0
+            if hasattr(rate_or_curve, "discount_factors"):
+                tail_dfs = np.ascontiguousarray(rate_or_curve.discount_factors(du_q, dc_q), dtype=np.float64)
+            else:
+                tail_dfs = np.fromiter(
+                    (float(rate_or_curve.discount_factor(float(u), float(c))) for u, c in zip(du_q, dc_q)),
+                    dtype=np.float64,
+                    count=len(t_pos),
+                )
+        else:
+            dc_q = np.maximum(1e-8, t_pos * time_basis)
+            if getattr(rate_or_curve, "has_convention", False) or isinstance(rate_or_curve, _ShiftedCurve):
+                if hasattr(rate_or_curve, "discount_factors"):
+                    tail_dfs = np.ascontiguousarray(rate_or_curve.discount_factors(dc_q, dc_q), dtype=np.float64)
+                else:
+                    tail_dfs = np.fromiter(
+                        (float(rate_or_curve.discount_factor(float(c), float(c))) for c in dc_q),
+                        dtype=np.float64,
+                        count=len(t_pos),
+                    )
+            else:
+                if hasattr(rate_or_curve, "get_rates"):
+                    r_arr = np.asarray(rate_or_curve.get_rates(dc_q, dc_q), dtype=np.float64)
+                else:
+                    r_arr = np.fromiter(
+                        (float(rate_or_curve.get_rate(float(c), float(c))) for c in dc_q),
+                        dtype=np.float64,
+                        count=len(t_pos),
+                    )
+                tail_dfs = np.exp(-r_arr * t_pos)
+
+        dfs_grid = np.empty(n_pts, dtype=np.float64)
+        dfs_grid[0] = 1.0
+        dfs_grid[1:] = tail_dfs
+        if self.day_count != "BUS/252":
+            for i in range(1, n_pts):
+                d_i = grid_dates[i]
+                if d_i is not None:
+                    _, df_i = _resolve_discount_factor(
+                        rate_or_curve, base_dt, d_i, self.calendar, self.day_count, "auto"
+                    )
+                    dfs_grid[i] = float(df_i)
+        return dfs_grid
 
     def dirty_price(
         self,
@@ -615,14 +677,15 @@ class CallableBond:
             }
 
         basis = float(inp["time_basis"])
-        inp_up = self.prepare_tree_inputs(base_date, self._bumped_rate_or_curve(rate_or_curve, dy, basis), grid_steps=grid_steps)
-        inp_dn = self.prepare_tree_inputs(base_date, self._bumped_rate_or_curve(rate_or_curve, -dy, basis), grid_steps=grid_steps)
-        dfs_up = inp_up["dfs_grid"]
-        dfs_dn = inp_dn["dfs_grid"]
-        if len(dfs_up) != len(inp["t_grid"]):
-            dfs_up = np.ascontiguousarray(inp["dfs_grid"] * np.exp(-float(dy) * inp["t_grid"]), dtype=np.float64)
-        if len(dfs_dn) != len(inp["t_grid"]):
-            dfs_dn = np.ascontiguousarray(inp["dfs_grid"] * np.exp(float(dy) * inp["t_grid"]), dtype=np.float64)
+        base_dt = inp["base_dt"]
+        t_grid = inp["t_grid"]
+        grid_dates = inp["grid_dates"]
+        dfs_up = self._dfs_for_tree_grid(
+            base_dt, t_grid, grid_dates, basis, self._bumped_rate_or_curve(rate_or_curve, dy, basis)
+        )
+        dfs_dn = self._dfs_for_tree_grid(
+            base_dt, t_grid, grid_dates, basis, self._bumped_rate_or_curve(rate_or_curve, -dy, basis)
+        )
 
         dirty, straight, opt_val, eff_dur, eff_dv01, eff_conv, oas_dv01, spread_dur, vega = hw1f_bond_risk_metrics(
             inp["t_grid"], inp["dfs_grid"], dfs_up, dfs_dn, inp["cf_grid"],
@@ -654,9 +717,10 @@ class CallableBond:
         horizon_dt: datetime.date,
         redemption_strike: Optional[float] = None,
         strike_price_type: str = "clean",
+        _schedule: Optional[Tuple[List[datetime.date], List[float]]] = None,
     ) -> float:
         """Resolve a taxa interna de retorno para maturidade ou exercício antecipado."""
-        fut_dates, fut_amts = self._cashflow_schedule(base_dt)
+        fut_dates, fut_amts = _schedule if _schedule is not None else self._cashflow_schedule(base_dt)
         if not fut_dates:
             return 0.0
 
@@ -732,16 +796,20 @@ class CallableBond:
         target_dirty: float,
         schedule: List[Tuple[datetime.date, float, str]],
         style: str,
+        _cashflow_sched: Optional[Tuple[List[datetime.date], List[float]]] = None,
     ) -> List[Dict[str, Any]]:
         valid = [(d, px, pt) for d, px, pt in schedule if base_dt < d < self.maturity_date]
         if style == "european" and valid:
             valid = [valid[0]]
+        if not valid:
+            return []
+        cf_sched = _cashflow_sched if _cashflow_sched is not None else self._cashflow_schedule(base_dt)
         return [
             {
                 "date": d_ex,
                 "strike_price": float(px),
                 "price_type": pt,
-                "yield": self._solve_yield_for_horizon(base_dt, target_dirty, d_ex, px, pt),
+                "yield": self._solve_yield_for_horizon(base_dt, target_dirty, d_ex, px, pt, _schedule=cf_sched),
             }
             for d_ex, px, pt in valid
         ]
@@ -776,9 +844,15 @@ class CallableBond:
     ) -> Dict[str, Any]:
         """Calcula o Yield-to-Worst (menor retorno entre YTM e todos os YTC)."""
         base_dt = coerce_date(base_date)
-        ytm = self.yield_to_maturity(base_dt, target_price, clean_input=clean_input)
-        calls = self.yield_to_call(base_dt, target_price, clean_input=clean_input)
-        puts = self.yield_to_put(base_dt, target_price, clean_input=clean_input)
+        ai = self.accrued_interest(base_dt) if clean_input else 0.0
+        target_dirty = float(target_price) + ai
+        cf_sched = self._cashflow_schedule(base_dt)
+        if self._base_bond is not None and clean_input:
+            ytm = float(self._base_bond.ytm_from_clean_price(base_dt, float(target_price)))
+        else:
+            ytm = self._solve_yield_for_horizon(base_dt, target_dirty, self.maturity_date, _schedule=cf_sched)
+        calls = self._yields_for_schedule(base_dt, target_dirty, self.call_schedule, self.call_style, _cashflow_sched=cf_sched)
+        puts = self._yields_for_schedule(base_dt, target_dirty, self.put_schedule, self.put_style, _cashflow_sched=cf_sched)
 
         best_y = float(ytm)
         worst_dt = self.maturity_date

@@ -290,6 +290,52 @@ def _curve_zero_rate_and_df(curve: Curve, dc: float, tau_fallback: float) -> Tup
     return r, float(df_from_zero_rate(r, max(0.0, tau_fallback), 1.0, "continuous", 1))
 
 
+def _curve_zero_rates_and_dfs(
+    curve: Curve, dc_arr: np.ndarray, tau_fallback_arr: np.ndarray
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Avalia taxas zero e fatores de desconto em lote na curva offshore."""
+    n = len(dc_arr)
+    if n == 0:
+        return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
+    dc_f = np.ascontiguousarray(dc_arr, dtype=np.float64)
+    r_arr = np.ascontiguousarray(curve.get_rates(dc_f), dtype=np.float64)
+    if getattr(curve, "has_convention", False) or isinstance(curve, _ShiftedCurve):
+        if hasattr(curve, "discount_factors"):
+            df_arr = np.ascontiguousarray(curve.discount_factors(dc_f), dtype=np.float64)
+        else:
+            df_arr = np.fromiter(
+                (float(curve.discount_factor(float(d))) for d in dc_f),
+                dtype=np.float64,
+                count=n,
+            )
+    else:
+        interp = getattr(curve, "interpolator", None)
+        if interp is not None and hasattr(interp, "day_count_basis"):
+            basis = float(interp.day_count_basis)
+            comp = str(interp.compounding).strip().lower()
+            freq = int(getattr(interp, "freq", 1))
+            if comp in ("continuous", "cont"):
+                df_arr = np.exp(-r_arr * (dc_f / basis))
+            elif comp == "simple":
+                df_arr = 1.0 / (1.0 + r_arr * (dc_f / basis))
+            elif comp == "compound_annual":
+                df_arr = np.power(1.0 + r_arr / float(freq), -float(freq) * (dc_f / basis))
+            else:
+                df_arr = np.fromiter(
+                    (float(df_from_zero_rate(float(rv), float(dv), basis, comp, freq)) for rv, dv in zip(r_arr, dc_f)),
+                    dtype=np.float64,
+                    count=n,
+                )
+        else:
+            df_arr = np.exp(-r_arr * np.maximum(0.0, np.asarray(tau_fallback_arr, dtype=np.float64)))
+
+    zero_mask = dc_f <= 0.0
+    if np.any(zero_mask):
+        r_arr[zero_mask] = 0.0
+        df_arr[zero_mask] = 1.0
+    return r_arr, df_arr
+
+
 def _coerce_cpi_series(cpi_history: Any) -> pd.Series:
     if isinstance(cpi_history, pd.Series):
         s = cpi_history.copy()
@@ -521,66 +567,99 @@ class USTreasuryNoteBond:
         dates.reverse()
         return dates
 
-    def _period_bounds(self, base_date: datetime.date) -> Tuple[datetime.date, List[datetime.date]]:
+    def _schedule_context(self, base_date: datetime.date) -> Dict[str, Any]:
+        sig = (
+            base_date,
+            self.maturity_date,
+            self.issue_date,
+            self.coupon_rate,
+            self.face_value,
+            self.freq,
+            self.day_count,
+            self.end_of_month,
+        )
+        cached = getattr(self, "_sched_cache", None)
+        if cached is not None and cached["sig"] == sig:
+            return cached
+
         sched = self._full_nominal_schedule(base_date)
         future = [d for d in sched if d > base_date]
         past_or_eq = [d for d in sched if d <= base_date]
         prev_cpn = past_or_eq[-1] if past_or_eq else sched[0]
-        return prev_cpn, future
+
+        if base_date >= self.maturity_date or not future:
+            w = 0.0
+            taus: List[float] = []
+            amounts: List[float] = []
+        else:
+            next_cpn = future[0]
+            if self.issue_date is not None and base_date < self.issue_date:
+                w = 1.0
+            elif self.day_count == "ACT/ACT_ICMA":
+                span = (next_cpn - prev_cpn).days
+                w = float((next_cpn - base_date).days) / float(span) if span > 0 else 0.0
+            else:
+                acc_yf = _year_fraction_bond(prev_cpn, base_date, self.day_count, self.freq, prev_cpn, next_cpn)
+                w = max(0.0, 1.0 - float(self.freq) * acc_yf)
+
+            cpn_amt = self.face_value * (self.coupon_rate / float(self.freq))
+            taus = []
+            amounts = []
+            n_fut = len(future)
+            for idx, d in enumerate(future):
+                prev_d = prev_cpn if idx == 0 else future[idx - 1]
+                if self.day_count == "ACT/ACT_ICMA":
+                    tau_k = (float(idx) + w) / float(self.freq)
+                    amt_cpn = cpn_amt
+                elif self.day_count in ("ACT/365", "ACT/360"):
+                    tau_k = _year_fraction_bond(base_date, d, self.day_count, self.freq, prev_d, d)
+                    amt_cpn = self.face_value * self.coupon_rate * _year_fraction_bond(prev_d, d, self.day_count, self.freq, prev_d, d)
+                else:
+                    tau_k = _year_fraction_bond(base_date, d, self.day_count, self.freq, prev_d, d)
+                    amt_cpn = cpn_amt
+                amt = amt_cpn + (self.face_value if idx == n_fut - 1 else 0.0)
+                taus.append(tau_k)
+                amounts.append(amt)
+
+        ctx = {
+            "sig": sig,
+            "prev_cpn": prev_cpn,
+            "future": future,
+            "w": w,
+            "taus": taus,
+            "amounts": amounts,
+            "taus_arr": np.asarray(taus, dtype=np.float64),
+            "amounts_arr": np.asarray(amounts, dtype=np.float64),
+        }
+        self._sched_cache = ctx
+        return ctx
+
+    def _period_bounds(self, base_date: datetime.date) -> Tuple[datetime.date, List[datetime.date]]:
+        ctx = self._schedule_context(base_date)
+        return ctx["prev_cpn"], list(ctx["future"])
 
     def get_coupon_dates(self, base_date: Union[datetime.date, str]) -> List[datetime.date]:
-        _, future = self._period_bounds(_to_date(base_date))
-        return future
+        return list(self._schedule_context(_to_date(base_date))["future"])
 
     def payment_date(self, nominal_date: datetime.date) -> datetime.date:
         return _to_date(self.calendar.following(nominal_date))
 
     def fractional_period(self, base_date: Union[datetime.date, str]) -> float:
-        base_dt = _to_date(base_date)
-        if base_dt >= self.maturity_date:
-            return 0.0
-        prev_cpn, future = self._period_bounds(base_dt)
-        next_cpn = future[0]
-        if self.issue_date is not None and base_dt < self.issue_date:
-            return 1.0
-        if self.day_count == "ACT/ACT_ICMA":
-            span = (next_cpn - prev_cpn).days
-            return float((next_cpn - base_dt).days) / float(span) if span > 0 else 0.0
-        acc_yf = _year_fraction_bond(prev_cpn, base_dt, self.day_count, self.freq, prev_cpn, next_cpn)
-        return max(0.0, 1.0 - float(self.freq) * acc_yf)
+        return float(self._schedule_context(_to_date(base_date))["w"])
 
     def accrued_interest(self, base_date: Union[datetime.date, str]) -> float:
         base_dt = _to_date(base_date)
         if base_dt >= self.maturity_date or (self.issue_date is not None and base_dt <= self.issue_date):
             return 0.0
-        prev_cpn, future = self._period_bounds(base_dt)
-        next_cpn = future[0]
+        ctx = self._schedule_context(base_dt)
+        prev_cpn = ctx["prev_cpn"]
+        next_cpn = ctx["future"][0]
         yf_acc = _year_fraction_bond(prev_cpn, base_dt, self.day_count, self.freq, prev_cpn, next_cpn)
         return self.face_value * self.coupon_rate * yf_acc
 
     def _cashflow_times_and_amounts(self, base_dt: datetime.date) -> Tuple[List[datetime.date], List[float], List[float]]:
-        prev_cpn, future = self._period_bounds(base_dt)
-        if not future:
-            return [], [], []
-        cpn_amt = self.face_value * (self.coupon_rate / float(self.freq))
-        w = self.fractional_period(base_dt)
-        taus: List[float] = []
-        amounts: List[float] = []
-        for idx, d in enumerate(future):
-            prev_d = prev_cpn if idx == 0 else future[idx - 1]
-            if self.day_count == "ACT/ACT_ICMA":
-                tau_k = (float(idx) + w) / float(self.freq)
-                amt_cpn = cpn_amt
-            elif self.day_count in ("ACT/365", "ACT/360"):
-                tau_k = _year_fraction_bond(base_dt, d, self.day_count, self.freq, prev_d, d)
-                amt_cpn = self.face_value * self.coupon_rate * _year_fraction_bond(prev_d, d, self.day_count, self.freq, prev_d, d)
-            else:
-                tau_k = _year_fraction_bond(base_dt, d, self.day_count, self.freq, prev_d, d)
-                amt_cpn = cpn_amt
-            amt = amt_cpn + (self.face_value if idx == len(future) - 1 else 0.0)
-            taus.append(tau_k)
-            amounts.append(amt)
-        return future, taus, amounts
+        ctx = self._schedule_context(base_dt)
+        return list(ctx["future"]), list(ctx["taus"]), list(ctx["amounts"])
 
     def _resolve_yield_convention(self, yield_convention: Optional[str]) -> str:
         yc = self.yield_convention if yield_convention is None else str(yield_convention).strip().lower()
@@ -596,11 +675,14 @@ class USTreasuryNoteBond:
     ) -> Tuple[float, float, float, float, float]:
         if base_dt >= self.maturity_date:
             return float(self.face_value), 0.0, 0.0, 0.0, 0.0
-        _, taus, amounts = self._cashflow_times_and_amounts(base_dt)
-        if not taus:
+        ctx = self._schedule_context(base_dt)
+        taus_arr = ctx["taus_arr"]
+        if len(taus_arr) == 0:
             return float(self.face_value), 0.0, 0.0, 0.0, 0.0
+        amounts = ctx["amounts"]
+        amounts_arr = ctx["amounts_arr"]
         yc = self._resolve_yield_convention(yield_convention)
-        w = self.fractional_period(base_dt)
+        w = ctx["w"]
         if yc == "treasury" and 0.0 < w < 1.0 - 1e-12:
             # 31 CFR Part 356 Appendix B: desconto simples no período fracionário inicial e composto nos períodos inteiros
             f = float(self.freq)
@@ -626,8 +708,8 @@ class USTreasuryNoteBond:
             return float(pv), float(mac_dur), float(mod_dur), float(dv01), float(conv)
 
         pv, _, mac_dur, mod_dur, dv01, conv = evaluate_cashflows_flat_rate(
-            np.asarray(taus, dtype=np.float64),
-            np.asarray(amounts, dtype=np.float64),
+            taus_arr,
+            amounts_arr,
             float(ytm),
             day_count_basis=1.0,
             compounding=Compounding.COMPOUND_ANNUAL,
@@ -654,17 +736,51 @@ class USTreasuryNoteBond:
     ) -> float:
         return self.dirty_price(base_date, ytm, yield_convention=yield_convention) - self.accrued_interest(base_date)
 
+    def _evaluate_cashflow_arrays(
+        self,
+        base_dt: datetime.date,
+        yield_or_curve: Union[float, Curve],
+    ) -> Optional[Tuple[List[datetime.date], np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+        ctx = self._schedule_context(base_dt)
+        future = ctx["future"]
+        if not future:
+            return None
+        taus_arr = ctx["taus_arr"]
+        amounts_arr = ctx["amounts_arr"]
+        base_ord = base_dt.toordinal()
+        dc_arr = np.fromiter((d.toordinal() - base_ord for d in future), dtype=np.float64, count=len(future))
+        is_crv = isinstance(yield_or_curve, Curve)
+        if is_crv:
+            r_arr, df_arr = _curve_zero_rates_and_dfs(yield_or_curve, dc_arr, taus_arr)
+        else:
+            f = float(self.freq)
+            w = ctx["w"]
+            use_tsy = (self.yield_convention == "treasury") and (0.0 < w < 1.0 - 1e-12)
+            r_k = float(yield_or_curve)
+            r_arr = np.full(len(future), r_k, dtype=np.float64)
+            if use_tsy:
+                idx_arr = np.arange(len(future), dtype=np.float64)
+                df_arr = np.power(1.0 + r_k / f, -idx_arr) / (1.0 + w * (r_k / f))
+            else:
+                df_arr = np.power(1.0 + r_k / f, -f * taus_arr)
+        pv_arr = amounts_arr * df_arr
+        return future, dc_arr, taus_arr, amounts_arr, r_arr, df_arr, pv_arr
+
     def present_value(
         self,
         base_date: Union[datetime.date, str],
         yield_or_curve: Union[float, Curve],
         return_cashflows: bool = False,
     ) -> Union[float, Tuple[float, pd.DataFrame]]:
-        df_cf = self.cashflow_table(base_date, yield_or_curve)
-        pv = self.face_value if df_cf.empty else float(df_cf["valor_presente"].sum())
         if return_cashflows:
+            df_cf = self.cashflow_table(base_date, yield_or_curve)
+            pv = self.face_value if df_cf.empty else float(df_cf["valor_presente"].sum())
             return pv, df_cf
-        return pv
+        base_dt = _to_date(base_date)
+        evaluated = self._evaluate_cashflow_arrays(base_dt, yield_or_curve)
+        if evaluated is None:
+            return float(self.face_value)
+        return float(np.sum(evaluated[6]))
 
     def cashflow_table(
         self,
@@ -672,39 +788,25 @@ class USTreasuryNoteBond:
         yield_or_curve: Union[float, Curve],
     ) -> pd.DataFrame:
         base_dt = _to_date(base_date)
-        future, taus, amounts = self._cashflow_times_and_amounts(base_dt)
-        if not future:
+        evaluated = self._evaluate_cashflow_arrays(base_dt, yield_or_curve)
+        if evaluated is None:
             return pd.DataFrame(
                 columns=["data_nominal", "data_pagamento", "dc", "tau", "tipo", "fluxo_nominal", "taxa", "fator_desconto", "valor_presente"]
             )
-        rows = []
-        is_crv = isinstance(yield_or_curve, Curve)
-        f = float(self.freq)
-        w = self.fractional_period(base_dt) if not is_crv else 1.0
-        use_tsy = (not is_crv) and (self.yield_convention == "treasury") and (0.0 < w < 1.0 - 1e-12)
-        for idx, (d_nom, tau_k, amt) in enumerate(zip(future, taus, amounts)):
-            dc_k = (d_nom - base_dt).days
-            if is_crv:
-                r_k, df_k = _curve_zero_rate_and_df(yield_or_curve, float(dc_k), tau_k)
-            else:
-                r_k = float(yield_or_curve)
-                if use_tsy:
-                    df_k = math.pow(1.0 + r_k / f, -idx) / (1.0 + w * (r_k / f))
-                else:
-                    df_k = math.pow(1.0 + r_k / f, -f * tau_k)
-            pv_k = amt * df_k
-            rows.append({
-                "data_nominal": d_nom,
-                "data_pagamento": self.payment_date(d_nom),
-                "dc": dc_k,
-                "tau": tau_k,
-                "tipo": "Cupom + Principal" if idx == len(future) - 1 else "Cupom",
-                "fluxo_nominal": amt,
-                "taxa": r_k,
-                "fator_desconto": df_k,
-                "valor_presente": pv_k,
-            })
-        return pd.DataFrame(rows)
+        future, dc_arr, taus_arr, amounts_arr, r_arr, df_arr, pv_arr = evaluated
+        n = len(future)
+        tipos = ["Cupom"] * (n - 1) + ["Cupom + Principal"]
+        return pd.DataFrame({
+            "data_nominal": future,
+            "data_pagamento": [self.payment_date(d_nom) for d_nom in future],
+            "dc": dc_arr.astype(np.int64),
+            "tau": taus_arr,
+            "tipo": tipos,
+            "fluxo_nominal": amounts_arr,
+            "taxa": r_arr,
+            "fator_desconto": df_arr,
+            "valor_presente": pv_arr,
+        })
 
     def ytm_from_dirty_price(
         self,
@@ -720,8 +822,35 @@ class USTreasuryNoteBond:
         if target <= 0.0:
             raise ValueError("target_dirty_price deve ser estritamente positivo.")
 
-        def _obj(y: float) -> float:
-            return self.dirty_price(base_dt, y, yield_convention=yield_convention) - target
+        ctx = self._schedule_context(base_dt)
+        taus_arr = ctx["taus_arr"]
+        if len(taus_arr) == 0:
+            return float(brentq(lambda _y: float(self.face_value) - target, -0.50, 2.0, xtol=xtol))
+        amounts_arr = ctx["amounts_arr"]
+        yc = self._resolve_yield_convention(yield_convention)
+        w = ctx["w"]
+        f = float(self.freq)
+        if yc == "treasury" and 0.0 < w < 1.0 - 1e-12:
+            k_arr = np.arange(len(amounts_arr), dtype=np.float64)
+
+            def _obj(y: float) -> float:
+                x = float(y) / f
+                pv = float(np.sum(amounts_arr * np.power(1.0 + x, -k_arr))) / (1.0 + w * x)
+                return pv - target
+        else:
+            def _obj(y: float) -> float:
+                pv = evaluate_cashflows_flat_rate(
+                    taus_arr,
+                    amounts_arr,
+                    float(y),
+                    day_count_basis=1.0,
+                    compounding=Compounding.COMPOUND_ANNUAL,
+                    freq=self.freq,
+                    df_trunc_decimals=-1,
+                    flow_precision_decimals=-1,
+                    pv_precision_decimals=-1,
+                )[0]
+                return float(pv - target)
 
         return float(brentq(_obj, -0.50, 2.0, xtol=xtol))
 
@@ -1033,9 +1162,10 @@ class OffshoreBond(USTreasuryNoteBond):
         if target_dirty <= 0.0:
             raise ValueError("Preço alvo sujo deve ser estritamente positivo.")
 
-        df_cf = self.cashflow_table(base_dt, zero_curve)
-        if df_cf.empty:
+        evaluated = self._evaluate_cashflow_arrays(base_dt, zero_curve)
+        if evaluated is None:
             return 0.0
+        _, dc_arr, taus_cf, cfs, _, base_dfs, _ = evaluated
 
         curve_basis = getattr(zero_curve, "day_count_basis", None)
         if curve_basis is None:
@@ -1043,22 +1173,33 @@ class OffshoreBond(USTreasuryNoteBond):
             if interp is not None and hasattr(interp, "day_count_basis"):
                 curve_basis = float(interp.day_count_basis)
         if curve_basis is not None and float(curve_basis) > 0.0:
-            taus = df_cf["dc"].to_numpy(dtype=np.float64) / float(curve_basis)
+            taus = dc_arr / float(curve_basis)
         else:
-            taus = df_cf["tau"].to_numpy(dtype=np.float64)
-        cfs = df_cf["fluxo_nominal"].to_numpy(dtype=np.float64)
-        base_dfs = df_cf["fator_desconto"].to_numpy(dtype=np.float64)
+            taus = taus_cf
         comp = str(spread_compounding).strip().lower()
         f = float(self.freq)
+        base_pv_weights = cfs * base_dfs
 
         def _pv_err(z: float) -> float:
             if comp in ("continuous", "cont"):
                 adj = np.exp(-float(z) * taus)
             else:
                 adj = np.power(1.0 + float(z) / f, -f * taus)
-            return float(np.sum(cfs * base_dfs * adj) - target_dirty)
+            return float(np.sum(base_pv_weights * adj) - target_dirty)
 
         return float(brentq(_pv_err, -0.50, 1.50, xtol=xtol))
+
+    def _prepare_risky_arrays(
+        self,
+        base_dt: datetime.date,
+        risk_free_rate_or_curve: Union[float, Curve],
+    ) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+        evaluated = self._evaluate_cashflow_arrays(base_dt, risk_free_rate_or_curve)
+        if evaluated is None:
+            return None
+        _, _, taus, cfs, _, dfs, _ = evaluated
+        outstanding_arr = np.full(len(cfs), float(self.face_value), dtype=np.float64)
+        return taus, cfs, dfs, outstanding_arr
 
     def risky_present_value(
         self,
@@ -1070,22 +1211,18 @@ class OffshoreBond(USTreasuryNoteBond):
     ) -> Dict[str, float]:
         """Calcula o Valor Presente ajustado ao risco de crédito em convenção de anos offshore."""
         base_dt = _to_date(base_date)
-        df_cf = self.cashflow_table(base_dt, risk_free_rate_or_curve)
-        if df_cf.empty:
+        prep = self._prepare_risky_arrays(base_dt, risk_free_rate_or_curve)
+        if prep is None:
             return {"pv_risky": 0.0, "pv_risk_free": 0.0, "cva": 0.0, "expected_loss_pct": 0.0, "survival_at_maturity": 1.0}
 
-        taus = df_cf["tau"].to_numpy(dtype=np.float64)
-        cfs = df_cf["fluxo_nominal"].to_numpy(dtype=np.float64)
-        dfs = df_cf["fator_desconto"].to_numpy(dtype=np.float64)
-
+        taus, cfs, dfs, outstanding_arr = prep
         if hazard_curve is not None:
             recovery_rate = float(hazard_curve.recovery_rate)
-            q_arr = np.array([hazard_curve.survival_prob_time(float(t)) for t in taus], dtype=np.float64)
+            q_arr = np.fromiter((hazard_curve.survival_prob_time(float(t)) for t in taus), dtype=np.float64, count=len(taus))
         else:
             lam = 0.0 if hazard_rate is None else max(0.0, float(hazard_rate))
             q_arr = np.exp(-lam * taus)
 
-        outstanding_arr = np.full(len(cfs), self.face_value, dtype=np.float64)
         pv_r, pv_rf, cva = _cy_risky_bond_pv(
             cfs, dfs, q_arr, float(recovery_rate), float(self.face_value), outstanding_arr
         )
@@ -1106,10 +1243,20 @@ class OffshoreBond(USTreasuryNoteBond):
         recovery_rate: float = 0.40,
         xtol: float = 1e-10,
     ) -> float:
+        base_dt = _to_date(base_date)
+        target = float(market_dirty_price)
+        prep = self._prepare_risky_arrays(base_dt, risk_free_rate_or_curve)
+        if prep is None:
+            return 0.0 if abs(-target) <= 1e-10 else float("nan")
+
+        taus, cfs, dfs, outstanding_arr = prep
+        face = float(self.face_value)
+        rec = float(recovery_rate)
+
         def _obj(lam: float) -> float:
-            return self.risky_present_value(
-                base_date, risk_free_rate_or_curve, hazard_rate=lam, recovery_rate=recovery_rate
-            )["pv_risky"] - float(market_dirty_price)
+            q_arr = np.exp(-max(0.0, float(lam)) * taus)
+            pv_r, _, _ = _cy_risky_bond_pv(cfs, dfs, q_arr, rec, face, outstanding_arr)
+            return float(pv_r - target)
 
         f0 = _obj(0.0)
         if abs(f0) <= 1e-10:

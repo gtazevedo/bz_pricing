@@ -1,6 +1,6 @@
 import datetime
 import math
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -16,6 +16,7 @@ from bz_pricing.core.options_core import (
     bsm_price_greeks as _cy_bsm,
     corrado_su_price_greeks as _cy_corrado_su_greeks,
     crr_american_discrete_div_price_greeks as _cy_crr_discrete_greeks,
+    crr_american_price as _cy_crr_american_price,
     crr_american_price_greeks as _cy_crr_american_greeks,
     implied_vol_bachelier as _cy_iv_bachelier,
     implied_vol_black76 as _cy_iv_black76,
@@ -309,16 +310,31 @@ class EquityOption(_BaseOption):
         discrete_dividends: Any = None,
         prop_dividends: Any = None,
     ) -> float:
-        return self.risk_metrics(
-            base_date,
-            spot,
-            pre_rate_or_curve,
-            vol,
-            carry_or_div_yield,
-            crr_steps,
-            discrete_dividends=discrete_dividends,
-            prop_dividends=prop_dividends,
-        )["price"]
+        base_dt = self._normalize_date(base_date)
+        du_n, t_n, r_cont, q_cont = self._resolve_params(base_dt, pre_rate_or_curve, carry_or_div_yield)
+        is_call = self.option_type == "CALL"
+        d_src = discrete_dividends if discrete_dividends is not None else self.discrete_dividends
+        p_src = prop_dividends if prop_dividends is not None else self.prop_dividends
+        div_t, div_a = self._prepare_dividend_arrays(base_dt, t_n, d_src)
+        prop_t, prop_y = self._prepare_dividend_arrays(base_dt, t_n, p_src)
+        has_divs = (len(div_t) > 0) or (len(prop_t) > 0)
+
+        pv_div = float(np.sum(div_a * np.exp(-r_cont * div_t))) if len(div_t) else 0.0
+        prod_prop = float(np.prod(1.0 - np.clip(prop_y, 0.0, 0.999))) if len(prop_t) else 1.0
+        spot_eff = max(1e-8, (float(spot) - pv_div) * prod_prop)
+        fwd_est = spot_eff * math.exp((r_cont - q_cont) * t_n)
+        vol_val = self._resolve_vol(vol, du_n, fwd_est)
+
+        if self.exercise == "EUROPEAN":
+            return float(_cy_bsm(spot_eff, self.strike, r_cont, q_cont, t_n, vol_val, is_call)[0])
+        if has_divs:
+            return float(
+                _cy_crr_discrete_greeks(
+                    float(spot), self.strike, r_cont, q_cont, t_n, vol_val,
+                    is_call, int(crr_steps), div_t, div_a, prop_t, prop_y,
+                )[0]
+            )
+        return float(_cy_crr_american_price(float(spot), self.strike, r_cont, q_cont, t_n, vol_val, is_call, int(crr_steps)))
 
     def implied_volatility(
         self,
@@ -346,19 +362,25 @@ class EquityOption(_BaseOption):
         from scipy.optimize import brentq
 
         steps_val = max(2, int(crr_steps))
+        spot_f = float(spot)
+        strike_f = float(self.strike)
+        target_px = float(market_price)
+        has_divs = (len(div_t) > 0) or (len(prop_t) > 0)
         s_lo = max(1e-4, abs(r_cont - q_cont) * math.sqrt(max(0.0, t_n) / float(steps_val)) * 1.05 + 1e-4)
 
-        def _obj(s: float) -> float:
-            return self.price(
-                base_date,
-                spot,
-                pre_rate_or_curve,
-                s,
-                carry_or_div_yield,
-                crr_steps=steps_val,
-                discrete_dividends=d_src,
-                prop_dividends=p_src,
-            ) - float(market_price)
+        if has_divs:
+            def _obj(s: float) -> float:
+                p_val = _cy_crr_discrete_greeks(
+                    spot_f, strike_f, r_cont, q_cont, t_n, float(s),
+                    is_call, steps_val, div_t, div_a, prop_t, prop_y,
+                )[0]
+                return float(p_val) - target_px
+        else:
+            def _obj(s: float) -> float:
+                p_val = _cy_crr_american_price(
+                    spot_f, strike_f, r_cont, q_cont, t_n, float(s), is_call, steps_val
+                )
+                return float(p_val) - target_px
 
         f_lo = _obj(s_lo)
         f_hi = _obj(5.0)
@@ -1084,16 +1106,16 @@ class Swaption(_BaseOption):
 
             prev_du = du_exp
             ann_val = 0.0
+            df_end = df_exp
             for pdt in pay_dates:
                 du_i = max(prev_du + 1, int(self.calendar.bizdays(base_dt, pdt)))
                 tau_i = (du_i - prev_du) / 252.0
                 r_i = self._get_rate_for_du(pre_rate_or_curve, du_i)
                 df_i = (1.0 + r_i) ** (-du_i / 252.0)
                 ann_val += tau_i * df_i
+                df_end = df_i
                 prev_du = du_i
 
-            r_end = self._get_rate_for_du(pre_rate_or_curve, prev_du)
-            df_end = (1.0 + r_end) ** (-prev_du / 252.0)
             fwd_rate = float(forward_swap_rate) if forward_swap_rate is not None else ((df_exp - df_end) / max(1e-12, ann_val))
             ann_eff = float(annuity) if annuity is not None else ann_val
             return du_exp, t_exp, fwd_rate, ann_eff
@@ -1262,20 +1284,32 @@ class CapFloor(_BaseOption):
         self.capfloor_type = "CAP" if mapped == "CALL" else "FLOOR"
         self.notional = float(notional)
 
-    def cashflow_table(
+    def _evaluate_caplets(
         self,
         base_date: Union[datetime.date, str],
         pre_rate_or_curve: Union[float, Curve],
         vol: Any,
         model: str = "black76",
         forward_rates: Optional[List[float]] = None,
-    ) -> pd.DataFrame:
+        build_rows: bool = True,
+    ) -> Tuple[float, float, float, int, List[Dict[str, Any]]]:
         base_dt = self._normalize_date(base_date)
         is_call = self.option_type == "CALL"
         mdl = model.strip().lower()
+        if mdl not in ("bachelier", "black76"):
+            raise ValueError(f"Modelo inválido para CapFloor: {model}. Use 'black76' ou 'bachelier'.")
         is_bus252 = self.day_count == "BUS/252"
         use_legacy_b3 = is_bus252 and self.rate_compounding == "auto" and not self._is_non_b3_curve(pre_rate_or_curve)
-        rows = []
+
+        rows: List[Dict[str, Any]] = []
+        total_pv = 0.0
+        total_delta = 0.0
+        total_vega = 0.0
+        n_caplets = 0
+        is_bachelier = mdl == "bachelier"
+        notional = float(self.notional)
+        strike = float(self.strike)
+
         for idx, (f_dt, p_dt) in enumerate(zip(self.fixing_dates, self.payment_dates)):
             if p_dt <= base_dt:
                 continue
@@ -1304,30 +1338,49 @@ class CapFloor(_BaseOption):
             fwd_i = float(forward_rates[idx]) if forward_rates is not None else (((df_fix / df_pay) - 1.0) / max(1e-12, tau))
             vol_i = self._resolve_vol(vol, max(1, du_fix), fwd_i)
 
-            if mdl == "bachelier":
-                p_u, d_u, _, v_u, _ = _cy_bachelier(fwd_i, self.strike, df_pay, t_fix, vol_i, is_call)
-            elif mdl == "black76":
-                p_u, d_u, _, v_u, _, _, _, _ = _cy_black76(fwd_i, self.strike, 0.0, t_fix, vol_i, is_call)
+            if is_bachelier:
+                p_u, d_u, _, v_u, _ = _cy_bachelier(fwd_i, strike, df_pay, t_fix, vol_i, is_call)
+            else:
+                p_u, d_u, _, v_u, _, _, _, _ = _cy_black76(fwd_i, strike, 0.0, t_fix, vol_i, is_call)
                 p_u *= df_pay
                 d_u *= df_pay
                 v_u *= df_pay
-            else:
-                raise ValueError(f"Modelo inválido para CapFloor: {model}. Use 'black76' ou 'bachelier'.")
 
-            scale = self.notional * tau
-            rows.append({
-                "fixing_date": f_dt,
-                "payment_date": p_dt,
-                "du_fix": du_fix,
-                "du_pay": du_pay,
-                "tau": tau,
-                "forward_rate": fwd_i,
-                "df_pay": df_pay,
-                "vol": vol_i,
-                "caplet_pv": float(scale * p_u),
-                "delta": float(scale * d_u),
-                "vega": float(scale * v_u),
-            })
+            scale = notional * tau
+            pv_c = float(scale * p_u)
+            delta_c = float(scale * d_u)
+            vega_c = float(scale * v_u)
+            total_pv += pv_c
+            total_delta += delta_c
+            total_vega += vega_c
+            n_caplets += 1
+            if build_rows:
+                rows.append({
+                    "fixing_date": f_dt,
+                    "payment_date": p_dt,
+                    "du_fix": du_fix,
+                    "du_pay": du_pay,
+                    "tau": tau,
+                    "forward_rate": fwd_i,
+                    "df_pay": df_pay,
+                    "vol": vol_i,
+                    "caplet_pv": pv_c,
+                    "delta": delta_c,
+                    "vega": vega_c,
+                })
+        return total_pv, total_delta, total_vega, n_caplets, rows
+
+    def cashflow_table(
+        self,
+        base_date: Union[datetime.date, str],
+        pre_rate_or_curve: Union[float, Curve],
+        vol: Any,
+        model: str = "black76",
+        forward_rates: Optional[List[float]] = None,
+    ) -> pd.DataFrame:
+        _, _, _, _, rows = self._evaluate_caplets(
+            base_date, pre_rate_or_curve, vol, model=model, forward_rates=forward_rates, build_rows=True
+        )
         return pd.DataFrame(rows)
 
     def risk_metrics(
@@ -1338,14 +1391,16 @@ class CapFloor(_BaseOption):
         model: str = "black76",
         forward_rates: Optional[List[float]] = None,
     ) -> Dict[str, float]:
-        df = self.cashflow_table(base_date, pre_rate_or_curve, vol, model=model, forward_rates=forward_rates)
-        if df.empty:
+        tot_pv, tot_delta, tot_vega, n_caplets, _ = self._evaluate_caplets(
+            base_date, pre_rate_or_curve, vol, model=model, forward_rates=forward_rates, build_rows=False
+        )
+        if n_caplets == 0:
             return {"price": 0.0, "delta": 0.0, "vega": 0.0, "caplets": 0}
         return {
-            "price": float(df["caplet_pv"].sum()),
-            "delta": float(df["delta"].sum()),
-            "vega": float(df["vega"].sum()),
-            "caplets": int(len(df)),
+            "price": float(tot_pv),
+            "delta": float(tot_delta),
+            "vega": float(tot_vega),
+            "caplets": int(n_caplets),
         }
 
     def price(
@@ -1356,7 +1411,11 @@ class CapFloor(_BaseOption):
         model: str = "black76",
         forward_rates: Optional[List[float]] = None,
     ) -> float:
-        return self.risk_metrics(base_date, pre_rate_or_curve, vol, model=model, forward_rates=forward_rates)["price"]
+        return float(
+            self._evaluate_caplets(
+                base_date, pre_rate_or_curve, vol, model=model, forward_rates=forward_rates, build_rows=False
+            )[0]
+        )
 
 
 class BarrierOption(_BaseOption):

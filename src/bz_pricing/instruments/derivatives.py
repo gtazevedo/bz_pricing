@@ -1,6 +1,6 @@
 import datetime
 import math
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -407,26 +407,38 @@ def price_di1_portfolio(
         return pd.DataFrame(columns=["ticker", "du", "rate", "contracts", "pu", "dv01"])
 
     base_dt = _to_date(base_date)
-    tickers = []
-    dus = []
-    rates = []
-    contracts = []
-    for pos in positions:
+    n_pos = len(positions)
+    tickers: List[str] = []
+    dus = np.empty(n_pos, dtype=np.int32)
+    rates = np.empty(n_pos, dtype=np.float64)
+    contracts = np.empty(n_pos, dtype=np.float64)
+    curve_indices: List[int] = []
+    curve_dus: List[float] = []
+    pre_is_curve = isinstance(pre_curve, Curve)
+
+    for idx_p, pos in enumerate(positions):
         inst: DI1Future = pos["instrument"]
         du = inst._du(base_dt)
-        rc = pos.get("rate", pre_curve)
-        if rc is None:
-            raise ValueError(f"Informe 'rate' ou 'pre_curve' para {inst.ticker}.")
+        rc = pos.get("rate", None)
         tickers.append(inst.ticker)
-        dus.append(du)
-        rates.append(_resolve_rate(rc, du))
-        contracts.append(float(pos.get("contracts", pos.get("quantity", 1.0))))
+        dus[idx_p] = du
+        contracts[idx_p] = float(pos.get("contracts", pos.get("quantity", 1.0)))
+        if rc is None:
+            if pre_curve is None:
+                raise ValueError(f"Informe 'rate' ou 'pre_curve' para {inst.ticker}.")
+            if pre_is_curve:
+                curve_indices.append(idx_p)
+                curve_dus.append(float(du))
+            else:
+                rates[idx_p] = float(pre_curve)
+        else:
+            rates[idx_p] = _resolve_rate(rc, du)
 
-    pus, dv01s = price_di1_batch(
-        np.asarray(rates, dtype=np.float64),
-        np.asarray(dus, dtype=np.int32),
-        np.asarray(contracts, dtype=np.float64),
-    )
+    if curve_indices:
+        du_query = np.ascontiguousarray(curve_dus, dtype=np.float64)
+        rates[curve_indices] = np.asarray(pre_curve.get_rates(du_query), dtype=np.float64)
+
+    pus, dv01s = price_di1_batch(rates, dus, contracts)
     return pd.DataFrame({
         "ticker": tickers,
         "du": dus,
@@ -506,15 +518,23 @@ class OISSwap:
                 date_adjustment=self.date_adjustment,
             )
 
-    def _period_rows(
+    def _evaluate_periods(
         self,
         base_dt: datetime.date,
         discount_curve: Union[float, Curve],
         forwarding_curve: Optional[Union[float, Curve]] = None,
         accrued_overnight_factor: float = 1.0,
-    ) -> List[Dict[str, Any]]:
-        fwd_src = forwarding_curve if forwarding_curve is not None else discount_curve
+        build_rows: bool = True,
+    ) -> Tuple[float, float, float, List[Dict[str, Any]]]:
+        fwd_same = forwarding_curve is None or forwarding_curve is discount_curve
+        fwd_src = discount_curve if fwd_same else forwarding_curve
         rows: List[Dict[str, Any]] = []
+        pv_fix = 0.0
+        pv_flt = 0.0
+        annuity = 0.0
+        prev_d_end: Optional[datetime.date] = None
+        prev_df_fwd: float = 1.0
+
         for idx in range(1, len(self.schedule_dates)):
             d_start = self.schedule_dates[idx - 1]
             d_end = self.schedule_dates[idx]
@@ -524,37 +544,58 @@ class OISSwap:
             _, df_disc = _resolve_discount_factor(
                 discount_curve, base_dt, d_end, self.calendar, self.day_count, self.rate_compounding
             )
-            _, df_fwd_end = _resolve_discount_factor(
+            df_fwd_end = df_disc if fwd_same else _resolve_discount_factor(
                 fwd_src, base_dt, d_end, self.calendar, self.day_count, self.rate_compounding
-            )
+            )[1]
             if d_start <= base_dt:
                 df_fwd_start = 1.0
                 acc_fac = float(accrued_overnight_factor)
             else:
-                _, df_fwd_start = _resolve_discount_factor(
-                    fwd_src, base_dt, d_start, self.calendar, self.day_count, self.rate_compounding
-                )
+                if prev_d_end == d_start:
+                    df_fwd_start = prev_df_fwd
+                else:
+                    df_fwd_start = _resolve_discount_factor(
+                        fwd_src, base_dt, d_start, self.calendar, self.day_count, self.rate_compounding
+                    )[1]
                 acc_fac = 1.0
+            prev_d_end = d_end
+            prev_df_fwd = df_fwd_end
 
             comp_factor = acc_fac * (df_fwd_start / max(1e-15, df_fwd_end))
-            fwd_simple = (comp_factor - 1.0) / max(1e-12, alpha)
             cf_fix = self.notional * self.fixed_rate * alpha
             cf_flt = self.notional * ((comp_factor - 1.0) + self.spread * alpha)
-            rows.append({
-                "period_start": d_start,
-                "payment_date": d_end,
-                "dc_pay": (d_end - base_dt).days,
-                "alpha": alpha,
-                "df_discount": df_disc,
-                "df_forward_start": df_fwd_start,
-                "df_forward_end": df_fwd_end,
-                "forward_rate": fwd_simple,
-                "cf_fixed": cf_fix,
-                "cf_floating": cf_flt,
-                "pv_fixed": cf_fix * df_disc,
-                "pv_floating": cf_flt * df_disc,
-            })
-        return rows
+            pv_fix_i = cf_fix * df_disc
+            pv_flt_i = cf_flt * df_disc
+            pv_fix += pv_fix_i
+            pv_flt += pv_flt_i
+            annuity += alpha * df_disc
+            if build_rows:
+                rows.append({
+                    "period_start": d_start,
+                    "payment_date": d_end,
+                    "dc_pay": (d_end - base_dt).days,
+                    "alpha": alpha,
+                    "df_discount": df_disc,
+                    "df_forward_start": df_fwd_start,
+                    "df_forward_end": df_fwd_end,
+                    "forward_rate": (comp_factor - 1.0) / max(1e-12, alpha),
+                    "cf_fixed": cf_fix,
+                    "cf_floating": cf_flt,
+                    "pv_fixed": pv_fix_i,
+                    "pv_floating": pv_flt_i,
+                })
+        return float(pv_fix), float(pv_flt), float(annuity), rows
+
+    def _period_rows(
+        self,
+        base_dt: datetime.date,
+        discount_curve: Union[float, Curve],
+        forwarding_curve: Optional[Union[float, Curve]] = None,
+        accrued_overnight_factor: float = 1.0,
+    ) -> List[Dict[str, Any]]:
+        return self._evaluate_periods(
+            base_dt, discount_curve, forwarding_curve, accrued_overnight_factor, build_rows=True
+        )[3]
 
     def cashflow_table(
         self,
@@ -575,22 +616,21 @@ class OISSwap:
         accrued_overnight_factor: float = 1.0,
     ) -> Dict[str, float]:
         base_dt = _to_date(base_date)
-        rows = self._period_rows(base_dt, discount_curve, forwarding_curve, accrued_overnight_factor)
-        if not rows:
+        pv_fix, pv_flt, annuity, _ = self._evaluate_periods(
+            base_dt, discount_curve, forwarding_curve, accrued_overnight_factor, build_rows=False
+        )
+        if annuity <= 0.0 and pv_fix == 0.0 and pv_flt == 0.0:
             return {"mtm": 0.0, "pv_fixed": 0.0, "pv_floating": 0.0, "annuity": 0.0, "par_rate": 0.0, "dv01": 0.0}
 
-        pv_fix = sum(r["pv_fixed"] for r in rows)
-        pv_flt = sum(r["pv_floating"] for r in rows)
-        annuity = sum(r["alpha"] * r["df_discount"] for r in rows)
         par_rate = (pv_flt - self.notional * self.spread * annuity) / (self.notional * annuity) if annuity > 0.0 else 0.0
         mtm_val = float(self.fixed_direction) * (pv_fix - pv_flt)
 
         basis_def = 365.0 if "365" in self.day_count else 360.0
         d_up = _bump_rate_or_curve(discount_curve, 1e-4, basis_def)
         f_up = _bump_rate_or_curve(forwarding_curve, 1e-4, basis_def) if forwarding_curve is not None else None
-        rows_up = self._period_rows(base_dt, d_up, f_up, accrued_overnight_factor)
-        pv_fix_up = sum(r["pv_fixed"] for r in rows_up)
-        pv_flt_up = sum(r["pv_floating"] for r in rows_up)
+        pv_fix_up, pv_flt_up, _, _ = self._evaluate_periods(
+            base_dt, d_up, f_up, accrued_overnight_factor, build_rows=False
+        )
         mtm_up = float(self.fixed_direction) * (pv_fix_up - pv_flt_up)
 
         return {
@@ -609,7 +649,10 @@ class OISSwap:
         forwarding_curve: Optional[Union[float, Curve]] = None,
         accrued_overnight_factor: float = 1.0,
     ) -> float:
-        return self.risk_metrics(base_date, discount_curve, forwarding_curve, accrued_overnight_factor)["par_rate"]
+        _, pv_flt, annuity, _ = self._evaluate_periods(
+            _to_date(base_date), discount_curve, forwarding_curve, accrued_overnight_factor, build_rows=False
+        )
+        return float((pv_flt - self.notional * self.spread * annuity) / (self.notional * annuity)) if annuity > 0.0 else 0.0
 
     def mtm(
         self,
@@ -618,7 +661,10 @@ class OISSwap:
         forwarding_curve: Optional[Union[float, Curve]] = None,
         accrued_overnight_factor: float = 1.0,
     ) -> float:
-        return self.risk_metrics(base_date, discount_curve, forwarding_curve, accrued_overnight_factor)["mtm"]
+        pv_fix, pv_flt, _, _ = self._evaluate_periods(
+            _to_date(base_date), discount_curve, forwarding_curve, accrued_overnight_factor, build_rows=False
+        )
+        return float(self.fixed_direction) * (pv_fix - pv_flt)
 
     def dv01(
         self,
@@ -921,16 +967,20 @@ class CrossCurrencySwap:
         foreign_accrued_factor: float = 1.0,
         brl_rate_override: Optional[float] = None,
         foreign_rate_override: Optional[float] = None,
+        build_rows: bool = True,
+        eval_brl: bool = True,
+        eval_foreign: bool = True,
     ) -> Dict[str, Any]:
         n_brl = self._effective_notional_brl(fx_spot)
         n_fx = self.notional_foreign
         b_rate = self.brl_rate if brl_rate_override is None else float(brl_rate_override)
         f_rate = self.foreign_rate if foreign_rate_override is None else float(foreign_rate_override)
-        fx_fwd_crv = foreign_forward_curve if foreign_forward_curve is not None else foreign_discount_curve
+        fx_fwd_same = foreign_forward_curve is None or foreign_forward_curve is foreign_discount_curve
+        fx_fwd_crv = foreign_discount_curve if fx_fwd_same else foreign_forward_curve
 
         future_idx = [i for i in range(1, len(self.schedule_dates)) if self.schedule_dates[i] > base_dt]
         if not future_idx:
-            return {"pv_brl": 0.0, "pv_foreign": 0.0, "fx_annuity": 0.0, "brl_annuity": 0.0, "rows": []}
+            return {"pv_brl": 0.0, "pv_foreign": 0.0, "fx_annuity": 0.0, "brl_annuity": 0.0, "n_brl": float(n_brl), "rows": []}
 
         last_idx = future_idx[-1]
         pv_brl = 0.0
@@ -938,76 +988,102 @@ class CrossCurrencySwap:
         fx_annuity = 0.0
         brl_annuity = 0.0
         rows: List[Dict[str, Any]] = []
+        prev_d_end_brl: Optional[datetime.date] = None
+        prev_df_brl: float = 1.0
+        prev_d_end_fx: Optional[datetime.date] = None
+        prev_df_fx_fwd: float = 1.0
 
         for idx in future_idx:
             d_start = self.schedule_dates[idx - 1]
             d_end = self.schedule_dates[idx]
-            d_end_brl = self.calendar_brl.following(d_end)
-            d_start_brl = self.calendar_brl.following(d_start) if d_start > base_dt else d_start
 
-            # Ponta BRL (BUS/252)
-            du_end = max(1, int(self.calendar_brl.bizdays(base_dt, d_end_brl)))
-            _, df_brl_end = _resolve_discount_factor(pre_curve, base_dt, d_end_brl, self.calendar_brl, "BUS/252", "exponential_252")
-            if d_start <= base_dt:
-                du_p = max(1, int(self.calendar_brl.bizdays(d_start_brl, d_end_brl)))
-                df_brl_start = 1.0
-                acc_di = float(di_accrued_factor)
-            else:
-                du_p = max(1, int(self.calendar_brl.bizdays(d_start_brl, d_end_brl)))
-                _, df_brl_start = _resolve_discount_factor(pre_curve, base_dt, d_start_brl, self.calendar_brl, "BUS/252", "exponential_252")
-                acc_di = 1.0
+            cf_brl_tot = 0.0
+            df_brl_end = 1.0
+            pv_brl_i = 0.0
+            if eval_brl:
+                d_end_brl = self.calendar_brl.following(d_end)
+                d_start_brl = self.calendar_brl.following(d_start) if d_start > base_dt else d_start
 
-            tau_brl_p = float(du_p) / 252.0
-            if self.brl_leg_type == "PRE":
-                cf_brl_cpn = n_brl * (math.pow(1.0 + b_rate, tau_brl_p) - 1.0)
-            else:
-                di_fac_p = acc_di * (df_brl_start / max(1e-15, df_brl_end))
-                spr_fac_p = math.pow(1.0 + b_rate, tau_brl_p)
-                cf_brl_cpn = n_brl * (di_fac_p * spr_fac_p - 1.0)
-            cf_brl_princ = n_brl if (self.include_notional_exchange and idx == last_idx) else 0.0
-            cf_brl_tot = cf_brl_cpn + cf_brl_princ
-            pv_brl_i = cf_brl_tot * df_brl_end
-            pv_brl += pv_brl_i
-            brl_annuity += tau_brl_p * df_brl_end
-
-            # Ponta estrangeira (ACT/360 ou ACT/365)
-            alpha_fx = _year_fraction_bond(d_start, d_end, self.day_count_foreign, freq=1)
-            _, df_fx_disc = _resolve_discount_factor(
-                foreign_discount_curve, base_dt, d_end, self.calendar_foreign, self.day_count_foreign, self.foreign_rate_compounding
-            )
-            _, df_fx_fwd_end = _resolve_discount_factor(
-                fx_fwd_crv, base_dt, d_end, self.calendar_foreign, self.day_count_foreign, self.foreign_rate_compounding
-            )
-            if d_start <= base_dt:
-                df_fx_fwd_start = 1.0
-                acc_fx = float(foreign_accrued_factor)
-            else:
-                _, df_fx_fwd_start = _resolve_discount_factor(
-                    fx_fwd_crv, base_dt, d_start, self.calendar_foreign, self.day_count_foreign, self.foreign_rate_compounding
+                # Ponta BRL (BUS/252)
+                _, df_brl_end = _resolve_discount_factor(
+                    pre_curve, base_dt, d_end_brl, self.calendar_brl, "BUS/252", "exponential_252"
                 )
-                acc_fx = 1.0
+                du_p = max(1, int(self.calendar_brl.bizdays(d_start_brl, d_end_brl)))
+                if d_start <= base_dt:
+                    df_brl_start = 1.0
+                    acc_di = float(di_accrued_factor)
+                else:
+                    if prev_d_end_brl == d_start_brl:
+                        df_brl_start = prev_df_brl
+                    else:
+                        _, df_brl_start = _resolve_discount_factor(
+                            pre_curve, base_dt, d_start_brl, self.calendar_brl, "BUS/252", "exponential_252"
+                        )
+                    acc_di = 1.0
+                prev_d_end_brl = d_end_brl
+                prev_df_brl = df_brl_end
 
-            if self.foreign_leg_type == "FIXED":
-                cf_fx_cpn = n_fx * f_rate * alpha_fx
-            else:
-                fac_fx_p = acc_fx * (df_fx_fwd_start / max(1e-15, df_fx_fwd_end))
-                cf_fx_cpn = n_fx * ((fac_fx_p - 1.0) + f_rate * alpha_fx)
-            cf_fx_princ = n_fx if (self.include_notional_exchange and idx == last_idx) else 0.0
-            cf_fx_tot = cf_fx_cpn + cf_fx_princ
-            pv_fx_i = cf_fx_tot * df_fx_disc
-            pv_fx += pv_fx_i
-            fx_annuity += alpha_fx * df_fx_disc
+                tau_brl_p = float(du_p) / 252.0
+                if self.brl_leg_type == "PRE":
+                    cf_brl_cpn = n_brl * (math.pow(1.0 + b_rate, tau_brl_p) - 1.0)
+                else:
+                    di_fac_p = acc_di * (df_brl_start / max(1e-15, df_brl_end))
+                    spr_fac_p = math.pow(1.0 + b_rate, tau_brl_p)
+                    cf_brl_cpn = n_brl * (di_fac_p * spr_fac_p - 1.0)
+                cf_brl_princ = n_brl if (self.include_notional_exchange and idx == last_idx) else 0.0
+                cf_brl_tot = cf_brl_cpn + cf_brl_princ
+                pv_brl_i = cf_brl_tot * df_brl_end
+                pv_brl += pv_brl_i
+                brl_annuity += tau_brl_p * df_brl_end
 
-            rows.append({
-                "period_start": d_start,
-                "payment_date": d_end,
-                "cf_brl": cf_brl_tot,
-                "df_brl": df_brl_end,
-                "pv_brl": pv_brl_i,
-                "cf_foreign": cf_fx_tot,
-                "df_foreign": df_fx_disc,
-                "pv_foreign": pv_fx_i,
-            })
+            cf_fx_tot = 0.0
+            df_fx_disc = 1.0
+            pv_fx_i = 0.0
+            if eval_foreign:
+                # Ponta estrangeira (ACT/360 ou ACT/365)
+                alpha_fx = _year_fraction_bond(d_start, d_end, self.day_count_foreign, freq=1)
+                _, df_fx_disc = _resolve_discount_factor(
+                    foreign_discount_curve, base_dt, d_end, self.calendar_foreign, self.day_count_foreign, self.foreign_rate_compounding
+                )
+                df_fx_fwd_end = df_fx_disc if fx_fwd_same else _resolve_discount_factor(
+                    fx_fwd_crv, base_dt, d_end, self.calendar_foreign, self.day_count_foreign, self.foreign_rate_compounding
+                )[1]
+                if d_start <= base_dt:
+                    df_fx_fwd_start = 1.0
+                    acc_fx = float(foreign_accrued_factor)
+                else:
+                    if prev_d_end_fx == d_start:
+                        df_fx_fwd_start = prev_df_fx_fwd
+                    else:
+                        df_fx_fwd_start = _resolve_discount_factor(
+                            fx_fwd_crv, base_dt, d_start, self.calendar_foreign, self.day_count_foreign, self.foreign_rate_compounding
+                        )[1]
+                    acc_fx = 1.0
+                prev_d_end_fx = d_end
+                prev_df_fx_fwd = df_fx_fwd_end
+
+                if self.foreign_leg_type == "FIXED":
+                    cf_fx_cpn = n_fx * f_rate * alpha_fx
+                else:
+                    fac_fx_p = acc_fx * (df_fx_fwd_start / max(1e-15, df_fx_fwd_end))
+                    cf_fx_cpn = n_fx * ((fac_fx_p - 1.0) + f_rate * alpha_fx)
+                cf_fx_princ = n_fx if (self.include_notional_exchange and idx == last_idx) else 0.0
+                cf_fx_tot = cf_fx_cpn + cf_fx_princ
+                pv_fx_i = cf_fx_tot * df_fx_disc
+                pv_fx += pv_fx_i
+                fx_annuity += alpha_fx * df_fx_disc
+
+            if build_rows:
+                rows.append({
+                    "period_start": d_start,
+                    "payment_date": d_end,
+                    "cf_brl": cf_brl_tot,
+                    "df_brl": df_brl_end,
+                    "pv_brl": pv_brl_i,
+                    "cf_foreign": cf_fx_tot,
+                    "df_foreign": df_fx_disc,
+                    "pv_foreign": pv_fx_i,
+                })
 
         return {
             "pv_brl": float(pv_brl),
@@ -1036,6 +1112,7 @@ class CrossCurrencySwap:
             foreign_forward_curve,
             di_accrued_factor,
             foreign_accrued_factor,
+            build_rows=True,
         )
         return pd.DataFrame(ev["rows"])
 
@@ -1060,6 +1137,7 @@ class CrossCurrencySwap:
             di_accrued_factor,
             foreign_accrued_factor,
             foreign_rate_override=0.0,
+            build_rows=False,
         )
         denom = self.notional_foreign * ev0["fx_annuity"]
         if denom <= 0.0:
@@ -1081,19 +1159,78 @@ class CrossCurrencySwap:
         from scipy.optimize import brentq
 
         base_dt = _to_date(base_date)
+        spot = float(fx_spot)
+        ev_fx = self._evaluate_legs(
+            base_dt,
+            spot,
+            pre_curve,
+            foreign_discount_curve,
+            foreign_forward_curve,
+            di_accrued_factor,
+            foreign_accrued_factor,
+            eval_brl=False,
+            build_rows=False,
+        )
+        target_brl = spot * ev_fx["pv_foreign"]
 
-        def _err(r_b: float) -> float:
-            ev = self._evaluate_legs(
-                base_dt,
-                float(fx_spot),
-                pre_curve,
-                foreign_discount_curve,
-                foreign_forward_curve,
-                di_accrued_factor,
-                foreign_accrued_factor,
-                brl_rate_override=r_b,
+        future_idx = [i for i in range(1, len(self.schedule_dates)) if self.schedule_dates[i] > base_dt]
+        if not future_idx:
+            def _err_empty(_r_b: float) -> float:
+                return float(-target_brl)
+            return float(brentq(_err_empty, -0.50, 1.50, xtol=1e-11))
+
+        n_brl = self._effective_notional_brl(spot)
+        last_idx = future_idx[-1]
+        m = len(future_idx)
+        tau_arr = np.empty(m, dtype=np.float64)
+        df_end_arr = np.empty(m, dtype=np.float64)
+        di_fac_arr = np.ones(m, dtype=np.float64)
+        princ_arr = np.zeros(m, dtype=np.float64)
+
+        prev_d_end_brl: Optional[datetime.date] = None
+        prev_df_brl: float = 1.0
+        is_pre = self.brl_leg_type == "PRE"
+
+        for k, idx in enumerate(future_idx):
+            d_start = self.schedule_dates[idx - 1]
+            d_end = self.schedule_dates[idx]
+            d_end_brl = self.calendar_brl.following(d_end)
+            d_start_brl = self.calendar_brl.following(d_start) if d_start > base_dt else d_start
+            _, df_brl_end = _resolve_discount_factor(
+                pre_curve, base_dt, d_end_brl, self.calendar_brl, "BUS/252", "exponential_252"
             )
-            return ev["pv_brl"] - float(fx_spot) * ev["pv_foreign"]
+            du_p = max(1, int(self.calendar_brl.bizdays(d_start_brl, d_end_brl)))
+            if not is_pre:
+                if d_start <= base_dt:
+                    df_brl_start = 1.0
+                    acc_di = float(di_accrued_factor)
+                else:
+                    if prev_d_end_brl == d_start_brl:
+                        df_brl_start = prev_df_brl
+                    else:
+                        _, df_brl_start = _resolve_discount_factor(
+                            pre_curve, base_dt, d_start_brl, self.calendar_brl, "BUS/252", "exponential_252"
+                        )
+                    acc_di = 1.0
+                prev_d_end_brl = d_end_brl
+                prev_df_brl = df_brl_end
+                di_fac_arr[k] = acc_di * (df_brl_start / max(1e-15, df_brl_end))
+            tau_arr[k] = float(du_p) / 252.0
+            df_end_arr[k] = df_brl_end
+            if self.include_notional_exchange and idx == last_idx:
+                princ_arr[k] = n_brl
+
+        princ_pv = float(np.sum(princ_arr * df_end_arr))
+        if is_pre:
+            def _err(r_b: float) -> float:
+                spr = np.power(1.0 + float(r_b), tau_arr)
+                pv_b = float(np.sum((n_brl * (spr - 1.0)) * df_end_arr)) + princ_pv
+                return pv_b - target_brl
+        else:
+            def _err(r_b: float) -> float:
+                spr = np.power(1.0 + float(r_b), tau_arr)
+                pv_b = float(np.sum((n_brl * (di_fac_arr * spr - 1.0)) * df_end_arr)) + princ_pv
+                return pv_b - target_brl
 
         return float(brentq(_err, -0.50, 1.50, xtol=1e-11))
 
@@ -1110,41 +1247,47 @@ class CrossCurrencySwap:
         base_dt = _to_date(base_date)
         spot = float(fx_spot)
         ev = self._evaluate_legs(
-            base_dt, spot, pre_curve, foreign_discount_curve, foreign_forward_curve, di_accrued_factor, foreign_accrued_factor
+            base_dt, spot, pre_curve, foreign_discount_curve, foreign_forward_curve,
+            di_accrued_factor, foreign_accrued_factor, build_rows=False,
         )
-        mtm_brl = float(self.brl_direction) * (ev["pv_brl"] - spot * ev["pv_foreign"])
+        pv_brl = ev["pv_brl"]
+        pv_fx = ev["pv_foreign"]
+        mtm_brl = float(self.brl_direction) * (pv_brl - spot * pv_fx)
         mtm_fx = mtm_brl / spot
-        fx_delta = -float(self.brl_direction) * ev["pv_foreign"]
+        fx_delta = -float(self.brl_direction) * pv_fx
 
-        # DV01 ponta BRL (+1 bp na curva Pré)
+        # DV01 ponta BRL (+1 bp na curva Pré; ponta externa permanece inalterada)
         pre_up = _bump_rate_or_curve(pre_curve, 1e-4, 252.0)
         ev_b_up = self._evaluate_legs(
-            base_dt, spot, pre_up, foreign_discount_curve, foreign_forward_curve, di_accrued_factor, foreign_accrued_factor
+            base_dt, spot, pre_up, foreign_discount_curve, foreign_forward_curve,
+            di_accrued_factor, foreign_accrued_factor, build_rows=False, eval_foreign=False,
         )
-        mtm_b_up = float(self.brl_direction) * (ev_b_up["pv_brl"] - spot * ev_b_up["pv_foreign"])
+        mtm_b_up = float(self.brl_direction) * (ev_b_up["pv_brl"] - spot * pv_fx)
 
-        # DV01 ponta externa (+1 bp nas curvas externas)
+        # DV01 ponta externa (+1 bp nas curvas externas; ponta BRL permanece inalterada)
         basis_fx = 365.0 if "365" in self.day_count_foreign else 360.0
         f_d_up = _bump_rate_or_curve(foreign_discount_curve, 1e-4, basis_fx)
         f_f_up = _bump_rate_or_curve(foreign_forward_curve, 1e-4, basis_fx) if foreign_forward_curve is not None else None
         ev_f_up = self._evaluate_legs(
-            base_dt, spot, pre_curve, f_d_up, f_f_up, di_accrued_factor, foreign_accrued_factor
+            base_dt, spot, pre_curve, f_d_up, f_f_up,
+            di_accrued_factor, foreign_accrued_factor, build_rows=False, eval_brl=False,
         )
-        mtm_f_up = float(self.brl_direction) * (ev_f_up["pv_brl"] - spot * ev_f_up["pv_foreign"])
+        mtm_f_up = float(self.brl_direction) * (pv_brl - spot * ev_f_up["pv_foreign"])
         dv01_fx_brl = mtm_f_up - mtm_brl
+
+        denom = self.notional_foreign * ev["fx_annuity"]
+        par_basis = float(self.foreign_rate + ((pv_brl / spot) - pv_fx) / denom) if denom > 0.0 else 0.0
 
         return {
             "mtm_brl": float(mtm_brl),
             "mtm_foreign": float(mtm_fx),
-            "pv_brl": float(ev["pv_brl"]),
-            "pv_foreign": float(ev["pv_foreign"]),
+            "pv_brl": float(pv_brl),
+            "pv_foreign": float(pv_fx),
             "fx_delta": float(fx_delta),
             "dv01_brl": float(mtm_b_up - mtm_brl),
             "dv01_foreign_brl": float(dv01_fx_brl),
             "dv01_foreign": float(dv01_fx_brl / spot),
-            "par_basis_spread": self.par_basis_spread(
-                base_dt, spot, pre_curve, foreign_discount_curve, foreign_forward_curve, di_accrued_factor, foreign_accrued_factor
-            ),
+            "par_basis_spread": par_basis,
         }
 
     def mtm(
@@ -1157,9 +1300,12 @@ class CrossCurrencySwap:
         di_accrued_factor: float = 1.0,
         foreign_accrued_factor: float = 1.0,
     ) -> float:
-        return self.risk_metrics(
-            base_date, fx_spot, pre_curve, foreign_discount_curve, foreign_forward_curve, di_accrued_factor, foreign_accrued_factor
-        )["mtm_brl"]
+        spot = float(fx_spot)
+        ev = self._evaluate_legs(
+            _to_date(base_date), spot, pre_curve, foreign_discount_curve, foreign_forward_curve,
+            di_accrued_factor, foreign_accrued_factor, build_rows=False,
+        )
+        return float(self.brl_direction) * (ev["pv_brl"] - spot * ev["pv_foreign"])
 
 
 class USTreasuryFuture:
