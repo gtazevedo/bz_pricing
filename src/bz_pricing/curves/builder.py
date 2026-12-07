@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import datetime
+from typing import Optional
 from dateutil.relativedelta import relativedelta
 from bz_pricing.core.calendars import coerce_date, get_calendar
 
@@ -34,6 +35,41 @@ def _resolve_dc_from_knots(t: float, t_sec: float, t_nodes: np.ndarray, t_sec_no
             return float(t_sec_nodes[-1] + slope * (t - t_nodes[-1]))
         return float(np.interp(t, t_nodes, t_sec_nodes))
     return max(1.0, float(t) * 365.0 / 252.0)
+
+
+def _resolve_dcs_from_knots(
+    t_arr: np.ndarray, t_sec_arr: Optional[np.ndarray], t_nodes: np.ndarray, t_sec_nodes: np.ndarray
+) -> np.ndarray:
+    t_f = np.asarray(t_arr, dtype=np.float64)
+    if t_sec_arr is not None:
+        ts_f = np.asarray(t_sec_arr, dtype=np.float64)
+        if np.all(ts_f > 0.0):
+            return np.maximum(1.0, ts_f)
+    if t_nodes is not None and t_sec_nodes is not None and len(t_nodes) >= 2 and len(t_sec_nodes) == len(t_nodes):
+        out = np.interp(t_f, t_nodes, t_sec_nodes)
+        hi = t_f > t_nodes[-1]
+        if np.any(hi):
+            du_span = t_nodes[-1] - t_nodes[-2]
+            dc_span = t_sec_nodes[-1] - t_sec_nodes[-2]
+            slope = (dc_span / du_span) if du_span > 0 else (365.0 / 252.0)
+            out[hi] = t_sec_nodes[-1] + slope * (t_f[hi] - t_nodes[-1])
+    else:
+        out = np.maximum(1.0, t_f * (365.0 / 252.0))
+    if t_sec_arr is not None:
+        ts_f = np.asarray(t_sec_arr, dtype=np.float64)
+        pos = ts_f > 0.0
+        if np.any(pos):
+            out = np.where(pos, ts_f, out)
+    return np.maximum(1.0, out)
+
+
+def _apply_curve_rounding_vec(rate: np.ndarray, round_decimals: int, is_trunc: bool) -> np.ndarray:
+    if round_decimals < 0:
+        return rate
+    factor = 10.0 ** round_decimals
+    if is_trunc:
+        return np.trunc(rate * factor) / factor
+    return np.round(rate, round_decimals)
 
 
 class CrossCouponCurve(Curve):
@@ -76,6 +112,16 @@ class CrossCouponCurve(Curve):
                 rate = round(rate, self._round_decimals)
         return rate
 
+    def get_rates(self, t_arr, t_sec_arr=None):
+        t_f = np.ascontiguousarray(t_arr, dtype=np.float64)
+        if len(t_f) == 0:
+            return np.empty(0, dtype=np.float64)
+        dcs = _resolve_dcs_from_knots(t_f, t_sec_arr, self._t_nodes, self._t_sec_nodes)
+        doc_pct = np.asarray(self.doc_curve.get_rates(t_f, dcs), dtype=np.float64) * 100.0
+        spr_pct = np.asarray(self.spread_curve.get_rates(t_f, dcs), dtype=np.float64) * 100.0
+        tc_pct = (((1.0 + (doc_pct * dcs) / 36000.0) * (1.0 + (spr_pct * dcs) / 36000.0)) - 1.0) * (36000.0 / dcs)
+        return _apply_curve_rounding_vec(tc_pct / 100.0, self._round_decimals, self._is_trunc)
+
     @property
     def t_nodes(self):
         return self._t_nodes
@@ -87,7 +133,7 @@ class CrossCouponCurve(Curve):
     @property
     def y_nodes(self):
         if self._y_nodes is None:
-            self._y_nodes = np.array([self.get_rate(float(du), float(dc)) for du, dc in zip(self._t_nodes, self._t_sec_nodes)], dtype=np.float64)
+            self._y_nodes = self.get_rates(self._t_nodes, self._t_sec_nodes)
         return self._y_nodes
 
 
@@ -151,6 +197,24 @@ class CurrencyForwardCurve(Curve):
                 rate = round(rate, self._round_decimals)
         return rate
 
+    def get_rates(self, t_arr, t_sec_arr=None):
+        t_f = np.ascontiguousarray(t_arr, dtype=np.float64)
+        if len(t_f) == 0:
+            return np.empty(0, dtype=np.float64)
+        dcs = _resolve_dcs_from_knots(t_f, t_sec_arr, self._t_nodes, self._t_sec_nodes)
+        rates_pre = np.asarray(self.pre_curve.get_rates(t_f, dcs), dtype=np.float64)
+        rates_for = np.asarray(self.foreign_curve.get_rates(t_f, dcs), dtype=np.float64)
+        fator_pre = np.power(1.0 + rates_pre, t_f / 252.0)
+        if self.linear_comp:
+            fator_for = 1.0 + rates_for * (dcs / 360.0)
+        else:
+            fator_for = np.power(1.0 + rates_for, dcs / 360.0)
+        rate = self.spot_ref * (fator_pre / fator_for)
+        spot_mask = (t_f <= 0.0) | ((np.abs(t_f - 1.0) < 1e-9) if self.is_ptx else False)
+        if np.any(spot_mask):
+            rate[spot_mask] = self.spot_t0
+        return _apply_curve_rounding_vec(rate, self._round_decimals, self._is_trunc)
+
     @property
     def t_nodes(self):
         return self._t_nodes
@@ -162,7 +226,7 @@ class CurrencyForwardCurve(Curve):
     @property
     def y_nodes(self):
         if self._y_nodes is None:
-            self._y_nodes = np.array([self.get_rate(float(du), float(dc)) for du, dc in zip(self._t_nodes, self._t_sec_nodes)], dtype=np.float64)
+            self._y_nodes = self.get_rates(self._t_nodes, self._t_sec_nodes)
         return self._y_nodes
 
 

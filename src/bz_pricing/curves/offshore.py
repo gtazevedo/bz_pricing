@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import brentq
 
+from bz_pricing.core.calendars import coerce_date
 from bz_pricing.core.curves import (
     Curve,
     NelsonSiegelCurve,
@@ -86,7 +87,7 @@ def _normalize_dc_and_rates(
     if len(pillars_dc) != len(rates) or len(pillars_dc) == 0:
         raise ValueError("pillars_dc e rates devem ter o mesmo comprimento não nulo.")
 
-    base_dt = pd.to_datetime(base_date).date() if base_date is not None else None
+    base_dt = coerce_date(base_date) if base_date is not None else None
     dcs: List[float] = []
     date_map: Dict[float, datetime.date] = {}
     for p in pillars_dc:
@@ -177,6 +178,25 @@ def _coupon_schedule_dc(maturity_dc: float, freq_per_year: float, basis: float) 
     return pts
 
 
+def _df_from_zero_rate_vec(r_arr: np.ndarray, dc_arr: np.ndarray, basis: float, compounding: str, freq: int = 1) -> np.ndarray:
+    comp = str(compounding).strip().lower()
+    tau = dc_arr / float(basis)
+    if comp in ("continuous", "cont"):
+        return np.exp(-r_arr * tau)
+    if comp in ("simple", "linear", "simple_linear"):
+        return 1.0 / (1.0 + r_arr * tau)
+    if comp in ("exponential", "exponential_b3", "exp_252", "b3", "compounded"):
+        return np.power(1.0 + r_arr, -tau)
+    if comp in ("compound_annual", "annual", "semi_annual", "semiannual"):
+        f = float(max(1, int(freq)))
+        return np.power(1.0 + r_arr / f, -f * tau)
+    return np.fromiter(
+        (_df_from_zero_rate(float(rv), float(dv), basis, compounding, freq) for rv, dv in zip(r_arr, dc_arr)),
+        dtype=np.float64,
+        count=len(r_arr),
+    )
+
+
 def _solve_pillar_zero_rate(
     settled_dc: List[float],
     settled_y: List[float],
@@ -188,32 +208,40 @@ def _solve_pillar_zero_rate(
     interp: Interpolator,
 ) -> float:
     """Resolve via interpolação e busca de raiz o zero-rate no vértice que garante PV par igual a 1,0."""
+    cf_dc_arr = np.ascontiguousarray([float(x[0]) for x in cashflow_schedule], dtype=np.float64)
+    cf_amt_arr = np.ascontiguousarray([float(x[1]) for x in cashflow_schedule], dtype=np.float64)
+    t_arr = np.ascontiguousarray(settled_dc + [target_dc], dtype=np.float64)
+    y_arr = np.empty(len(t_arr), dtype=np.float64)
+    if settled_y:
+        y_arr[:-1] = settled_y
 
     def _pv_error(y_cand: float) -> float:
-        t_arr = np.asarray(settled_dc + [target_dc], dtype=np.float64)
-        y_arr = np.asarray(settled_y + [y_cand], dtype=np.float64)
+        y_arr[-1] = y_cand
         crv = SimpleCurve(t_arr, y_arr, interp)
-        pv = 0.0
-        for cf_dc, cf_amt in cashflow_schedule:
-            r_cf = crv.get_rate(float(cf_dc))
-            pv += float(cf_amt) * _df_from_zero_rate(r_cf, cf_dc, basis, compounding, freq)
-        return pv - 1.0
+        r_cfs = np.asarray(crv.get_rates(cf_dc_arr), dtype=np.float64)
+        dfs = _df_from_zero_rate_vec(r_cfs, cf_dc_arr, basis, compounding, freq)
+        return float(np.dot(cf_amt_arr, dfs) - 1.0)
 
-    # Aproximação inicial usando a última taxa ajustada ou a taxa simples do vértice
+    # Aproximação inicial usando a última taxa ajustada
     init_y = settled_y[-1] if settled_y else 0.04
-    lo = max(-0.08, init_y - 0.15)
-    hi = init_y + 0.25
+    lo = max(-0.08, init_y - 0.03)
+    hi = init_y + 0.03
     f_lo = _pv_error(lo)
     f_hi = _pv_error(hi)
-    tries = 0
-    while f_lo * f_hi > 0.0 and tries < 10:
-        lo -= 0.10
-        hi += 0.20
+    if f_lo * f_hi > 0.0:
+        lo = max(-0.08, init_y - 0.15)
+        hi = init_y + 0.25
         f_lo = _pv_error(lo)
         f_hi = _pv_error(hi)
-        tries += 1
-    if f_lo * f_hi > 0.0:
-        raise ValueError(f"Não foi possível enquadrar raiz para o vértice DC={target_dc}.")
+        tries = 0
+        while f_lo * f_hi > 0.0 and tries < 10:
+            lo -= 0.10
+            hi += 0.20
+            f_lo = _pv_error(lo)
+            f_hi = _pv_error(hi)
+            tries += 1
+        if f_lo * f_hi > 0.0:
+            raise ValueError(f"Não foi possível enquadrar raiz para o vértice DC={target_dc}.")
     return float(brentq(_pv_error, lo, hi, xtol=1e-13))
 
 
@@ -229,28 +257,40 @@ def _polish_sparse_schedules(
     """Refina nós acoplados por interpolação intermediária para garantir PV par exato (< 1e-12)."""
     if not schedules_by_idx or len(settled_dc) < 2:
         return settled_y
-    y_work = list(settled_y)
-    t_arr = np.asarray(settled_dc, dtype=np.float64)
+    y_work = np.array(settled_y, dtype=np.float64)
+    y_tmp = y_work.copy()
+    t_arr = np.ascontiguousarray(settled_dc, dtype=np.float64)
+    sched_arrays = [
+        (
+            idx,
+            np.ascontiguousarray([float(x[0]) for x in sched], dtype=np.float64),
+            np.ascontiguousarray([float(x[1]) for x in sched], dtype=np.float64),
+        )
+        for idx, sched in sorted(schedules_by_idx.items())
+    ]
+
     for _ in range(n_passes):
         max_upd = 0.0
-        for idx, sched in sorted(schedules_by_idx.items()):
-            def _err(y_cand: float) -> float:
-                tmp = list(y_work)
-                tmp[idx] = y_cand
-                crv = SimpleCurve(t_arr, np.asarray(tmp, dtype=np.float64), interp)
-                pv = sum(
-                    amt * _df_from_zero_rate(crv.get_rate(float(d)), d, basis, compounding, 1)
-                    for d, amt in sched
-                )
-                return pv - 1.0
+        for idx, cf_dc_arr, cf_amt_arr in sched_arrays:
+            np.copyto(y_tmp, y_work)
 
-            cur_y = y_work[idx]
-            new_y = float(brentq(_err, cur_y - 0.05, cur_y + 0.05, xtol=1e-13))
+            def _err(y_cand: float) -> float:
+                y_tmp[idx] = y_cand
+                crv = SimpleCurve(t_arr, y_tmp, interp)
+                r_cfs = np.asarray(crv.get_rates(cf_dc_arr), dtype=np.float64)
+                dfs = _df_from_zero_rate_vec(r_cfs, cf_dc_arr, basis, compounding, 1)
+                return float(np.dot(cf_amt_arr, dfs) - 1.0)
+
+            cur_y = float(y_work[idx])
+            lo_w, hi_w = cur_y - 0.01, cur_y + 0.01
+            if _err(lo_w) * _err(hi_w) > 0.0:
+                lo_w, hi_w = cur_y - 0.05, cur_y + 0.05
+            new_y = float(brentq(_err, lo_w, hi_w, xtol=1e-13))
             max_upd = max(max_upd, abs(new_y - cur_y))
             y_work[idx] = new_y
         if max_upd < 1e-13:
             break
-    return y_work
+    return y_work.tolist()
 
 
 def _solve_scheduled_pillar(
@@ -264,16 +304,17 @@ def _solve_scheduled_pillar(
 ) -> float:
     """Resolve a taxa zero de um vértice com cronograma de cupons dado o prefixo já calibrado."""
     last_settled = settled_dc[-1] if settled_dc else 0.0
-    if all(d_p <= last_settled + 1e-9 for d_p, _ in schedule[:-1]) and settled_dc:
+    if len(schedule) > 1 and all(d_p <= last_settled + 1e-9 for d_p, _ in schedule[:-1]) and settled_dc:
         temp_crv = SimpleCurve(
             np.asarray(settled_dc, dtype=np.float64),
             np.asarray(settled_y, dtype=np.float64),
             interp,
         )
-        pv_cpns = sum(
-            amt_p * _df_from_zero_rate(temp_crv.get_rate(d_p), d_p, basis, compounding)
-            for d_p, amt_p in schedule[:-1]
-        )
+        cpn_dc_arr = np.ascontiguousarray([float(d_p) for d_p, _ in schedule[:-1]], dtype=np.float64)
+        cpn_amt_arr = np.ascontiguousarray([float(amt_p) for _, amt_p in schedule[:-1]], dtype=np.float64)
+        r_cpns = np.asarray(temp_crv.get_rates(cpn_dc_arr), dtype=np.float64)
+        df_cpns = _df_from_zero_rate_vec(r_cpns, cpn_dc_arr, basis, compounding, 1)
+        pv_cpns = float(np.dot(cpn_amt_arr, df_cpns))
         df_v = (1.0 - pv_cpns) / schedule[-1][1]
         return _zero_rate_from_df(df_v, dc_v, basis, compounding)
     return _solve_pillar_zero_rate(settled_dc, settled_y, dc_v, schedule, basis, compounding, 1, interp)
@@ -457,7 +498,7 @@ def bootstrap_treasury_curve(
     conv_cpn = str(coupon_convention).strip().lower()
     if conv_cpn not in ("auto", "icma", "proportional"):
         raise ValueError("coupon_convention deve ser 'auto', 'icma' ou 'proportional'.")
-    base_dt = pd.to_datetime(base_date).date() if base_date is not None else None
+    base_dt = coerce_date(base_date) if base_date is not None else None
     use_icma = (conv_cpn == "icma") or (conv_cpn == "auto" and base_dt is not None and bool(mat_dates_by_dc))
 
     method_low = str(method).strip().lower()

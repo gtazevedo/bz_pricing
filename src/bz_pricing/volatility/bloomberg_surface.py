@@ -1293,6 +1293,7 @@ class LognormalMixtureSlice:
         self.smooth_damping = bool(smooth_damping)
         self.use_hazard_damping = bool(use_hazard_damping)
         self.fit_diagnostics: Dict[str, object] = dict(fit_diagnostics) if fit_diagnostics is not None else {}
+        self._wing_cache: Dict[Tuple[float, float, bool], Tuple[float, float, float, float, float, float, float, float]] = {}
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -1507,24 +1508,108 @@ class LognormalMixtureSlice:
         v_max_in = self._raw_implied_vol(k_max * math.exp(-eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
         slope_left = min(2.0, max(0.0, (w_min - v_min_in * v_min_in * self.T) / eps))
         slope_right = min(2.0, max(0.0, (w_max - v_max_in * v_max_in * self.T) / eps))
+        return k_min, x_min, w_min, slope_left, k_max, x_max, w_max, slope_right
 
-        out = np.empty(len(k_arr), dtype=np.float64)
-        for i, k in enumerate(k_arr):
-            kf = max(1e-12, float(k))
+    def _get_wing_params(
+        self, r_cont: float, beta_sigma: float, damp_flag: bool
+    ) -> Tuple[float, float, float, float, float, float, float, float]:
+        w_key = (float(r_cont), float(beta_sigma), bool(damp_flag))
+        cached = self._wing_cache.get(w_key)
+        if cached is not None:
+            return cached
+        params = self._compute_wing_params(r_cont, beta_sigma, damp_flag)
+        if len(self._wing_cache) >= 32:
+            self._wing_cache.clear()
+        self._wing_cache[w_key] = params
+        return params
+
+    def _compute_wing_params(
+        self, r_cont: float, beta_sigma: float, damp_flag: bool
+    ) -> Tuple[float, float, float, float, float, float, float, float]:
+        sig_atm = self._raw_implied_vol(self.F, r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
+        v_est = max(0.05, 3.0 * sig_atm)
+        sqrt_t = math.sqrt(self.T)
+        k_min_target = self.F * math.exp(-4.0 * v_est * sqrt_t - 0.5 * v_est * v_est * self.T)
+        k_max_target = self.F * math.exp(5.0 * v_est * sqrt_t + 0.5 * v_est * v_est * self.T)
+
+        k_min, v_min_iv = self._safe_wing_anchor(k_min_target, True, r_cont, beta_sigma, damp_flag)
+        k_max, v_max_iv = self._safe_wing_anchor(k_max_target, False, r_cont, beta_sigma, damp_flag)
+
+        x_min = math.log(k_min / self.F)
+        x_max = math.log(k_max / self.F)
+        w_min = v_min_iv * v_min_iv * self.T
+        w_max = v_max_iv * v_max_iv * self.T
+
+        eps = 1e-3
+        v_min_in = self._raw_implied_vol(k_min * math.exp(eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
+        v_max_in = self._raw_implied_vol(k_max * math.exp(-eps), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag)
+        slope_left = min(2.0, max(0.0, (w_min - v_min_in * v_min_in * self.T) / eps))
+        slope_right = min(2.0, max(0.0, (w_max - v_max_in * v_max_in * self.T) / eps))
+        return k_min, x_min, w_min, slope_left, k_max, x_max, w_max, slope_right
+
+    def implied_vol(
+        self,
+        strikes: Union[float, Sequence[float], np.ndarray],
+        r_cont: float = 0.0,
+        beta_sigma: float = 1.0,
+        use_wing_extrap: bool = True,
+        apply_hazard_damping: Optional[bool] = None,
+    ) -> Union[float, np.ndarray]:
+        """Volatilidade implícita da mistura com extrapolação de Roger Lee segura contra underflow nas asas."""
+        scalar = np.isscalar(strikes)
+        k_arr = np.atleast_1d(np.asarray(strikes, dtype=np.float64))
+        damp_flag = self.use_hazard_damping if apply_hazard_damping is None else bool(apply_hazard_damping)
+
+        if not use_wing_extrap:
+            res = np.fromiter(
+                (
+                    self._raw_implied_vol(
+                        float(k), r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag
+                    )
+                    for k in k_arr
+                ),
+                dtype=np.float64,
+                count=len(k_arr),
+            )
+            return float(res[0]) if scalar else res
+
+        k_min, x_min, w_min, slope_left, k_max, x_max, w_max, slope_right = self._get_wing_params(
+            r_cont, beta_sigma, damp_flag
+        )
+
+        if scalar:
+            kf = max(1e-12, float(k_arr[0]))
             if kf < k_min:
                 dx = x_min - math.log(kf / self.F)
-                w_ext = w_min + slope_left * dx
-                out[i] = math.sqrt(max(1e-16, w_ext) / self.T)
-            elif kf > k_max:
+                return math.sqrt(max(1e-16, w_min + slope_left * dx) / self.T)
+            if kf > k_max:
                 dx = math.log(kf / self.F) - x_max
-                w_ext = w_max + slope_right * dx
-                out[i] = math.sqrt(max(1e-16, w_ext) / self.T)
-            else:
-                out[i] = self._raw_implied_vol(
-                    kf, r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag
-                )
+                return math.sqrt(max(1e-16, w_max + slope_right * dx) / self.T)
+            return float(self._raw_implied_vol(kf, r_cont=r_cont, beta_sigma=beta_sigma, apply_hazard_damping=damp_flag))
 
-        return float(out[0]) if scalar else out
+        kf_arr = np.maximum(1e-12, k_arr)
+        out = np.empty(len(kf_arr), dtype=np.float64)
+        left_m = kf_arr < k_min
+        right_m = kf_arr > k_max
+        mid_m = ~(left_m | right_m)
+        if np.any(left_m):
+            dx_l = x_min - np.log(kf_arr[left_m] / self.F)
+            out[left_m] = np.sqrt(np.maximum(1e-16, w_min + slope_left * dx_l) / self.T)
+        if np.any(right_m):
+            dx_r = np.log(kf_arr[right_m] / self.F) - x_max
+            out[right_m] = np.sqrt(np.maximum(1e-16, w_max + slope_right * dx_r) / self.T)
+        if np.any(mid_m):
+            k_mid = kf_arr[mid_m]
+            ic_mid = k_mid >= self.F
+            px_mid = self.option_prices_vec(k_mid, ic_mid, r_cont=r_cont, apply_hazard_damping=damp_flag, beta_sigma=beta_sigma)
+            r_f = float(r_cont)
+            fallback_iv = float(np.average((float(beta_sigma) * self.Sigma) / math.sqrt(self.T), weights=np.maximum(self.p, 1e-8)))
+            mid_ivs = np.empty(len(k_mid), dtype=np.float64)
+            for idx_m, (km, pm, icm) in enumerate(zip(k_mid, px_mid, ic_mid)):
+                iv = float(_cy_iv_black76(float(pm), self.F, float(km), r_f, self.T, bool(icm)))
+                mid_ivs[idx_m] = iv if (math.isfinite(iv) and iv > 1e-6) else fallback_iv
+            out[mid_m] = mid_ivs
+        return out
 
     @classmethod
     def fit(
@@ -1837,8 +1922,11 @@ class BloombergMixtureSurface:
         self.heston_params = heston_params
         self.reference_atm_fn = reference_atm_fn
         self.reference_atm_points: Dict[float, float] = (
-            {float(k): float(v) for k, v in reference_atm_points.items()} if reference_atm_points else {}
+            {float(k): float(v) for k, v in sorted(reference_atm_points.items())} if reference_atm_points else {}
         )
+        self._ref_ts = np.fromiter(self.reference_atm_points.keys(), dtype=np.float64, count=len(self.reference_atm_points))
+        self._ref_vs = np.fromiter(self.reference_atm_points.values(), dtype=np.float64, count=len(self.reference_atm_points))
+        self._long_term_cache: Dict[Tuple[float, float], Tuple["LognormalMixtureSlice", float]] = {}
         self.short_atm_anchor: Dict[int, float] = (
             {int(k): float(v) for k, v in short_atm_anchor.items()} if short_atm_anchor else {}
         )
@@ -1896,10 +1984,8 @@ class BloombergMixtureSurface:
     def _eval_reference_atm(self, t_years: float) -> Optional[float]:
         if self.reference_atm_fn is not None:
             return float(self.reference_atm_fn(t_years))
-        if self.reference_atm_points:
-            ts = sorted(self.reference_atm_points.keys())
-            vs = [self.reference_atm_points[k] for k in ts]
-            return float(np.interp(float(t_years), ts, vs))
+        if len(self._ref_ts) > 0:
+            return float(np.interp(float(t_years), self._ref_ts, self._ref_vs))
         return None
 
     def _short_term_extrap_slice(self, du: int, t_years: float, fwd_t: float, strike: float) -> float:
@@ -1941,6 +2027,12 @@ class BloombergMixtureSurface:
         return vol
 
     def _long_term_extrap_slice(self, t_years: float, fwd_t: float, strike: float) -> float:
+        lt_key = (round(float(t_years), 10), round(float(fwd_t), 10))
+        cached = self._long_term_cache.get(lt_key)
+        if cached is not None:
+            sl_final, beta_opt = cached
+            return float(sl_final.implied_vol(strike, r_cont=0.0, beta_sigma=beta_opt, use_wing_extrap=True))
+
         du_n = self.dus[-1]
         sl_n = self.slices[du_n]
         Tn = sl_n.T
@@ -2016,6 +2108,9 @@ class BloombergMixtureSurface:
                         sl_final = LognormalMixtureSlice(p_stage3, np.ones(sl_t.N, dtype=np.float64), sig_pure, forward=float(fwd_t), T=t)
                         beta_opt = 1.0
 
+        if len(self._long_term_cache) >= 64:
+            self._long_term_cache.clear()
+        self._long_term_cache[lt_key] = (sl_final, float(beta_opt))
         return float(sl_final.implied_vol(strike, r_cont=0.0, beta_sigma=beta_opt, use_wing_extrap=True))
 
     @staticmethod

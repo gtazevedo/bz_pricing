@@ -852,6 +852,13 @@ class VolatilitySurface:
             du_n = self.dus[-1]
             return self._eval_slice(du_n, strike=strike, delta=delta, forward=self._resolve_forward_for_du(du_n, forward))
 
+        if self.time_interp == "monotone_cubic":
+            vols_all = [
+                self._eval_slice(d, strike=strike, delta=delta, forward=self._resolve_forward_for_du(d, forward))
+                for d in self.dus
+            ]
+            return monotone_cubic_interp(self.dus, vols_all, float(du_i))
+
         idx = int(np.searchsorted(self.dus, du_i, side="right") - 1)
         du_a = self.dus[idx]
         du_p = self.dus[idx + 1]
@@ -859,13 +866,6 @@ class VolatilitySurface:
         fwd_p = self._resolve_forward_for_du(du_p, forward)
         vol_a = self._eval_slice(du_a, strike=strike, delta=delta, forward=fwd_a)
         vol_p = self._eval_slice(du_p, strike=strike, delta=delta, forward=fwd_p)
-
-        if self.time_interp == "monotone_cubic":
-            vols_all = [
-                self._eval_slice(d, strike=strike, delta=delta, forward=self._resolve_forward_for_du(d, forward))
-                for d in self.dus
-            ]
-            return monotone_cubic_interp(self.dus, vols_all, float(du_i))
 
         # Interpolação linear em variância total V_T = sigma^2 * T (padrão B3 / Bloomberg)
         t_a = du_a / 252.0
@@ -1272,6 +1272,27 @@ class VolatilitySurface:
         min_var = float("inf")
         neg_nodes = 0
 
+        fwd_keys: Optional[List[int]] = None
+        fwd_log_vals: Optional[np.ndarray] = None
+        if isinstance(forward_by_du, dict):
+            fwd_keys = sorted(forward_by_du.keys())
+            fwd_log_vals = np.array([math.log(max(1e-12, float(forward_by_du[k_i]))) for k_i in fwd_keys], dtype=np.float64)
+
+        def _resolve_fwd_step(d_step: int) -> float:
+            if callable(forward_by_du):
+                return float(forward_by_du(d_step))
+            if fwd_keys is not None:
+                if d_step in forward_by_du:
+                    return float(forward_by_du[d_step])
+                if d_step <= fwd_keys[0]:
+                    r_edge = _resolve(r_cont_by_du, fwd_keys[0])
+                    return float(forward_by_du[fwd_keys[0]]) * math.exp(r_edge * (d_step - fwd_keys[0]) / 252.0)
+                if d_step >= fwd_keys[-1]:
+                    r_edge = _resolve(r_cont_by_du, fwd_keys[-1])
+                    return float(forward_by_du[fwd_keys[-1]]) * math.exp(r_edge * (d_step - fwd_keys[-1]) / 252.0)
+                return math.exp(float(np.interp(d_step, fwd_keys, fwd_log_vals)))
+            return float(forward_by_du)
+
         for i, du in enumerate(eval_dus):
             t_val = du / 252.0
             fwd = _resolve(forward_by_du, du)
@@ -1287,23 +1308,6 @@ class VolatilitySurface:
                 du_minus = max(1, du - 1)
                 du_plus = du + 1
             dt = max(1.0 / 252.0, (du_plus - du_minus) / 252.0)
-
-            def _resolve_fwd_step(d_step):
-                if callable(forward_by_du):
-                    return float(forward_by_du(d_step))
-                if isinstance(forward_by_du, dict):
-                    if d_step in forward_by_du:
-                        return float(forward_by_du[d_step])
-                    keys = sorted(forward_by_du.keys())
-                    if d_step <= keys[0]:
-                        r_edge = _resolve(r_cont_by_du, keys[0])
-                        return float(forward_by_du[keys[0]]) * math.exp(r_edge * (d_step - keys[0]) / 252.0)
-                    if d_step >= keys[-1]:
-                        r_edge = _resolve(r_cont_by_du, keys[-1])
-                        return float(forward_by_du[keys[-1]]) * math.exp(r_edge * (d_step - keys[-1]) / 252.0)
-                    vals = [math.log(max(1e-12, float(forward_by_du[k_i]))) for k_i in keys]
-                    return math.exp(float(np.interp(d_step, keys, vals)))
-                return float(forward_by_du)
 
             fwd_minus = _resolve_fwd_step(du_minus)
             fwd_plus = _resolve_fwd_step(du_plus)

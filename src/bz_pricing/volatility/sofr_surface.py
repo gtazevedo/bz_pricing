@@ -1,3 +1,4 @@
+from bisect import bisect_right
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -107,14 +108,36 @@ class ShiftedSABRSlice:
         sp_lo = -max_sp
         sp_hi = max_sp
         if len(sp_l) >= 3:
-            c_l = np.array([float(_cy_bachelier(self.F, self.F + float(s), df, self.T, float(self._raw_implied_vol(self.F + float(s))), True)[0]) for s in sp_l])
+            k_l = self.F + sp_l
+            v_l = np.asarray(self._raw_implied_vol(k_l), dtype=np.float64)
+            n_l = len(sp_l)
+            c_l = _cy_bachelier_batch(
+                np.ones(n_l, dtype=np.int32),
+                np.full(n_l, self.F, dtype=np.float64),
+                k_l,
+                np.full(n_l, float(df), dtype=np.float64),
+                np.full(n_l, self.T, dtype=np.float64),
+                v_l,
+                np.ones(n_l, dtype=np.float64),
+            )[0]
             d2_l = np.diff(c_l, 2)
             for idx_i in range(len(d2_l) - 1, -1, -1):
                 if d2_l[idx_i] < -1e-10:
                     sp_lo = float(sp_l[min(len(sp_l) - 1, idx_i + 2)])
                     break
         if len(sp_r) >= 3:
-            c_r = np.array([float(_cy_bachelier(self.F, self.F + float(s), df, self.T, float(self._raw_implied_vol(self.F + float(s))), True)[0]) for s in sp_r])
+            k_r = self.F + sp_r
+            v_r = np.asarray(self._raw_implied_vol(k_r), dtype=np.float64)
+            n_r = len(sp_r)
+            c_r = _cy_bachelier_batch(
+                np.ones(n_r, dtype=np.int32),
+                np.full(n_r, self.F, dtype=np.float64),
+                k_r,
+                np.full(n_r, float(df), dtype=np.float64),
+                np.full(n_r, self.T, dtype=np.float64),
+                v_r,
+                np.ones(n_r, dtype=np.float64),
+            )[0]
             d2_r = np.diff(c_r, 2)
             for idx_i in range(len(d2_r)):
                 if d2_r[idx_i] < -1e-10:
@@ -281,23 +304,22 @@ def _interp_normal_var_time(
     strike_spread: float,
 ) -> float:
     """Interpola volatilidade normal pela variância total `sigma_N^2 * T` ao longo do vencimento."""
-    if len(expiries) == 1 or target_t <= expiries[0]:
+    n_e = len(expiries)
+    if n_e == 1 or target_t <= expiries[0]:
         return _eval_slice_at_spread(slices[0], strike_spread)
     if target_t >= expiries[-1]:
         return _eval_slice_at_spread(slices[-1], strike_spread)
-    for i in range(len(expiries) - 1):
-        t1, t2 = expiries[i], expiries[i + 1]
-        if t1 <= target_t <= t2:
-            v1 = _eval_slice_at_spread(slices[i], strike_spread)
-            v2 = _eval_slice_at_spread(slices[i + 1], strike_spread)
-            if t2 <= t1 + 1e-12:
-                return v1
-            var1 = v1 * v1 * t1
-            var2 = v2 * v2 * t2
-            w = (target_t - t1) / (t2 - t1)
-            var_t = max(1e-16, var1 + w * (var2 - var1))
-            return math.sqrt(var_t / max(1e-12, target_t))
-    return _eval_slice_at_spread(slices[-1], strike_spread)
+    i = min(n_e - 2, max(0, bisect_right(expiries, target_t) - 1))
+    t1, t2 = expiries[i], expiries[i + 1]
+    v1 = _eval_slice_at_spread(slices[i], strike_spread)
+    if t2 <= t1 + 1e-12:
+        return v1
+    v2 = _eval_slice_at_spread(slices[i + 1], strike_spread)
+    var1 = v1 * v1 * t1
+    var2 = v2 * v2 * t2
+    w = (target_t - t1) / (t2 - t1)
+    var_t = max(1e-16, var1 + w * (var2 - var1))
+    return math.sqrt(var_t / max(1e-12, target_t))
 
 
 def _audit_bachelier_slice(
@@ -392,25 +414,32 @@ def _strip_bucket_vols(
         ones_all = np.ones(len(f_all), dtype=np.float64)
         ic_b = np.ones(len(f_b), dtype=np.int32)
         ones_b = np.ones(len(f_b), dtype=np.float64)
+        v_flat_buf = np.empty(len(f_all), dtype=np.float64)
+        v_cand_buf = np.empty(len(f_b), dtype=np.float64)
 
         bucket_vols = np.empty(len(spreads), dtype=np.float64)
         for s_idx, sp in enumerate(spreads):
             k_all = f_all + float(sp)
-            v_flat = np.full(len(f_all), float(vols_mat[m_idx, s_idx]), dtype=np.float64)
-            cap_mkt = float(np.sum(_cy_bachelier_batch(ic_all, f_all, k_all, ones_all, te_all, v_flat, s_all)[0]))
+            v_flat_buf.fill(float(vols_mat[m_idx, s_idx]))
+            cap_mkt = float(np.sum(_cy_bachelier_batch(ic_all, f_all, k_all, ones_all, te_all, v_flat_buf, s_all)[0]))
             target_bucket = cap_mkt - float(cum_pv[s_idx])
             k_b = f_b + float(sp)
 
             def _bucket_err(sig_cand: float) -> float:
-                v_cand = np.full(len(f_b), float(sig_cand), dtype=np.float64)
-                val = float(np.sum(_cy_bachelier_batch(ic_b, f_b, k_b, ones_b, te_b, v_cand, s_b)[0]))
+                v_cand_buf.fill(float(sig_cand))
+                val = float(np.sum(_cy_bachelier_batch(ic_b, f_b, k_b, ones_b, te_b, v_cand_buf, s_b)[0]))
                 return val - target_bucket
 
             if target_bucket <= 0.0 or _bucket_err(1e-6) >= 0.0:
                 raise ValueError(
                     f"Arbitragem de calendário na cotação do Cap em T={mat_t}, spread={sp}: valor incremental abaixo do intrínseco."
                 )
-            bucket_vols[s_idx] = float(brentq(_bucket_err, 1e-6, 0.50, xtol=1e-11))
+            v_guess = max(2e-5, float(vols_mat[m_idx, s_idx]))
+            lo_b = max(1e-6, 0.25 * v_guess)
+            hi_b = min(0.50, max(v_guess * 2.5, v_guess + 0.02))
+            if _bucket_err(lo_b) * _bucket_err(hi_b) > 0.0:
+                lo_b, hi_b = 1e-6, 0.50
+            bucket_vols[s_idx] = float(brentq(_bucket_err, lo_b, hi_b, xtol=1e-11))
             cum_pv[s_idx] += target_bucket
 
         rep_t = float(t_end[b_mask][-1])
@@ -490,6 +519,8 @@ class SOFRCapletVolSurface:
             raise ValueError("slices_by_expiry não pode estar vazio.")
         self.slices: Dict[float, ShiftedSABRSlice] = {float(k): v for k, v in sorted(slices_by_expiry.items())}
         self.expiries: List[float] = sorted(self.slices.keys())
+        self._ordered_slices: Tuple[ShiftedSABRSlice, ...] = tuple(self.slices[e] for e in self.expiries)
+        self._fwds: np.ndarray = np.asarray([s.F for s in self._ordered_slices], dtype=np.float64)
         self.day_count_basis = float(day_count_basis)
         self.in_arrears = bool(in_arrears)
         self.mean_reversion = float(mean_reversion)
@@ -612,16 +643,14 @@ class SOFRCapletVolSurface:
         else:
             raise ValueError("Informe 'strike_spread' ou 'strike' para avaliar a superfície SOFR.")
 
-        ordered_slices = [self.slices[e] for e in self.expiries]
-        return float(_interp_normal_var_time(self.expiries, ordered_slices, t_q, sp))
+        return float(_interp_normal_var_time(self.expiries, self._ordered_slices, t_q, sp))
 
     def _interp_forward(self, expiry_years: float) -> float:
         if len(self.expiries) == 1 or expiry_years <= self.expiries[0]:
-            return self.slices[self.expiries[0]].F
+            return float(self._ordered_slices[0].F)
         if expiry_years >= self.expiries[-1]:
-            return self.slices[self.expiries[-1]].F
-        fwds = [self.slices[e].F for e in self.expiries]
-        return float(np.interp(expiry_years, self.expiries, fwds))
+            return float(self._ordered_slices[-1].F)
+        return float(np.interp(expiry_years, self.expiries, self._fwds))
 
     def check_no_arbitrage(
         self,
@@ -671,6 +700,8 @@ class SOFRCapletVolSurface:
         """Aplica amortecimento consistente de asas às fatias Shifted-SABR de caplets."""
         for e in self.expiries:
             self.slices[e] = self.slices[e].adjust_wings(max_spread_bps=max_spread_bps, df=df)
+        self._ordered_slices = tuple(self.slices[e] for e in self.expiries)
+        self._fwds = np.asarray([s.F for s in self._ordered_slices], dtype=np.float64)
         return self.check_no_arbitrage(df=df)
 
 
@@ -693,6 +724,16 @@ class SOFRSwaptionVolCube:
         self.expiries: List[float] = sorted({e for e, _ in self.grid.keys()})
         self.tenors: List[float] = sorted({tn for _, tn in self.grid.keys()})
         self.day_count_basis = float(day_count_basis)
+        self._slices_by_tenor: Dict[float, Tuple[List[float], Tuple[ShiftedSABRSlice, ...]]] = {}
+        self._rebuild_tenor_index()
+
+    def _rebuild_tenor_index(self) -> None:
+        by_t: Dict[float, Tuple[List[float], Tuple[ShiftedSABRSlice, ...]]] = {}
+        for tn in self.tenors:
+            exps_tn = sorted([e for (e, t_i) in self.grid.keys() if abs(t_i - tn) < 1e-9])
+            slices_t = tuple(self.grid[(e, tn)] for e in exps_tn)
+            by_t[tn] = (exps_tn, slices_t)
+        self._slices_by_tenor = by_t
 
     @classmethod
     def from_sabr_grid(
@@ -768,10 +809,14 @@ class SOFRSwaptionVolCube:
         return cls(grid=grid, day_count_basis=day_count_basis)
 
     def _vol_for_tenor(self, expiry_years: float, tenor_years: float, strike_spread: float) -> float:
-        exps_for_t = sorted([e for (e, tn) in self.grid.keys() if abs(tn - tenor_years) < 1e-9])
-        if not exps_for_t:
-            raise KeyError(f"Tenor {tenor_years} não encontrado no cubo.")
-        slices_t = [self.grid[(e, tenor_years)] for e in exps_for_t]
+        entry = self._slices_by_tenor.get(tenor_years)
+        if entry is None:
+            exps_for_t = sorted([e for (e, tn) in self.grid.keys() if abs(tn - tenor_years) < 1e-9])
+            if not exps_for_t:
+                raise KeyError(f"Tenor {tenor_years} não encontrado no cubo.")
+            slices_t = tuple(self.grid[(e, tenor_years)] for e in exps_for_t)
+        else:
+            exps_for_t, slices_t = entry
         return _interp_normal_var_time(exps_for_t, slices_t, expiry_years, strike_spread)
 
     def get_vol(
@@ -878,4 +923,5 @@ class SOFRSwaptionVolCube:
         """Aplica amortecimento consistente de asas às fatias do cubo SOFR."""
         for key in list(self.grid.keys()):
             self.grid[key] = self.grid[key].adjust_wings(max_spread_bps=max_spread_bps, df=df)
+        self._rebuild_tenor_index()
         return self.check_no_arbitrage(df=df)

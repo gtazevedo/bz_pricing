@@ -1,6 +1,7 @@
 from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass
+import hashlib
 import threading
 from typing import Any, Dict, Iterator, Optional, Tuple
 
@@ -227,13 +228,18 @@ def cache_context(
             )
 
 
+def _array_digest(arr: np.ndarray) -> Tuple[str, Tuple[int, ...], bytes]:
+    c_arr = np.ascontiguousarray(arr)
+    return (c_arr.dtype.str, c_arr.shape, hashlib.blake2b(memoryview(c_arr), digest_size=16).digest())
+
+
 def _freeze_value(val: Any) -> Optional[Any]:
     if isinstance(val, type):
         return ("type", val.__module__, val.__qualname__)
     if isinstance(val, Curve):
         return curve_fingerprint(val)
     if isinstance(val, np.ndarray):
-        return ("arr", val.dtype.str, val.shape, val.tobytes())
+        return ("arr",) + _array_digest(val)
     if isinstance(val, (int, float, str, bool, bytes, type(None))):
         return val
     if isinstance(val, (tuple, list)):
@@ -259,6 +265,21 @@ def _freeze_value(val: Any) -> Optional[Any]:
 def curve_fingerprint(curve: Any) -> Optional[Tuple[Any, ...]]:
     """Gera assinatura determinística por conteúdo para curvas suportadas em cache."""
     if type(curve) not in _KNOWN_CURVE_TYPES:
+        cls_name = type(curve).__name__
+        if cls_name == "CrossCouponCurve" and hasattr(curve, "doc_curve") and hasattr(curve, "spread_curve"):
+            d_fp = curve_fingerprint(curve.doc_curve)
+            s_fp = curve_fingerprint(curve.spread_curve)
+            if d_fp is not None and s_fp is not None:
+                return (cls_name, d_fp, s_fp, int(curve._round_decimals), bool(curve._is_trunc))
+        elif cls_name == "CurrencyForwardCurve" and hasattr(curve, "pre_curve") and hasattr(curve, "foreign_curve"):
+            p_fp = curve_fingerprint(curve.pre_curve)
+            f_fp = curve_fingerprint(curve.foreign_curve)
+            if p_fp is not None and f_fp is not None:
+                return (
+                    cls_name, p_fp, f_fp, float(curve.spot_t0), float(curve.spot_ref),
+                    bool(curve.is_ptx), bool(curve.linear_comp), int(curve._round_decimals), bool(curve._is_trunc),
+                    _array_digest(curve._t_nodes), _array_digest(curve._t_sec_nodes),
+                )
         return None
     if isinstance(curve, SimpleCurve):
         interp = curve.interpolator
@@ -273,9 +294,9 @@ def curve_fingerprint(curve: Any) -> Optional[Tuple[Any, ...]]:
             interp_args,
             int(curve.round_decimals),
             str(curve.round_mode),
-            curve.t_nodes.tobytes(),
-            curve.y_nodes.tobytes(),
-            t_sec.tobytes() if t_sec is not None else b"",
+            _array_digest(curve.t_nodes),
+            _array_digest(curve.y_nodes),
+            _array_digest(t_sec) if t_sec is not None else b"",
         )
     reduced = curve.__reduce__()
     if not isinstance(reduced, tuple) or len(reduced) < 2:
@@ -301,7 +322,7 @@ def cached_curve_rates(
     fp = curve_fingerprint(curve) if cache_on else None
     key = None
     if fp is not None:
-        key = (fp, t_arr.tobytes())
+        key = (fp, hashlib.blake2b(memoryview(t_arr), digest_size=16).digest())
         cached = _CURVE_RATE_CACHE.get(key)
         if cached is not None:
             return cached.copy()

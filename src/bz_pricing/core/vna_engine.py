@@ -69,6 +69,44 @@ class VNAEngine:
         self.data_dir = data_dir
         self.ipca_history = pd.Series(dtype=float)
         self.ipca_projections = pd.Series(dtype=float)
+        self._lookup_cache_sig: Optional[Tuple[int, int, int, int]] = None
+        self._hist_dict: Dict[Tuple[int, int], float] = {}
+        self._proj_dict: Dict[Tuple[int, int], float] = {}
+        self._proj_last: Optional[float] = None
+
+    def _sync_lookup_dicts(self) -> None:
+        sig = (id(self.ipca_history), len(self.ipca_history), id(self.ipca_projections), len(self.ipca_projections))
+        if self._lookup_cache_sig == sig:
+            return
+        hist_d: Dict[Tuple[int, int], float] = {}
+        if not self.ipca_history.empty:
+            for ts, val in zip(self.ipca_history.index, self.ipca_history.to_numpy(dtype=np.float64)):
+                if math.isfinite(val):
+                    hist_d[(ts.year, ts.month)] = float(val)
+        proj_d: Dict[Tuple[int, int], float] = {}
+        proj_last = None
+        if not self.ipca_projections.empty:
+            p_vals = self.ipca_projections.to_numpy(dtype=np.float64)
+            for ts, val in zip(self.ipca_projections.index, p_vals):
+                if math.isfinite(val):
+                    proj_d[(ts.year, ts.month)] = float(val)
+            if len(p_vals) > 0:
+                proj_last = float(p_vals[-1])
+        self._hist_dict = hist_d
+        self._proj_dict = proj_d
+        self._proj_last = proj_last
+        self._lookup_cache_sig = sig
+
+    def _get_ipca_ym(self, year: int, month: int) -> float:
+        self._sync_lookup_dicts()
+        ym = (year, month)
+        val = self._hist_dict.get(ym)
+        if val is not None:
+            return val
+        val = self._proj_dict.get(ym)
+        if val is not None:
+            return val
+        raise ValueError(f"Faltam dados de IPCA (histórico ou projetado) para {year:04d}-{month:02d}")
 
     def load_ipca_history(self, csv_path: str):
         """
@@ -96,13 +134,10 @@ class VNAEngine:
         """
         Retorna o IPCA (histórico ou projetado) para o mês alvo.
         """
-        target_ts = pd.to_datetime(target_month).replace(day=1)
-        if target_ts in self.ipca_history.index and pd.notna(self.ipca_history.loc[target_ts]):
-            return float(self.ipca_history.loc[target_ts])
-        elif target_ts in self.ipca_projections.index and pd.notna(self.ipca_projections.loc[target_ts]):
-            return float(self.ipca_projections.loc[target_ts])
-        else:
-            raise ValueError(f"Faltam dados de IPCA (histórico ou projetado) para {target_ts.strftime('%Y-%m')}")
+        if isinstance(target_month, (datetime.date, datetime.datetime, pd.Timestamp)):
+            return self._get_ipca_ym(target_month.year, target_month.month)
+        target_ts = pd.to_datetime(target_month)
+        return self._get_ipca_ym(target_ts.year, target_ts.month)
 
     @classmethod
     def from_bcb(cls, base_vna_date: datetime.date, base_vna_value: float,
@@ -195,41 +230,49 @@ class VNAEngine:
         Se `cal` for omitido, utiliza o calendário padrão B3/ANBIMA.
         `ipca_proj` permite informar explicitamente a projeção mensal (decimal) para o período pró-rata aberto.
         """
+        from bz_pricing.core.calendars import coerce_date, get_calendar
         if cal is None:
-            from bz_pricing.core.calendars import get_calendar
             cal = get_calendar("B3")
 
-        target_date = pd.to_datetime(target_date).date()
+        target_date = coerce_date(target_date)
         if target_date == self.base_vna_date:
             return self.base_vna_value
 
         if target_date < self.base_vna_date:
             raise NotImplementedError("Cálculo retroativo de VNA não implementado ainda.")
 
+        self._sync_lookup_dicts()
         current_date = self.base_vna_date
         current_vna = float(self.base_vna_value)
 
         while current_date < target_date:
             if current_date.day < anniversary_day:
-                last_dom = calendar.monthrange(current_date.year, current_date.month)[1]
-                next_anniv = current_date.replace(day=min(anniversary_day, last_dom))
+                anniv_y, anniv_m = current_date.year, current_date.month
+            elif current_date.month == 12:
+                anniv_y, anniv_m = current_date.year + 1, 1
             else:
-                next_m = (current_date.replace(day=1) + pd.DateOffset(months=1)).date()
-                last_dom = calendar.monthrange(next_m.year, next_m.month)[1]
-                next_anniv = next_m.replace(day=min(anniversary_day, last_dom))
+                anniv_y, anniv_m = current_date.year, current_date.month + 1
+            last_dom = calendar.monthrange(anniv_y, anniv_m)[1]
+            next_anniv = datetime.date(anniv_y, anniv_m, min(anniversary_day, last_dom))
 
-            ref_month = (next_anniv.replace(day=1) - pd.DateOffset(months=1))
+            if anniv_m == 1:
+                ref_y, ref_m = anniv_y - 1, 12
+            else:
+                ref_y, ref_m = anniv_y, anniv_m - 1
 
             if target_date <= next_anniv and ipca_proj is not None:
                 ipca_rate = float(ipca_proj)
             else:
-                try:
-                    ipca_rate = self.get_ipca_for_month(ref_month)
-                except ValueError:
-                    if not self.ipca_projections.empty:
-                        ipca_rate = float(self.ipca_projections.iloc[-1])
-                    else:
-                        raise
+                ym = (ref_y, ref_m)
+                val_m = self._hist_dict.get(ym)
+                if val_m is None:
+                    val_m = self._proj_dict.get(ym)
+                if val_m is not None:
+                    ipca_rate = val_m
+                elif self._proj_last is not None:
+                    ipca_rate = self._proj_last
+                else:
+                    raise ValueError(f"Faltam dados de IPCA (histórico ou projetado) para {ref_y:04d}-{ref_m:02d}")
 
             if target_date == next_anniv:
                 fator = 1.0 + ipca_rate

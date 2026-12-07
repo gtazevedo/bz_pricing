@@ -306,33 +306,29 @@ class CurveManager:
         if df_ref is None or len(df_ref) <= 2:
             return df_ref
 
-        dcs = df_ref['day360'].values.astype(float)
-        rates = df_ref['rate'].values.astype(float)
+        dcs = np.ascontiguousarray(df_ref['day360'].to_numpy(dtype=np.float64), dtype=np.float64)
+        rates = np.ascontiguousarray(df_ref['rate'].to_numpy(dtype=np.float64), dtype=np.float64)
+        n = len(dcs)
 
         curr = 0
         knots = [0]
-        while curr < len(df_ref) - 1:
+        while curr < n - 1:
             best_next = curr + 1
-            for cand in range(curr + 1, len(df_ref)):
-                d1, r1 = dcs[curr], rates[curr]
-                d2, r2 = dcs[cand], rates[cand]
-                f1 = (r1 * d1) / 360.0
-                f2 = (r2 * d2) / 360.0
-                ok = True
-                for m in range(curr + 1, cand):
-                    dm = dcs[m]
-                    f = f1 + (f2 - f1) * ((dm - d1) / (d2 - d1))
-                    val = round((f * 360.0) / dm, 2)
-                    if abs(val - rates[m]) > 0.001:
-                        ok = False
+            d1 = dcs[curr]
+            f1 = (rates[curr] * d1) / 360.0
+            for cand in range(curr + 1, n):
+                d2 = dcs[cand]
+                if cand > curr + 1:
+                    f2 = (rates[cand] * d2) / 360.0
+                    dm_slice = dcs[curr + 1 : cand]
+                    f_slice = f1 + (f2 - f1) * ((dm_slice - d1) / (d2 - d1))
+                    val_slice = np.round((f_slice * 360.0) / dm_slice, 2)
+                    if np.any(np.abs(val_slice - rates[curr + 1 : cand]) > 0.001):
                         break
-                if ok:
-                    best_next = cand
-                else:
-                    break
+                best_next = cand
             knots.append(best_next)
             curr = best_next
-            if curr >= len(df_ref) - 1:
+            if curr >= n - 1:
                 break
         return df_ref.iloc[knots].copy()
 
@@ -350,38 +346,33 @@ class CurveManager:
 
         from bz_pricing.core.interpolators import FlatForward252Interpolator
 
-        dus = df_ref['day252'].values.astype(int)
-        dcs = df_ref['day360'].values.astype(int)
-        rates = df_ref['rate'].values.astype(float)
+        dus = np.ascontiguousarray(df_ref['day252'].to_numpy(dtype=np.int64), dtype=np.int64)
+        dcs = np.ascontiguousarray(df_ref['day360'].to_numpy(dtype=np.int64), dtype=np.int64)
+        rates = np.ascontiguousarray(df_ref['rate'].to_numpy(dtype=np.float64), dtype=np.float64)
+        du_f = dus.astype(np.float64)
 
-        e_vals = []
-        for du, r in zip(dus, rates):
-            pre_pct = round(pre_curve.get_rate(float(du)) * 100.0, 2)
-            e_val = round((((1.0 + pre_pct / 100.0) ** (du / 252.0)) / ((1.0 + r / 100.0) ** (du / 252.0)) - 1.0) * 100.0, 2)
-            e_vals.append(e_val)
+        pre_raw = np.asarray(pre_curve.get_rates(du_f), dtype=np.float64) if hasattr(pre_curve, "get_rates") else np.fromiter(
+            (float(pre_curve.get_rate(float(du))) for du in du_f), dtype=np.float64, count=len(dus)
+        )
+        pre_pct_arr = np.round(pre_raw * 100.0, 2)
+        t252 = du_f / 252.0
+        pre_fac_arr = np.power(1.0 + pre_pct_arr / 100.0, t252)
+        e_vals = np.round(((pre_fac_arr / np.power(1.0 + rates / 100.0, t252)) - 1.0) * 100.0, 2)
 
-        short_mask = dus <= 265
-        n_short = int(np.sum(short_mask))
+        n_short = int(np.sum(dus <= 265))
         i = 0
         plateaus = []
         while i < n_short:
             j = i
             while j + 1 < n_short:
-                e_cand = round(float(np.median(e_vals[i:j + 2])), 2)
-                ok = True
-                for m in range(i, j + 2):
-                    du_m = int(dus[m])
-                    pre_m = round(pre_curve.get_rate(float(du_m)) * 100.0, 2)
-                    cp_m = round((((1.0 + pre_m / 100.0) ** (du_m / 252.0) / (1.0 + e_cand / 100.0)) ** (252.0 / du_m) - 1.0) * 100.0, 2)
-                    if abs(cp_m - rates[m]) > 0.01001:
-                        ok = False
-                        break
-                if ok:
-                    j += 1
-                else:
+                e_cand = round(float(np.median(e_vals[i : j + 2])), 2)
+                t_sl = t252[i : j + 2]
+                cp_sl = np.round((np.power(pre_fac_arr[i : j + 2] / (1.0 + e_cand / 100.0), 1.0 / t_sl) - 1.0) * 100.0, 2)
+                if np.any(np.abs(cp_sl - rates[i : j + 2]) > 0.01001):
                     break
+                j += 1
             if j > i:
-                e_cand = round(float(np.median(e_vals[i:j + 1])), 2)
+                e_cand = round(float(np.median(e_vals[i : j + 1])), 2)
                 plateaus.append((int(dus[i]), int(dus[j]), int(dcs[j]), float(rates[j]), e_cand))
                 i = j + 1
             else:

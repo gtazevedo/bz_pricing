@@ -78,30 +78,123 @@ class _BzCalendar(bizdays.Calendar):
     def __init__(self, *args, _bz_reduce_args: Optional[Tuple[str, Optional[str], Optional[Tuple[str, ...]], bool]] = None, **kwargs):
         super().__init__(*args, **kwargs)
         self._bz_reduce_args = _bz_reduce_args
+        self._has_restrictions: bool = bool(
+            getattr(self, "_holidays", None) or getattr(self, "_nonwork_weekdays", None)
+        )
+        self._fast_tbl: Optional[Tuple[int, int, np.ndarray, np.ndarray, np.ndarray, int, int, int]] = None
 
-    def following(self, *args, **kwargs):
-        return _coerce_scalar_date(super().following(*args, **kwargs))
+    def _get_fast_tbl(self):
+        tbl = self._fast_tbl
+        hols = getattr(self, "_holidays", None)
+        hol_cnt = len(hols) if hols is not None else len(self.holidays)
+        if tbl is not None and tbl[5] == hol_cnt:
+            return tbl
+        tbl = _build_calendar_fast_table(self)
+        self._fast_tbl = tbl
+        return tbl
 
-    def preceding(self, *args, **kwargs):
-        return _coerce_scalar_date(super().preceding(*args, **kwargs))
+    def isbizday(self, dates, *args, **kwargs):
+        if not args and not kwargs and isinstance(dates, (datetime.date, str)):
+            if not self._has_restrictions:
+                return True
+            d_ord = coerce_date(dates).toordinal()
+            s_min, s_max, _, _, mask, _, _, _ = self._get_fast_tbl()
+            if s_min <= d_ord <= s_max:
+                return bool(mask[d_ord - s_min])
+        return super().isbizday(dates, *args, **kwargs)
 
-    def modified_following(self, *args, **kwargs):
-        return _coerce_scalar_date(super().modified_following(*args, **kwargs))
+    def following(self, dates, *args, **kwargs):
+        if not args and not kwargs and isinstance(dates, (datetime.date, str)):
+            d_dt = coerce_date(dates)
+            if not self._has_restrictions:
+                return d_dt
+            o = d_dt.toordinal()
+            s_min, s_max, biz_ords, prefix, _, _, _, b_last = self._get_fast_tbl()
+            if s_min <= o <= s_max and o <= b_last:
+                return datetime.date.fromordinal(int(biz_ords[int(prefix[o - s_min])]))
+        return _coerce_scalar_date(super().following(dates, *args, **kwargs))
 
-    def modified_preceding(self, *args, **kwargs):
-        return _coerce_scalar_date(super().modified_preceding(*args, **kwargs))
+    def preceding(self, dates, *args, **kwargs):
+        if not args and not kwargs and isinstance(dates, (datetime.date, str)):
+            d_dt = coerce_date(dates)
+            if not self._has_restrictions:
+                return d_dt
+            o = d_dt.toordinal()
+            s_min, s_max, biz_ords, prefix, _, _, b_first, _ = self._get_fast_tbl()
+            if s_min <= o <= s_max and o >= b_first:
+                return datetime.date.fromordinal(int(biz_ords[int(prefix[o - s_min + 1]) - 1]))
+        return _coerce_scalar_date(super().preceding(dates, *args, **kwargs))
 
-    def adjust_next(self, *args, **kwargs):
-        return _coerce_scalar_date(super().adjust_next(*args, **kwargs))
+    def modified_following(self, dates, *args, **kwargs):
+        if not args and not kwargs and isinstance(dates, (datetime.date, str)):
+            d_dt = coerce_date(dates)
+            if not self._has_restrictions:
+                return d_dt
+            o = d_dt.toordinal()
+            s_min, s_max, biz_ords, prefix, _, _, b_first, b_last = self._get_fast_tbl()
+            if s_min <= o <= s_max and b_first <= o <= b_last:
+                f_dt = datetime.date.fromordinal(int(biz_ords[int(prefix[o - s_min])]))
+                if f_dt.month != d_dt.month:
+                    return datetime.date.fromordinal(int(biz_ords[int(prefix[o - s_min + 1]) - 1]))
+                return f_dt
+        return _coerce_scalar_date(super().modified_following(dates, *args, **kwargs))
 
-    def adjust_previous(self, *args, **kwargs):
-        return _coerce_scalar_date(super().adjust_previous(*args, **kwargs))
+    def modified_preceding(self, dates, *args, **kwargs):
+        if not args and not kwargs and isinstance(dates, (datetime.date, str)):
+            d_dt = coerce_date(dates)
+            if not self._has_restrictions:
+                return d_dt
+            o = d_dt.toordinal()
+            s_min, s_max, biz_ords, prefix, _, _, b_first, b_last = self._get_fast_tbl()
+            if s_min <= o <= s_max and b_first <= o <= b_last:
+                p_dt = datetime.date.fromordinal(int(biz_ords[int(prefix[o - s_min + 1]) - 1]))
+                if p_dt.month != d_dt.month:
+                    return datetime.date.fromordinal(int(biz_ords[int(prefix[o - s_min])]))
+                return p_dt
+        return _coerce_scalar_date(super().modified_preceding(dates, *args, **kwargs))
 
-    def offset(self, *args, **kwargs):
-        return _coerce_scalar_date(super().offset(*args, **kwargs))
+    def adjust_next(self, dates, *args, **kwargs):
+        return self.following(dates, *args, **kwargs) if not args and not kwargs else _coerce_scalar_date(super().adjust_next(dates, *args, **kwargs))
 
-    def bizdays(self, *args, **kwargs):
-        return _coerce_scalar_int(super().bizdays(*args, **kwargs))
+    def adjust_previous(self, dates, *args, **kwargs):
+        return self.preceding(dates, *args, **kwargs) if not args and not kwargs else _coerce_scalar_date(super().adjust_previous(dates, *args, **kwargs))
+
+    def offset(self, dates, n, *args, **kwargs):
+        if not args and not kwargs and isinstance(dates, (datetime.date, str)) and isinstance(n, (int, np.integer)):
+            d_dt = coerce_date(dates)
+            n_i = int(n)
+            if not self._has_restrictions:
+                return d_dt + datetime.timedelta(days=n_i)
+            o = d_dt.toordinal()
+            s_min, s_max, biz_ords, prefix, mask, _, _, _ = self._get_fast_tbl()
+            if s_min <= o <= s_max and mask[o - s_min]:
+                pos = int(prefix[o - s_min]) + n_i
+                if 0 <= pos < len(biz_ords):
+                    return datetime.date.fromordinal(int(biz_ords[pos]))
+        return _coerce_scalar_date(super().offset(dates, n, *args, **kwargs))
+
+    def bizdays(self, date_from, date_to=None, *args, **kwargs):
+        if (
+            date_to is not None
+            and not args
+            and not kwargs
+            and isinstance(date_from, (datetime.date, str))
+            and isinstance(date_to, (datetime.date, str))
+        ):
+            d1 = coerce_date(date_from).toordinal()
+            d2 = coerce_date(date_to).toordinal()
+            if not self._has_restrictions:
+                return int(d2 - d1)
+            s_min, s_max, _, prefix, _, _, _, _ = self._get_fast_tbl()
+            if s_min <= d1 <= s_max and s_min <= d2 <= s_max:
+                if d2 >= d1:
+                    cnt = int(prefix[d2 - s_min + 1]) - 1 - int(prefix[d1 - s_min])
+                    return cnt if cnt > 0 else 0
+                cnt = int(prefix[d1 - s_min + 1]) - 1 - int(prefix[d2 - s_min])
+                return -(cnt if cnt > 0 else 0)
+        if date_to is None and not args and not kwargs:
+            return _coerce_scalar_int(super().bizdays(date_from))
+        return _coerce_scalar_int(super().bizdays(date_from, date_to, *args, **kwargs))
 
     def __reduce__(self):
         if self._bz_reduce_args is not None:
@@ -304,6 +397,8 @@ def get_calendar(
 
 def coerce_date(d: Union[datetime.date, datetime.datetime, pd.Timestamp, np.datetime64, str]) -> datetime.date:
     """Converte string (ISO ou dd/mm/aaaa), `datetime`, `np.datetime64` ou `Timestamp` para `datetime.date`."""
+    if type(d) is datetime.date:
+        return d
     if isinstance(d, datetime.datetime):
         return d.date()
     if isinstance(d, datetime.date):
@@ -312,72 +407,131 @@ def coerce_date(d: Union[datetime.date, datetime.datetime, pd.Timestamp, np.date
         return d.astype("datetime64[D]").item()
     if isinstance(d, str):
         s = d.strip()
+        if len(s) == 10 and s[4] == "-" and s[7] == "-":
+            try:
+                return datetime.date.fromisoformat(s)
+            except ValueError:
+                pass
+        elif len(s) == 10 and s[2] == "/" and s[5] == "/":
+            try:
+                return datetime.date(int(s[6:10]), int(s[3:5]), int(s[0:2]))
+            except ValueError:
+                pass
         return pd.to_datetime(s, dayfirst="/" in s).date()
+    inner_dt = getattr(d, "date", None)
+    if isinstance(inner_dt, datetime.date):
+        return inner_dt
     return pd.to_datetime(d).date()
 
 
 _coerce_date = coerce_date
+_UNIX_EPOCH_ORD = 719163
 
 
 def _to_ordinals(dates_or_ords: Union[Sequence[Union[datetime.date, str]], np.ndarray]) -> np.ndarray:
-    if isinstance(dates_or_ords, np.ndarray) and np.issubdtype(dates_or_ords.dtype, np.integer):
-        return np.asarray(dates_or_ords, dtype=np.int64).ravel()
+    if isinstance(dates_or_ords, np.ndarray):
+        if np.issubdtype(dates_or_ords.dtype, np.integer):
+            return np.asarray(dates_or_ords, dtype=np.int64).ravel()
+        if np.issubdtype(dates_or_ords.dtype, np.datetime64):
+            return (dates_or_ords.astype("datetime64[D]").astype(np.int64) + _UNIX_EPOCH_ORD).ravel()
     n = len(dates_or_ords)
     if n == 0:
         return np.empty(0, dtype=np.int64)
-    out = np.empty(n, dtype=np.int64)
-    for i, item in enumerate(dates_or_ords):
-        out[i] = _coerce_date(item).toordinal()
-    return out
+    return np.fromiter((_coerce_date(item).toordinal() for item in dates_or_ords), dtype=np.int64, count=n)
 
 
-def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndarray]:
-    """Retorna e armazena em cache o vetor ordenado de ordinais de dias úteis do calendário."""
+def _build_calendar_fast_table(
+    cal: bizdays.Calendar,
+) -> Tuple[int, int, np.ndarray, np.ndarray, np.ndarray, int, int, int]:
+    """Constrói tabelas ordinais O(1) para dias úteis de `cal` sem copiar listas de feriados."""
     start_ord = _coerce_date(cal.startdate).toordinal()
     end_ord = _coerce_date(cal.enddate).toordinal()
-    sig = (str(cal.name), start_ord, end_ord, len(cal.holidays))
-    with _CACHE_LOCK:
-        cached = _CALENDAR_BIZ_ORDS_CACHE.get(cal)
-        if cached is not None and cached[0] == sig:
-            return start_ord, end_ord, cached[1]
-
-    mask = np.ones(end_ord - start_ord + 1, dtype=bool)
+    span = end_ord - start_ord + 1
+    mask = np.ones(span, dtype=bool)
     all_ords = np.arange(start_ord, end_ord + 1, dtype=np.int64)
-    if cal.weekdays:
-        wk_days = {_WEEKDAY_IDX[str(w).strip().lower()] for w in cal.weekdays if str(w).strip().lower() in _WEEKDAY_IDX}
+    wkdays = getattr(cal, "_nonwork_weekdays", None)
+    if wkdays is None:
+        wkdays = cal.weekdays
+    if wkdays:
+        wk_days = set()
+        for w in wkdays:
+            if isinstance(w, (int, np.integer)):
+                wk_days.add(int(w))
+            else:
+                idx = _WEEKDAY_IDX.get(str(w).strip().lower())
+                if idx is not None:
+                    wk_days.add(idx)
         if wk_days:
             wdays = (all_ords - 1) % 7
             for wd in wk_days:
                 mask &= (wdays != wd)
-
-    if len(cal.holidays) > 0:
-        hol_ords = np.fromiter((_coerce_date(h).toordinal() for h in cal.holidays), dtype=np.int64, count=len(cal.holidays))
+    hols = getattr(cal, "_holidays", None)
+    if hols is None:
+        hols = cal.holidays
+    hol_cnt = len(hols)
+    if hol_cnt > 0:
+        hol_ords = np.fromiter(
+            ((h.date if isinstance(getattr(h, "date", None), datetime.date) else _coerce_date(h)).toordinal() for h in hols),
+            dtype=np.int64,
+            count=hol_cnt,
+        )
         in_range = (hol_ords >= start_ord) & (hol_ords <= end_ord)
         if np.any(in_range):
             mask[hol_ords[in_range] - start_ord] = False
-
     biz_ords = all_ords[mask]
+    prefix = np.empty(span + 1, dtype=np.int32)
+    prefix[0] = 0
+    np.cumsum(mask, dtype=np.int32, out=prefix[1:])
+    b0 = int(biz_ords[0]) if len(biz_ords) > 0 else end_ord + 1
+    b1 = int(biz_ords[-1]) if len(biz_ords) > 0 else start_ord - 1
+    return (start_ord, end_ord, biz_ords, prefix, mask, hol_cnt, b0, b1)
+
+
+def _get_calendar_lookup_tables(cal: bizdays.Calendar) -> Tuple[int, int, np.ndarray, np.ndarray]:
+    """Retorna e armazena em cache `(start_ord, end_ord, biz_ords, prefix_counts)` do calendário."""
+    if isinstance(cal, _BzCalendar):
+        s_min, s_max, biz_ords, prefix, _, _, _, _ = cal._get_fast_tbl()
+        return s_min, s_max, biz_ords, prefix
+    start_ord = _coerce_date(cal.startdate).toordinal()
+    end_ord = _coerce_date(cal.enddate).toordinal()
+    hols = getattr(cal, "_holidays", None)
+    hol_cnt = len(hols) if hols is not None else len(cal.holidays)
+    sig = (str(cal.name), start_ord, end_ord, hol_cnt)
     with _CACHE_LOCK:
-        _CALENDAR_BIZ_ORDS_CACHE[cal] = (sig, biz_ords)
-    return start_ord, end_ord, biz_ords
+        cached = _CALENDAR_BIZ_ORDS_CACHE.get(cal)
+        if cached is not None and cached[0] == sig:
+            return start_ord, end_ord, cached[1], cached[2]
+
+    s_min, s_max, biz_ords, prefix, _, _, _, _ = _build_calendar_fast_table(cal)
+    with _CACHE_LOCK:
+        _CALENDAR_BIZ_ORDS_CACHE[cal] = (sig, biz_ords, prefix)
+    return s_min, s_max, biz_ords, prefix
+
+
+def _get_calendar_biz_ordinals(cal: bizdays.Calendar) -> Tuple[int, int, np.ndarray]:
+    """Retorna e armazena em cache o vetor ordenado de ordinais de dias úteis do calendário."""
+    s_min, s_max, biz_ords, _ = _get_calendar_lookup_tables(cal)
+    return s_min, s_max, biz_ords
 
 
 def _count_bizdays_ords(cal: bizdays.Calendar, start_ords: np.ndarray, end_ords: np.ndarray) -> np.ndarray:
-    """Conta dias úteis entre pares alinhados de ordinais preservando exatamente `cal.bizdays`."""
+    """Conta dias úteis entre pares alinhados de ordinais em O(1) via tabela prefixada."""
     n = len(end_ords)
     if n == 0:
         return np.empty(0, dtype=np.int32)
-    if len(cal.holidays) == 0 and not cal.weekdays:
+    if isinstance(cal, _BzCalendar):
+        if not cal._has_restrictions:
+            return (end_ords - start_ords).astype(np.int32)
+    elif not getattr(cal, "_holidays", cal.holidays) and not getattr(cal, "_nonwork_weekdays", cal.weekdays):
         return (end_ords - start_ords).astype(np.int32)
 
-    s_min, s_max, biz_ords = _get_calendar_biz_ordinals(cal)
-    out_range = (
-        (start_ords < s_min)
-        | (start_ords > s_max)
-        | (end_ords < s_min)
-        | (end_ords > s_max)
-    )
-    if np.any(out_range):
+    s_min, s_max, _, prefix = _get_calendar_lookup_tables(cal)
+    if (
+        int(start_ords.min()) < s_min
+        or int(start_ords.max()) > s_max
+        or int(end_ords.min()) < s_min
+        or int(end_ords.max()) > s_max
+    ):
         return np.array(
             [
                 int(cal.bizdays(datetime.date.fromordinal(int(s)), datetime.date.fromordinal(int(e))))
@@ -386,19 +540,14 @@ def _count_bizdays_ords(cal: bizdays.Calendar, start_ords: np.ndarray, end_ords:
             dtype=np.int32,
         )
 
-    out = np.zeros(n, dtype=np.int32)
-    fwd = end_ords >= start_ords
-    if np.any(fwd):
-        i1 = np.searchsorted(biz_ords, start_ords[fwd], side="left")
-        i2 = np.searchsorted(biz_ords, end_ords[fwd], side="right") - 1
-        out[fwd] = np.maximum(0, i2 - i1).astype(np.int32)
-
-    rev = ~fwd
-    if np.any(rev):
-        i1_r = np.searchsorted(biz_ords, end_ords[rev], side="left")
-        i2_r = np.searchsorted(biz_ords, start_ords[rev], side="right") - 1
-        out[rev] = (-np.maximum(0, i2_r - i1_r)).astype(np.int32)
-    return out
+    i1 = prefix[start_ords - s_min]
+    i2 = prefix[end_ords - s_min + 1] - 1
+    out = np.where(
+        end_ords >= start_ords,
+        np.maximum(0, i2 - i1),
+        -np.maximum(0, (prefix[start_ords - s_min + 1] - 1) - prefix[end_ords - s_min]),
+    )
+    return out.astype(np.int32, copy=False)
 
 
 def bizdays_batch(
