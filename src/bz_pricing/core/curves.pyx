@@ -1062,7 +1062,12 @@ cdef class NelsonSiegelCurve(Curve):
         b_lo, b_hi = float(bounds[0]), float(bounds[1])
         best_res = None
         if initial_guess is not None:
-            lam_ws = float(initial_guess[3] if hasattr(initial_guess, "__len__") else getattr(initial_guess, "_lambda1", initial_guess))
+            if hasattr(initial_guess, "params") and isinstance(initial_guess.params, dict) and "lambda1" in initial_guess.params:
+                lam_ws = float(initial_guess.params["lambda1"])
+            elif hasattr(initial_guess, "__len__"):
+                lam_ws = float(initial_guess[3] if len(initial_guess) >= 4 else initial_guess[0])
+            else:
+                lam_ws = float(initial_guess)
             w_lo = max(b_lo, min(b_hi * 0.99, 0.5 * lam_ws))
             w_hi = min(b_hi, max(w_lo + 1e-3, 2.0 * lam_ws))
             local_res = minimize_scalar(_loss, bounds=(w_lo, w_hi), method="bounded", options={"xatol": 1e-6})
@@ -1212,8 +1217,9 @@ cdef class SvenssonCurve(Curve):
 
         starts = []
         if initial_guess is not None:
-            if hasattr(initial_guess, "_lambda1") and hasattr(initial_guess, "_lambda2"):
-                starts.append((float(initial_guess._lambda1), float(initial_guess._lambda2)))
+            if hasattr(initial_guess, "params") and isinstance(initial_guess.params, dict) and "lambda1" in initial_guess.params:
+                p_ig = initial_guess.params
+                starts.append((float(p_ig["lambda1"]), float(p_ig.get("lambda2", 2.5))))
             elif hasattr(initial_guess, "__len__") and len(initial_guess) == 2:
                 starts.append((float(initial_guess[0]), float(initial_guess[1])))
             elif hasattr(initial_guess, "__len__") and len(initial_guess) >= 6:
