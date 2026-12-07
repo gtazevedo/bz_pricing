@@ -1,4 +1,5 @@
 import datetime
+from functools import lru_cache
 import inspect
 import math
 from dataclasses import dataclass
@@ -130,6 +131,20 @@ def coerce_cashflow_spec(raw: Union[CashflowSpec, Dict[str, Any]], pos: Dict[str
     )
 
 
+@lru_cache(maxsize=512)
+def _inspect_method_spec(fn: Any) -> tuple:
+    sig = inspect.signature(fn)
+    params = sig.parameters
+    accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    pos_names = tuple(
+        name for name, p in params.items()
+        if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.POSITIONAL_ONLY)
+    )
+    param_kinds = tuple((name, p.kind) for name, p in params.items())
+    first_is_base = bool(pos_names and any(tok in pos_names[0] for tok in ("base", "date", "dt")))
+    return pos_names, param_kinds, accepts_var_kw, first_is_base
+
+
 def call_user_method(
     fn: Callable[..., Any],
     base_dt: datetime.date,
@@ -137,9 +152,11 @@ def call_user_method(
     extra_kwargs: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """Invoca métodos de instrumentos customizados mapeando argumentos da posição por assinatura."""
-    sig = inspect.signature(fn)
-    params = sig.parameters
-    accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    fn_key = fn.__func__ if hasattr(fn, "__func__") else fn
+    try:
+        pos_names, param_kinds, accepts_var_kw, first_is_base = _inspect_method_spec(fn_key)
+    except TypeError:
+        pos_names, param_kinds, accepts_var_kw, first_is_base = _inspect_method_spec.__wrapped__(fn)
 
     meta_keys = {"instrument", "ticker", "classe", "quantity", "contracts", "pricer", "orig_idx", "curve_key"}
     cand = {k: v for k, v in pos.items() if k not in meta_keys}
@@ -150,22 +167,18 @@ def call_user_method(
         for alias in ("discount_rate_or_curve", "rate_or_curve", "pre_rate_or_curve"):
             cand.setdefault(alias, pos["discount_rate"])
 
-    pos_names = [
-        name for name, p in params.items()
-        if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.POSITIONAL_ONLY)
-    ]
-
     args = []
     used_first = False
-    if pos_names and any(tok in pos_names[0] for tok in ("base", "date", "dt")):
+    if first_is_base:
         args.append(base_dt)
         used_first = True
 
     kwargs: Dict[str, Any] = {}
-    for name, param in params.items():
-        if used_first and name == pos_names[0]:
+    first_name = pos_names[0] if used_first else None
+    for name, kind in param_kinds:
+        if used_first and name == first_name:
             continue
-        if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+        if kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
             continue
         if name in cand:
             kwargs[name] = cand[name]
@@ -175,9 +188,8 @@ def call_user_method(
             kwargs[name] = base_dt
 
     if accepts_var_kw:
-        skip = set(pos_names[:1] if used_first else ())
         for key, val in cand.items():
-            if key not in kwargs and key not in skip:
+            if key not in kwargs and key != first_name:
                 kwargs[key] = val
 
     return fn(*args, **kwargs)
@@ -320,20 +332,25 @@ def adapt_vna_bullet(inst: Union[LFT, NTNBPrincipal], pos: Dict[str, Any], base_
 
 
 def adapt_ust_or_offshore(inst: USTreasuryNoteBond, pos: Dict[str, Any], base_dt: datetime.date) -> CashflowSpec:
-    dts, taus, amts = inst._cashflow_times_and_amounts(base_dt)
-    t_arr = np.asarray(taus, dtype=np.float64)
-    cf_arr = np.asarray(amts, dtype=np.float64)
     rate_src = rate_source(pos)
     if isinstance(rate_src, Curve):
         comp = int(Compounding.CONTINUOUS)
         freq = 1
-        r_vals = []
-        for dt_cf, tau_v in zip(dts, t_arr):
-            dc_v = float(max(1, (dt_cf - base_dt).days))
-            _, df_v = _curve_zero_rate_and_df(rate_src, dc_v, float(tau_v))
-            r_vals.append(-math.log(max(1e-15, df_v)) / max(1e-12, float(tau_v)))
-        r_arr = np.asarray(r_vals, dtype=np.float64)
+        evaluated = inst._evaluate_cashflow_arrays(base_dt, rate_src)
+        if evaluated is None:
+            t_arr = np.empty(0, dtype=np.float64)
+            cf_arr = np.empty(0, dtype=np.float64)
+            r_arr = np.empty(0, dtype=np.float64)
+        else:
+            _, _, t_arr, cf_arr, _, df_arr, _ = evaluated
+            r_arr = np.ascontiguousarray(
+                -np.log(np.maximum(1e-15, df_arr)) / np.maximum(1e-12, t_arr),
+                dtype=np.float64,
+            )
     else:
+        _, taus, amts = inst._cashflow_times_and_amounts(base_dt)
+        t_arr = np.asarray(taus, dtype=np.float64)
+        cf_arr = np.asarray(amts, dtype=np.float64)
         comp = int(Compounding.COMPOUND_ANNUAL)
         freq = int(inst.freq)
         r_arr = np.full(len(t_arr), float(rate_src), dtype=np.float64)

@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -49,8 +50,24 @@ def _mp_pdf(var: float, q: float, pts: int = 1000) -> Tuple[np.ndarray, np.ndarr
 
 def _fit_kde_gaussian(obs: np.ndarray, x_eval: np.ndarray, b_width: float) -> np.ndarray:
     bw = max(1e-8, float(b_width))
-    diff = (x_eval[:, None] - obs[None, :]) / bw
-    return np.mean(np.exp(-0.5 * diff * diff), axis=1) / (bw * np.sqrt(2.0 * np.pi))
+    inv_bw = 1.0 / bw
+    norm = inv_bw / math.sqrt(2.0 * math.pi)
+    n_obs = len(obs)
+    if n_obs == 0:
+        return np.zeros(len(x_eval), dtype=np.float64)
+    n_eval = len(x_eval)
+    obs_2d = np.ascontiguousarray(obs, dtype=np.float64)[None, :]
+    x_f = np.ascontiguousarray(x_eval, dtype=np.float64)
+    if n_eval * n_obs <= 200_000:
+        scaled = (x_f[:, None] - obs_2d) * inv_bw
+        return np.mean(np.exp(-0.5 * (scaled * scaled)), axis=1) * norm
+    out = np.empty(n_eval, dtype=np.float64)
+    chunk = max(1, 200_000 // max(1, n_obs))
+    for s0 in range(0, n_eval, chunk):
+        s1 = min(n_eval, s0 + chunk)
+        scaled = (x_f[s0:s1, None] - obs_2d) * inv_bw
+        out[s0:s1] = np.mean(np.exp(-0.5 * (scaled * scaled)), axis=1) * norm
+    return out
 
 
 def find_max_eval(
@@ -456,49 +473,71 @@ class ScenarioSet:
         )
 
     @classmethod
+    def _from_factor_columns(
+        cls,
+        names: Sequence[str],
+        cols_dict: Dict[str, np.ndarray],
+        n: int,
+        weights: Optional[np.ndarray] = None,
+    ) -> "ScenarioSet":
+        zeros = lambda: np.zeros(n, dtype=np.float64)
+        c_sh: Dict[str, np.ndarray] = {}
+        sp_sh: Dict[str, np.ndarray] = {}
+        st_sh: Dict[str, np.ndarray] = {}
+        vl_sh: Dict[str, np.ndarray] = {}
+        for c_str, arr in cols_dict.items():
+            if c_str.startswith(("rate_shift:", "curve_shift:")):
+                c_sh[c_str.split(":", 1)[1]] = arr
+            elif c_str.startswith("spread_shift:"):
+                sp_sh[c_str.split(":", 1)[1]] = arr
+            elif c_str.startswith("spot_shock:"):
+                st_sh[c_str.split(":", 1)[1]] = arr
+            elif c_str.startswith("vol_shift:"):
+                vl_sh[c_str.split(":", 1)[1]] = arr
+
+        return cls(
+            names=names,
+            rate_shift=cols_dict.get("rate_shift") if "rate_shift" in cols_dict else zeros(),
+            curve_shifts=c_sh,
+            spread_shift=cols_dict.get("spread_shift") if "spread_shift" in cols_dict else zeros(),
+            spread_shifts=sp_sh,
+            equity_shock=cols_dict.get("equity_shock") if "equity_shock" in cols_dict else zeros(),
+            fx_shock=cols_dict.get("fx_shock") if "fx_shock" in cols_dict else zeros(),
+            spot_shocks=st_sh,
+            vol_shift=cols_dict.get("vol_shift") if "vol_shift" in cols_dict else zeros(),
+            vol_rel_shift=cols_dict.get("vol_rel_shift") if "vol_rel_shift" in cols_dict else zeros(),
+            vol_shifts=vl_sh,
+            recovery_shift=cols_dict.get("recovery_shift") if "recovery_shift" in cols_dict else zeros(),
+            weights=weights,
+        )
+
+    @staticmethod
+    def _series_to_float(s: pd.Series) -> np.ndarray:
+        if np.issubdtype(s.dtype, np.number):
+            arr = s.to_numpy(dtype=np.float64, copy=False)
+            return np.nan_to_num(arr, copy=False, nan=0.0) if np.isnan(arr).any() else arr
+        return np.nan_to_num(pd.to_numeric(s, errors="coerce").to_numpy(dtype=np.float64), copy=False, nan=0.0)
+
+    @classmethod
     def from_dataframe(cls, df: pd.DataFrame) -> "ScenarioSet":
         """Constrói um `ScenarioSet` diretamente a partir de colunas de fatores sem alocar objetos `MarketShock`."""
         n = len(df)
         name_col = next((c for c in ("scenario", "name", "date") if c in df.columns), None)
         names = df[name_col].astype(str).tolist() if name_col is not None else [f"SCEN_{i}" for i in range(n)]
 
-        def _col_or_zero(col_name: str) -> np.ndarray:
-            if col_name in df.columns:
-                return pd.to_numeric(df[col_name], errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
-            return np.zeros(n, dtype=np.float64)
-
-        c_sh, sp_sh, st_sh, vl_sh = {}, {}, {}, {}
+        cols_dict: Dict[str, np.ndarray] = {}
+        scalar_keys = {
+            "rate_shift", "spread_shift", "equity_shock", "fx_shock",
+            "vol_shift", "vol_rel_shift", "recovery_shift",
+        }
+        prefix_tuple = ("rate_shift:", "curve_shift:", "spread_shift:", "spot_shock:", "vol_shift:")
         for col in df.columns:
             c_str = str(col)
-            if c_str.startswith(("rate_shift:", "curve_shift:")):
-                key = c_str.split(":", 1)[1]
-                c_sh[key] = pd.to_numeric(df[col], errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
-            elif c_str.startswith("spread_shift:"):
-                key = c_str.split(":", 1)[1]
-                sp_sh[key] = pd.to_numeric(df[col], errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
-            elif c_str.startswith("spot_shock:"):
-                key = c_str.split(":", 1)[1]
-                st_sh[key] = pd.to_numeric(df[col], errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
-            elif c_str.startswith("vol_shift:"):
-                key = c_str.split(":", 1)[1]
-                vl_sh[key] = pd.to_numeric(df[col], errors="coerce").fillna(0.0).to_numpy(dtype=np.float64)
+            if c_str in scalar_keys or c_str.startswith(prefix_tuple):
+                cols_dict[c_str] = cls._series_to_float(df[col])
 
         weights = df["weight"].to_numpy(dtype=np.float64) if "weight" in df.columns else None
-        return cls(
-            names=names,
-            rate_shift=_col_or_zero("rate_shift"),
-            curve_shifts=c_sh,
-            spread_shift=_col_or_zero("spread_shift"),
-            spread_shifts=sp_sh,
-            equity_shock=_col_or_zero("equity_shock"),
-            fx_shock=_col_or_zero("fx_shock"),
-            spot_shocks=st_sh,
-            vol_shift=_col_or_zero("vol_shift"),
-            vol_rel_shift=_col_or_zero("vol_rel_shift"),
-            vol_shifts=vl_sh,
-            recovery_shift=_col_or_zero("recovery_shift"),
-            weights=weights,
-        )
+        return cls._from_factor_columns(names, cols_dict, n, weights=weights)
 
     @classmethod
     def from_historical_returns(
@@ -513,40 +552,79 @@ class ScenarioSet:
         Gera cenários históricos a partir de séries de níveis ou variações de fatores de risco,
         com janela de holding period `horizon_days` e ponderação exponencial EWMA opcional (`decay_lambda`).
         """
-        work = df_factors.copy()
+        kinds = factor_kinds or {}
         if compute_changes:
-            kinds = factor_kinds or {}
             chg_cols: Dict[str, pd.Series] = {}
-            for col in work.columns:
+            for col in df_factors.columns:
                 c_str = str(col)
                 kind = kinds.get(c_str, "additive")
                 if kind == "relative" or c_str.startswith(("equity_shock", "fx_shock", "spot_shock:")):
-                    chg_cols[c_str] = work[col].pct_change()
+                    chg_cols[c_str] = df_factors[col].pct_change()
                 else:
-                    chg_cols[c_str] = work[col].diff()
-            work = pd.DataFrame(chg_cols, index=work.index).dropna()
+                    chg_cols[c_str] = df_factors[col].diff()
+            work = pd.DataFrame(chg_cols, index=df_factors.index).dropna()
+        else:
+            work = df_factors
 
         h = max(1, int(horizon_days))
-        if h > 1:
-            rolled: Dict[str, pd.Series] = {}
-            for col in work.columns:
-                c_str = str(col)
-                is_rel = (factor_kinds or {}).get(c_str) == "relative" or c_str.startswith(("equity_shock", "fx_shock", "spot_shock:", "vol_rel_shift"))
-                if is_rel:
-                    rolled[c_str] = (1.0 + work[col]).rolling(h).apply(np.prod, raw=True) - 1.0
-                else:
-                    rolled[c_str] = work[col].rolling(h).sum()
-            work = pd.DataFrame(rolled, index=work.index).dropna()
+        meta_cols = {"scenario", "name", "date", "weight"}
+        factor_cols = [c for c in work.columns if str(c) not in meta_cols]
+        name_col = next((c for c in ("scenario", "name", "date") if c in work.columns), None)
 
-        work = work.copy()
-        if "scenario" not in work.columns:
-            work["scenario"] = [str(idx) for idx in work.index]
-        if decay_lambda is not None and len(work) > 0:
+        if h > 1 and factor_cols:
+            mat_raw = work[factor_cols].to_numpy(dtype=np.float64)
+            valid_rows = ~np.isnan(mat_raw).any(axis=1)
+            if len(mat_raw) < h:
+                mat_out = np.empty((0, len(factor_cols)), dtype=np.float64)
+                names_out: List[str] = []
+            else:
+                win = np.lib.stride_tricks.sliding_window_view(mat_raw, h, axis=0)
+                n_out, n_f, _ = win.shape
+                row_valid = np.lib.stride_tricks.sliding_window_view(valid_rows, h, axis=0).all(axis=1)
+                mat_out = np.empty((n_out, n_f), dtype=np.float64)
+                rel_mask = np.fromiter(
+                    (
+                        kinds.get(str(c)) == "relative"
+                        or str(c).startswith(("equity_shock", "fx_shock", "spot_shock:", "vol_rel_shift"))
+                        for c in factor_cols
+                    ),
+                    dtype=bool,
+                    count=n_f,
+                )
+                if np.any(~rel_mask):
+                    mat_out[:, ~rel_mask] = np.sum(win[:, ~rel_mask, :], axis=2)
+                if np.any(rel_mask):
+                    mat_out[:, rel_mask] = np.prod(1.0 + win[:, rel_mask, :], axis=2) - 1.0
+                if not np.all(row_valid):
+                    mat_out = mat_out[row_valid]
+                idx_slice = work.index[h - 1 :]
+                if not np.all(row_valid):
+                    idx_slice = idx_slice[row_valid]
+                names_out = (
+                    work[name_col].iloc[h - 1 :].loc[idx_slice].astype(str).tolist()
+                    if name_col is not None
+                    else [str(i_v) for i_v in idx_slice]
+                )
+            n_fin = len(mat_out)
+            cols_dict = {str(c): np.ascontiguousarray(mat_out[:, j], dtype=np.float64) for j, c in enumerate(factor_cols)}
+        else:
+            if name_col is not None:
+                names_out = work[name_col].astype(str).tolist()
+            elif "scenario" in work.columns:
+                names_out = work["scenario"].astype(str).tolist()
+            else:
+                names_out = [str(idx) for idx in work.index]
+            n_fin = len(work)
+            cols_dict = {str(c): cls._series_to_float(work[c]) for c in factor_cols}
+
+        weights = work["weight"].to_numpy(dtype=np.float64) if ("weight" in work.columns and h == 1) else None
+        if decay_lambda is not None and n_fin > 0:
             lam = float(decay_lambda)
-            exps = np.arange(len(work) - 1, -1, -1, dtype=np.float64)
+            exps = np.arange(n_fin - 1, -1, -1, dtype=np.float64)
             w_raw = (1.0 - lam) * (lam ** exps)
-            work["weight"] = w_raw / np.sum(w_raw)
-        return cls.from_dataframe(work)
+            weights = w_raw / np.sum(w_raw)
+
+        return cls._from_factor_columns(names_out, cols_dict, n_fin, weights=weights)
 
     @classmethod
     def from_parametric_mc(
@@ -579,9 +657,7 @@ class ScenarioSet:
         mu = np.zeros(k, dtype=np.float64) if mean is None else np.asarray(mean, dtype=np.float64)
 
         if n_scen <= 0:
-            df_empty = pd.DataFrame(np.empty((0, k), dtype=np.float64), columns=list(factor_names))
-            df_empty["scenario"] = []
-            return cls.from_dataframe(df_empty)
+            return cls._from_factor_columns([], {str(fn): np.empty(0, dtype=np.float64) for fn in factor_names}, 0)
 
         if denoise:
             if q is None:
@@ -630,9 +706,9 @@ class ScenarioSet:
             draws = _mc_draw_blocks_worker(block_specs, factor_mat, t_df)
 
         draws = draws + mu[None, :]
-        df_mc = pd.DataFrame(draws, columns=list(factor_names))
-        df_mc["scenario"] = [f"MC_{i}" for i in range(n_scen)]
-        return cls.from_dataframe(df_mc)
+        names = [f"MC_{i}" for i in range(n_scen)]
+        cols_dict = {str(fn): np.ascontiguousarray(draws[:, j], dtype=np.float64) for j, fn in enumerate(factor_names)}
+        return cls._from_factor_columns(names, cols_dict, n_scen)
 
 
 def _weighted_quantile_and_cvar(
@@ -692,10 +768,10 @@ def compute_var_metrics(
     Calcula métricas completas de risco de cauda (VaR, CVaR/ES e decomposição por ativo)
     a partir da matriz de PnL por cenário e posição obtida via full repricing.
     """
-    pnl_tot = np.sum(pnl_matrix, axis=1)
+    pnl_mat = np.asarray(pnl_matrix, dtype=np.float64)
+    pnl_tot = np.sum(pnl_mat, axis=1)
     losses_tot = -pnl_tot
-    losses_pos = -pnl_matrix
-    n_scen, n_pos = pnl_matrix.shape
+    n_scen, n_pos = pnl_mat.shape
 
     var_dict: Dict[float, float] = {}
     cvar_dict: Dict[float, float] = {}
@@ -705,20 +781,67 @@ def compute_var_metrics(
     c_list = list(classes) if classes is not None else ["Asset"] * n_pos
     s_names = list(scenario_names) if scenario_names is not None else [f"SCEN_{i}" for i in range(n_scen)]
 
-    for alpha in confidence_levels:
-        a_f = float(alpha)
-        var_v, cvar_v, tail_w = _weighted_quantile_and_cvar(losses_tot, weights, a_f)
-        var_dict[a_f] = var_v
-        cvar_dict[a_f] = cvar_v
-        comp_cvar = tail_w @ losses_pos if n_pos > 0 else np.empty(0, dtype=np.float64)
-        comp_dict[a_f] = pd.DataFrame({
-            "ticker": t_list,
-            "classe": c_list,
-            "cvar_contribution": comp_cvar,
-            "pct_contribution": (comp_cvar / cvar_v) if abs(cvar_v) > 1e-12 else np.zeros(n_pos, dtype=np.float64),
-        })
+    if n_scen == 0:
+        for alpha in confidence_levels:
+            a_f = float(alpha)
+            var_dict[a_f] = 0.0
+            cvar_dict[a_f] = 0.0
+            comp_dict[a_f] = pd.DataFrame({
+                "ticker": t_list,
+                "classe": c_list,
+                "cvar_contribution": np.zeros(n_pos, dtype=np.float64),
+                "pct_contribution": np.zeros(n_pos, dtype=np.float64),
+            })
+        worst_order = np.empty(0, dtype=np.intp)
+    else:
+        w = np.full(n_scen, 1.0 / n_scen, dtype=np.float64) if weights is None else np.asarray(weights, dtype=np.float64)
+        order = np.argsort(losses_tot)
+        l_ord = losses_tot[order]
+        w_ord = w[order]
+        cum_w = np.cumsum(w_ord)
 
-    worst_order = np.argsort(pnl_tot)[: min(10, n_scen)]
+        for alpha in confidence_levels:
+            a_f = float(alpha)
+            q_idx = min(n_scen - 1, int(np.searchsorted(cum_w, a_f, side="left")))
+            var_v = float(l_ord[q_idx])
+            if 1.0 - a_f <= 1e-12:
+                cvar_v = float(l_ord[-1])
+                if n_pos > 0:
+                    comp_cvar = -np.asarray(pnl_mat[order[-1]], dtype=np.float64).copy()
+                else:
+                    comp_cvar = np.empty(0, dtype=np.float64)
+            else:
+                tail_idx = order[q_idx:]
+                tail_w_sub = np.empty(len(tail_idx), dtype=np.float64)
+                above_in_q = max(0.0, float(cum_w[q_idx]) - a_f)
+                tail_w_sub[0] = min(float(w_ord[q_idx]), above_in_q)
+                if len(tail_idx) > 1:
+                    tail_w_sub[1:] = w_ord[q_idx + 1 :]
+                tail_sum = float(np.sum(tail_w_sub))
+                if tail_sum <= 1e-15:
+                    tail_w_sub.fill(0.0)
+                    tail_w_sub[-1] = 1.0
+                else:
+                    tail_w_sub /= tail_sum
+                cvar_v = float(np.dot(tail_w_sub, l_ord[q_idx:]))
+                comp_cvar = -(tail_w_sub @ pnl_mat[tail_idx]) if n_pos > 0 else np.empty(0, dtype=np.float64)
+
+            var_dict[a_f] = var_v
+            cvar_dict[a_f] = cvar_v
+            comp_dict[a_f] = pd.DataFrame({
+                "ticker": t_list,
+                "classe": c_list,
+                "cvar_contribution": comp_cvar,
+                "pct_contribution": (comp_cvar / cvar_v) if abs(cvar_v) > 1e-12 else np.zeros(n_pos, dtype=np.float64),
+            })
+
+        k_top = min(10, n_scen)
+        if k_top < n_scen:
+            cand = np.argpartition(pnl_tot, k_top - 1)[:k_top]
+            worst_order = cand[np.argsort(pnl_tot[cand], kind="stable")]
+        else:
+            worst_order = np.argsort(pnl_tot, kind="stable")
+
     worst_df = pd.DataFrame({
         "scenario": [s_names[i] for i in worst_order],
         "portfolio_pv": base_pv + pnl_tot[worst_order],
@@ -734,7 +857,7 @@ def compute_var_metrics(
         "expected_shortfall": cvar_dict,
         "component_cvar": comp_dict,
         "pnl_distribution": pnl_tot,
-        "pnl_matrix": pnl_matrix,
+        "pnl_matrix": pnl_mat,
         "scenario_totals": base_pv + pnl_tot,
         "worst_scenarios": worst_df,
     }

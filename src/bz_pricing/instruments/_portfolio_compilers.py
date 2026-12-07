@@ -18,7 +18,12 @@ from bz_pricing.instruments.cds import (
 )
 from bz_pricing.instruments.credit import HazardRateCurve
 from bz_pricing.instruments.derivatives import DI1Future, SOFRFuture
-from bz_pricing.instruments.offshore_bonds import _resolve_discount_factor, _year_fraction_bond
+from bz_pricing.instruments.offshore_bonds import (
+    _ShiftedCurve,
+    _curve_zero_rates_and_dfs,
+    _resolve_discount_factor,
+    _year_fraction_bond,
+)
 from bz_pricing.instruments.options import (
     CapFloor,
     FXOption,
@@ -118,51 +123,107 @@ def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.d
 
 def compile_sofr_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, Any]:
     """Compila futuros SOFR (`SR3` e `SR1`) em buffers SoA contíguos para avaliação `nogil`."""
-    indices, t1_list, t2_list = [], [], []
-    df_starts, df_ends, taus = [], [], []
-    accrueds, sigmas, is_sr1, multipliers, quantities, curve_keys = [], [], [], [], [], []
+    n = len(items)
+    indices = np.empty(n, dtype=np.int32)
+    t1_arr = np.empty(n, dtype=np.float64)
+    t2_arr = np.empty(n, dtype=np.float64)
+    df_starts = np.ones(n, dtype=np.float64)
+    df_ends = np.empty(n, dtype=np.float64)
+    taus = np.empty(n, dtype=np.float64)
+    accrueds = np.empty(n, dtype=np.float64)
+    sigmas = np.empty(n, dtype=np.float64)
+    is_sr1 = np.empty(n, dtype=np.int32)
+    multipliers = np.empty(n, dtype=np.float64)
+    quantities = np.empty(n, dtype=np.float64)
+    curve_keys: List[str] = [""] * n
 
-    for pos_idx, pos in items:
+    curve_end_tasks: Dict[Tuple[int, str], Tuple[Any, Any, List[int], List[datetime.date], List[float]]] = {}
+    curve_start_tasks: Dict[Tuple[int, str], Tuple[Any, Any, List[int], List[datetime.date], List[float]]] = {}
+
+    for k, (pos_idx, pos) in enumerate(items):
         fut: SOFRFuture = pos["instrument"]
         crv = pos.get("sofr_curve", pos.get("discount_rate", 0.0))
         t1 = max(0.0, (fut.start_date - base_dt).days / 365.0)
         t2 = max(t1, (fut.end_date - base_dt).days / 365.0)
         tau = max(1e-12, float((fut.end_date - fut.start_date).days) / 360.0)
-        _, df_end = _resolve_discount_factor(
-            crv, base_dt, fut.end_date, fut.calendar, "ACT/360", fut.rate_compounding
-        )
-        if base_dt < fut.start_date:
-            _, df_start = _resolve_discount_factor(
-                crv, base_dt, fut.start_date, fut.calendar, "ACT/360", fut.rate_compounding
-            )
-        else:
-            df_start = 1.0
 
-        indices.append(pos_idx)
-        t1_list.append(t1)
-        t2_list.append(t2)
-        df_starts.append(df_start)
-        df_ends.append(df_end)
-        taus.append(tau)
-        accrueds.append(float(pos.get("accrued_factor", 1.0)))
-        sigmas.append(float(pos.get("sigma_n", 0.0)))
-        is_sr1.append(1 if fut.contract_type == "SR1" else 0)
-        multipliers.append(float(fut.MULTIPLIER))
-        quantities.append(float(pos.get("contracts", pos.get("quantity", 1.0))))
-        curve_keys.append(str(pos.get("curve_key", "default")))
+        indices[k] = pos_idx
+        t1_arr[k] = t1
+        t2_arr[k] = t2
+        taus[k] = tau
+        accrueds[k] = float(pos.get("accrued_factor", 1.0))
+        sigmas[k] = float(pos.get("sigma_n", 0.0))
+        is_sr1[k] = 1 if fut.contract_type == "SR1" else 0
+        multipliers[k] = float(fut.MULTIPLIER)
+        quantities[k] = float(pos.get("contracts", pos.get("quantity", 1.0)))
+        curve_keys[k] = str(pos.get("curve_key", "default"))
+
+        comp_str = str(fut.rate_compounding).strip().lower()
+        can_batch = isinstance(crv, Curve) and comp_str in ("auto", "continuous", "cont") and hasattr(crv, "get_rates")
+        interp = getattr(crv, "interpolator", None) if isinstance(crv, Curve) else None
+        if can_batch and (interp is None or interp.__class__.__name__ != "FlatForward252LinearInterpolator"):
+            gkey = (id(crv), comp_str)
+            dc_e = float((fut.end_date - base_dt).days)
+            if dc_e <= 0.0:
+                df_ends[k] = 1.0
+            else:
+                grp = curve_end_tasks.get(gkey)
+                if grp is None:
+                    grp = (crv, fut.calendar, [], [], [])
+                    curve_end_tasks[gkey] = grp
+                grp[2].append(k)
+                grp[3].append(fut.end_date)
+                grp[4].append(dc_e)
+            if base_dt < fut.start_date:
+                dc_s = float((fut.start_date - base_dt).days)
+                grp_s = curve_start_tasks.get(gkey)
+                if grp_s is None:
+                    grp_s = (crv, fut.calendar, [], [], [])
+                    curve_start_tasks[gkey] = grp_s
+                grp_s[2].append(k)
+                grp_s[3].append(fut.start_date)
+                grp_s[4].append(dc_s)
+        else:
+            df_ends[k] = _resolve_discount_factor(
+                crv, base_dt, fut.end_date, fut.calendar, "ACT/360", fut.rate_compounding
+            )[1]
+            if base_dt < fut.start_date:
+                df_starts[k] = _resolve_discount_factor(
+                    crv, base_dt, fut.start_date, fut.calendar, "ACT/360", fut.rate_compounding
+                )[1]
+
+    for task_map, target_arr in ((curve_end_tasks, df_ends), (curve_start_tasks, df_starts)):
+        for crv, _cal, idxs, _dts, dc_list in task_map.values():
+            dc_arr = np.ascontiguousarray(dc_list, dtype=np.float64)
+            tau_arr = dc_arr / 360.0
+            has_conv = getattr(crv, "has_convention", False) or isinstance(crv, _ShiftedCurve)
+            interp = getattr(crv, "interpolator", None)
+            basis_meta = getattr(crv, "day_count_basis", None) or (getattr(interp, "day_count_basis", None) if interp is not None else None)
+            comp_meta = getattr(crv, "compounding", None) or (getattr(interp, "compounding", None) if interp is not None else None)
+            is_non_b3 = (
+                isinstance(crv, _ShiftedCurve)
+                or (basis_meta is not None and abs(float(basis_meta) - 252.0) > 1e-6)
+                or (comp_meta is not None and str(comp_meta).strip().lower() not in ("exponential", "exponential_b3", "exp_252", "b3"))
+            )
+            if has_conv and is_non_b3:
+                _, dfs_b = _curve_zero_rates_and_dfs(crv, dc_arr, tau_arr)
+            else:
+                r_arr = np.asarray(crv.get_rates(np.maximum(1.0, dc_arr), dc_arr), dtype=np.float64)
+                dfs_b = np.exp(-r_arr * tau_arr)
+            target_arr[np.asarray(idxs, dtype=np.intp)] = dfs_b
 
     return {
-        "indices": np.asarray(indices, dtype=np.int32),
-        "t1": np.asarray(t1_list, dtype=np.float64),
-        "t2": np.asarray(t2_list, dtype=np.float64),
-        "df_start": np.asarray(df_starts, dtype=np.float64),
-        "df_end": np.asarray(df_ends, dtype=np.float64),
-        "tau": np.asarray(taus, dtype=np.float64),
-        "accrued": np.asarray(accrueds, dtype=np.float64),
-        "sigma_n": np.asarray(sigmas, dtype=np.float64),
-        "is_sr1": np.asarray(is_sr1, dtype=np.int32),
-        "mult": np.asarray(multipliers, dtype=np.float64),
-        "qty": np.asarray(quantities, dtype=np.float64),
+        "indices": indices,
+        "t1": t1_arr,
+        "t2": t2_arr,
+        "df_start": df_starts,
+        "df_end": df_ends,
+        "tau": taus,
+        "accrued": accrueds,
+        "sigma_n": sigmas,
+        "is_sr1": is_sr1,
+        "mult": multipliers,
+        "qty": quantities,
         "curve_keys": curve_keys,
     }
 
@@ -255,46 +316,12 @@ def _append_caplets(opt: CapFloor, pos: Dict[str, Any], base_dt: datetime.date, 
     is_bus252 = opt.day_count == "BUS/252"
     use_b3 = is_bus252 and opt.rate_compounding == "auto" and not opt._is_non_b3_curve(pre_src)
 
-    n_caplets = 0
-    for c_idx, (fix_dt, pay_dt) in enumerate(zip(opt.fixing_dates, opt.payment_dates)):
-        if pay_dt <= base_dt:
-            continue
-        du_fix = max(0, int(opt.calendar.bizdays(base_dt, fix_dt)))
-        du_pay = max(du_fix + 1, int(opt.calendar.bizdays(base_dt, pay_dt)))
-        if is_bus252:
-            t_fix = du_fix / 252.0
-            tau = (du_pay - du_fix) / 252.0
-            tenor_d = float(du_pay)
-        else:
-            t_fix = _year_fraction_bond(base_dt, fix_dt, opt.day_count, freq=1)
-            tau = _year_fraction_bond(fix_dt, pay_dt, opt.day_count, freq=1)
-            tenor_d = float(max(1, (pay_dt - base_dt).days))
-
-        if use_b3:
-            r_fix = opt._get_rate_for_du(pre_src, max(1, du_fix))
-            df_fix = (1.0 + r_fix) ** (-du_fix / 252.0) if du_fix > 0 else 1.0
-            r_pay = opt._get_rate_for_du(pre_src, du_pay)
-            df_pay = (1.0 + r_pay) ** (-du_pay / 252.0)
-        else:
-            _, df_fix = _resolve_discount_factor(
-                pre_src, base_dt, fix_dt, opt.calendar, opt.day_count, opt.rate_compounding
-            )
-            _, df_pay = _resolve_discount_factor(
-                pre_src, base_dt, pay_dt, opt.calendar, opt.day_count, opt.rate_compounding
-            )
-
-        fwd_rate = float(fwd_override[c_idx]) if fwd_override is not None else (((df_fix / df_pay) - 1.0) / max(1e-12, tau))
-        vol_val = _resolve_caplet_vol(opt, du_fix, t_fix, fwd_rate, vol_src)
-        bucket["is_call"].append(1 if opt.option_type == "CALL" else 0)
-        bucket["F"].append(float(fwd_rate))
-        bucket["K"].append(float(opt.strike))
-        bucket["df_pay"].append(float(df_pay))
-        bucket["t_fix"].append(float(t_fix))
-        bucket["tenor_days"].append(tenor_d)
-        bucket["vol"].append(float(vol_val))
-        bucket["scale"].append(float(opt.notional) * float(tau))
-        n_caplets += 1
-
+    fut_pairs = [
+        (c_idx, f_dt, p_dt)
+        for c_idx, (f_dt, p_dt) in enumerate(zip(opt.fixing_dates, opt.payment_dates))
+        if p_dt > base_dt
+    ]
+    n_caplets = len(fut_pairs)
     if n_caplets == 0:
         bucket["is_call"].append(1)
         bucket["F"].append(0.0)
@@ -305,6 +332,61 @@ def _append_caplets(opt: CapFloor, pos: Dict[str, Any], base_dt: datetime.date, 
         bucket["vol"].append(0.0)
         bucket["scale"].append(0.0)
         return 1
+
+    f_dts = [x[1] for x in fut_pairs]
+    p_dts = [x[2] for x in fut_pairs]
+    du_fixes = np.maximum(0, bizdays_batch(opt.calendar, base_dt, f_dts))
+    du_pays = np.maximum(du_fixes + 1, bizdays_batch(opt.calendar, base_dt, p_dts))
+
+    if use_b3:
+        if isinstance(pre_src, Curve):
+            r_fix_arr = np.asarray(pre_src.get_rates(np.maximum(1, du_fixes).astype(np.float64)), dtype=np.float64)
+            r_pay_arr = np.asarray(pre_src.get_rates(du_pays.astype(np.float64)), dtype=np.float64)
+        else:
+            r_scalar = float(pre_src)
+            r_fix_arr = np.full(n_caplets, r_scalar, dtype=np.float64)
+            r_pay_arr = r_fix_arr
+        df_fix_arr = np.where(du_fixes > 0, np.power(1.0 + r_fix_arr, -du_fixes / 252.0), 1.0)
+        df_pay_arr = np.power(1.0 + r_pay_arr, -du_pays / 252.0)
+
+    is_call_flag = 1 if opt.option_type == "CALL" else 0
+    strike_f = float(opt.strike)
+    scale_base = float(opt.notional)
+
+    for k, (c_idx, fix_dt, pay_dt) in enumerate(fut_pairs):
+        du_fix = int(du_fixes[k])
+        du_pay = int(du_pays[k])
+        if is_bus252:
+            t_fix = du_fix / 252.0
+            tau = (du_pay - du_fix) / 252.0
+            tenor_d = float(du_pay)
+        else:
+            t_fix = _year_fraction_bond(base_dt, fix_dt, opt.day_count, freq=1)
+            tau = _year_fraction_bond(fix_dt, pay_dt, opt.day_count, freq=1)
+            tenor_d = float(max(1, (pay_dt - base_dt).days))
+
+        if use_b3:
+            df_fix = float(df_fix_arr[k])
+            df_pay = float(df_pay_arr[k])
+        else:
+            _, df_fix = _resolve_discount_factor(
+                pre_src, base_dt, fix_dt, opt.calendar, opt.day_count, opt.rate_compounding
+            )
+            _, df_pay = _resolve_discount_factor(
+                pre_src, base_dt, pay_dt, opt.calendar, opt.day_count, opt.rate_compounding
+            )
+
+        fwd_rate = float(fwd_override[c_idx]) if fwd_override is not None else (((df_fix / df_pay) - 1.0) / max(1e-12, tau))
+        vol_val = _resolve_caplet_vol(opt, du_fix, t_fix, fwd_rate, vol_src)
+        bucket["is_call"].append(is_call_flag)
+        bucket["F"].append(float(fwd_rate))
+        bucket["K"].append(strike_f)
+        bucket["df_pay"].append(float(df_pay))
+        bucket["t_fix"].append(float(t_fix))
+        bucket["tenor_days"].append(tenor_d)
+        bucket["vol"].append(float(vol_val))
+        bucket["scale"].append(scale_base * float(tau))
+
     return n_caplets
 
 
@@ -494,36 +576,57 @@ def compile_cds_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.d
     df_offsets, df_t_chunks, df_v_chunks = [0], [], []
     hz_offsets, hz_t_chunks, hz_l_chunks = [0], [], []
 
+    sched_df_memo: Dict[Tuple[Any, ...], Tuple[np.ndarray, np.ndarray, np.ndarray, float, float, float, float, np.ndarray, np.ndarray]] = {}
+    flat_hz_memo: Dict[Tuple[Any, ...], float] = {}
+    base_ord = base_dt.toordinal()
+
     for pos_idx, pos in items:
         cds: CDS = pos["instrument"]
         disc_crv = pos.get("discount_curve", pos.get("discount_rate", pos.get("curve", 0.0)))
         sp_or_hz = pos.get("hazard_curve", pos.get("spread_or_hazard", pos.get("spread", pos.get("quoted_spread", cds.running_coupon))))
 
-        periods = generate_imm_cds_schedule(
-            base_dt, cds.maturity_date, freq=cds.freq, calendar_name=cds.calendar_name, imm_schedule=cds.imm_schedule
-        )
-        t_ps, t_pe, t_st, acc_alpha = _cds_timing_params(
-            base_dt,
+        crv_key = ("curve", id(disc_crv)) if isinstance(disc_crv, Curve) else ("scalar", float(disc_crv))
+        memo_key = (
             cds.maturity_date,
-            periods[0][0] if periods else None,
-            cds.calendar,
+            cds.freq,
+            cds.calendar_name,
+            cds.imm_schedule,
             cds.step_in_days,
             cds.cash_settle_days,
             cds.half_day_bias,
+            crv_key,
         )
-
-        if periods:
-            s_arr = np.array([(s - base_dt).days / 365.0 for s, _, _, _ in periods], dtype=np.float64)
-            e_arr = np.array([(e - base_dt).days / 365.0 for _, e, _, _ in periods], dtype=np.float64)
-            a_arr = np.array([a for _, _, _, a in periods], dtype=np.float64)
-            max_dt = max(periods[-1][1], cds.maturity_date + datetime.timedelta(days=2))
+        cached_sd = sched_df_memo.get(memo_key)
+        if cached_sd is not None:
+            s_arr, e_arr, a_arr, t_ps, t_pe, t_st, acc_alpha, df_t_grid, df_vals = cached_sd
         else:
-            s_arr = np.empty(0, dtype=np.float64)
-            e_arr = np.empty(0, dtype=np.float64)
-            a_arr = np.empty(0, dtype=np.float64)
-            max_dt = base_dt + datetime.timedelta(days=30)
+            periods = generate_imm_cds_schedule(
+                base_dt, cds.maturity_date, freq=cds.freq, calendar_name=cds.calendar_name, imm_schedule=cds.imm_schedule
+            )
+            t_ps, t_pe, t_st, acc_alpha = _cds_timing_params(
+                base_dt,
+                cds.maturity_date,
+                periods[0][0] if periods else None,
+                cds.calendar,
+                cds.step_in_days,
+                cds.cash_settle_days,
+                cds.half_day_bias,
+            )
 
-        df_t_grid, df_vals = extract_df_grid_act365(base_dt, max_dt, disc_crv, cds.calendar, rate_shock=0.0)
+            if periods:
+                s_arr = np.fromiter(((s.toordinal() - base_ord) / 365.0 for s, _, _, _ in periods), dtype=np.float64, count=len(periods))
+                e_arr = np.fromiter(((e.toordinal() - base_ord) / 365.0 for _, e, _, _ in periods), dtype=np.float64, count=len(periods))
+                a_arr = np.fromiter((a for _, _, _, a in periods), dtype=np.float64, count=len(periods))
+                max_dt = max(periods[-1][1], cds.maturity_date + datetime.timedelta(days=2))
+            else:
+                s_arr = np.empty(0, dtype=np.float64)
+                e_arr = np.empty(0, dtype=np.float64)
+                a_arr = np.empty(0, dtype=np.float64)
+                max_dt = base_dt + datetime.timedelta(days=30)
+
+            df_t_grid, df_vals = extract_df_grid_act365(base_dt, max_dt, disc_crv, cds.calendar, rate_shock=0.0)
+            sched_df_memo[memo_key] = (s_arr, e_arr, a_arr, t_ps, t_pe, t_st, acc_alpha, df_t_grid, df_vals)
+
         s_chunks.append(s_arr)
         e_chunks.append(e_arr)
         a_chunks.append(a_arr)
@@ -543,13 +646,17 @@ def compile_cds_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.d
         else:
             sp_f = max(0.0, float(sp_or_hz))
             rec_val = float(cds.recovery_rate)
-            lam_f = float(
-                _cy_cds_flat_hazard(
-                    sp_f, s_arr, e_arr, a_arr, df_t_grid, df_vals,
-                    t_ps, t_pe, t_st, cds.running_coupon, rec_val, acc_alpha, 0.0,
-                    cds.accrued_on_default, cds.half_day_bias,
-                )
-            ) if len(s_arr) > 0 else 0.0
+            hz_key = (memo_key, sp_f, float(cds.running_coupon), rec_val, bool(cds.accrued_on_default), bool(cds.half_day_bias))
+            lam_f = flat_hz_memo.get(hz_key)
+            if lam_f is None:
+                lam_f = float(
+                    _cy_cds_flat_hazard(
+                        sp_f, s_arr, e_arr, a_arr, df_t_grid, df_vals,
+                        t_ps, t_pe, t_st, cds.running_coupon, rec_val, acc_alpha, 0.0,
+                        cds.accrued_on_default, cds.half_day_bias,
+                    )
+                ) if len(s_arr) > 0 else 0.0
+                flat_hz_memo[hz_key] = lam_f
             hz_t_chunks.append(np.array([max(1.0, t_pe)], dtype=np.float64))
             hz_l_chunks.append(np.array([lam_f], dtype=np.float64))
             hz_offsets.append(hz_offsets[-1] + 1)
