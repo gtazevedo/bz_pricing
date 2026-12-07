@@ -24,6 +24,8 @@ _URL_ANBIMA_FERIADOS = "https://www.anbima.com.br/feriados/arqs/feriados_naciona
 # Cache segregado por identificador de calendário protegido por RLock.
 _CACHE_LOCK = threading.RLock()
 _CALENDARS_CACHE: Dict[str, "_BzCalendar"] = {}
+_DEFAULT_B3_CAL: Optional["_BzCalendar"] = None
+_DEFAULT_B3_KEY: Optional[str] = None
 _CALENDAR_BIZ_ORDS_CACHE: "weakref.WeakKeyDictionary[bizdays.Calendar, Tuple[Tuple[str, int, int, int], np.ndarray]]" = (
     weakref.WeakKeyDictionary()
 )
@@ -310,12 +312,19 @@ def get_calendar(
             name=f"{calendar_name}_CUSTOM",
             _bz_reduce_args=(str(calendar_name), data_dir, hol_iso, False),
         )
+    global _DEFAULT_B3_CAL, _DEFAULT_B3_KEY
     if cal_key in ("B3", "ANBIMA", "BR", "BRAZIL"):
+        if data_dir is None and _DEFAULT_B3_CAL is not None and _DEFAULT_B3_KEY in _CALENDARS_CACHE:
+            return _DEFAULT_B3_CAL
         resolved_dir = resolve_data_dir("b3", data_dir)
         cache_key = f"B3::{os.path.abspath(resolved_dir)}"
         with _CACHE_LOCK:
             if cache_key in _CALENDARS_CACHE:
-                return _CALENDARS_CACHE[cache_key]
+                cal_cached = _CALENDARS_CACHE[cache_key]
+                if data_dir is None:
+                    _DEFAULT_B3_CAL = cal_cached
+                    _DEFAULT_B3_KEY = cache_key
+                return cal_cached
 
         xls_path = os.path.join(resolved_dir, "feriados_nacionais.xls")
         holidays_dates = None
@@ -349,7 +358,11 @@ def get_calendar(
         )
         with _CACHE_LOCK:
             _CALENDARS_CACHE.setdefault(cache_key, cal)
-            return _CALENDARS_CACHE[cache_key]
+            cal_res = _CALENDARS_CACHE[cache_key]
+            if data_dir is None:
+                _DEFAULT_B3_CAL = cal_res
+                _DEFAULT_B3_KEY = cache_key
+            return cal_res
 
     with _CACHE_LOCK:
         if cal_key in _CALENDARS_CACHE:

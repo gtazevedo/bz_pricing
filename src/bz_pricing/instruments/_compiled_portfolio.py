@@ -644,7 +644,7 @@ class CompiledPortfolio:
         if self.di1_soa is not None:
             d = self.di1_soa
             r_sh = self._vec_rate_shift(d["curve_keys"], shock, tenors=d["dus"].astype(np.float64), base_rates=d["rates"])
-            pus, dv01s = price_di1_batch(d["rates"] + r_sh, d["dus"], d["qty"])
+            pus, dv01s = price_di1_batch(d["rates"] + r_sh, d["dus"], d["qty"], calc_dv01=(dv01_all is not None))
             idx = d["indices"]
             if pu_all is not None:
                 pu_all[idx] = pus

@@ -274,33 +274,34 @@ class B3CurveBuilder:
             else:
                 df = pd.DataFrame(dataset)
         else:
-            df = dataset.copy()
+            df = dataset
 
         # Identifica se possui colunas de vencimento ou se já possui prazos em dias
-        has_exp_date = exp_date in df.columns or any(c.lower() in ['xprtndt', 'maturity', 'vencimento'] for c in df.columns)
-        has_day_nodes = any(c in df.columns for c in ['DU', 'day252', 'DC', 'day360', 'prazo', 'dias'])
+        has_exp_date = exp_date in df.columns or any(c.lower() in ('xprtndt', 'maturity', 'vencimento') for c in df.columns)
+        has_day_nodes = any(c in df.columns for c in ('DU', 'day252', 'DC', 'day360', 'prazo', 'dias'))
 
         if has_exp_date and not (has_day_nodes and rate_column not in df.columns):
-            actual_exp = exp_date if exp_date in df.columns else [c for c in df.columns if c.lower() in ['xprtndt', 'maturity', 'vencimento']][0]
-            actual_rate = rate_column if rate_column in df.columns else [c for c in df.columns if c.lower() in ['adjstdqttax', 'rate', 'taxa', 'yield']][0]
+            from bz_pricing.core.calendars import bizdays_batch, _to_ordinals
 
-            df = df.dropna(subset=[actual_rate, actual_exp]).copy()
-            df['XprtnDt_date'] = pd.to_datetime(df[actual_exp]).dt.date
-            df['DU'] = [self.cal.bizdays(base_date, x) for x in df['XprtnDt_date']]
-            df['DC'] = [(x - base_date).days for x in df['XprtnDt_date']]
-            
-            # Filtra prazos negativos ou zero e ordena por DU/DC crescente
-            sort_col = 'DC' if index_by_dc else 'DU'
-            df = df[df[sort_col] > 0].sort_values(sort_col).copy()
-            
-            t_list = df['DC' if index_by_dc else 'DU'].astype(float).tolist()
-            raw_y = df[actual_rate].astype(float).values
-            is_pct = (np.nanmax(np.abs(raw_y)) > 1.0) if rates_in_percent is None else bool(rates_in_percent)
-            if is_pct:
-                y_list = (raw_y / 100.0).tolist()
-            else:
-                y_list = raw_y.tolist()
-            dc_list = df['DC'].astype(float).tolist()
+            actual_exp = exp_date if exp_date in df.columns else [c for c in df.columns if c.lower() in ('xprtndt', 'maturity', 'vencimento')][0]
+            actual_rate = rate_column if rate_column in df.columns else [c for c in df.columns if c.lower() in ('adjstdqttax', 'rate', 'taxa', 'yield')][0]
+
+            df = df.dropna(subset=[actual_rate, actual_exp])
+            exp_dt_ser = pd.to_datetime(df[actual_exp]).to_numpy(dtype="datetime64[D]")
+            du_arr = bizdays_batch(self.cal, base_date, exp_dt_ser)
+            dc_arr = (_to_ordinals(exp_dt_ser) - base_date.toordinal()).astype(np.int64)
+            key_arr = dc_arr if index_by_dc else du_arr
+            pos_mask = key_arr > 0
+            key_pos = key_arr[pos_mask]
+            ord_idx = np.argsort(key_pos, kind="mergesort")
+            t_arr_v = key_pos[ord_idx].astype(np.float64)
+            dc_arr_v = dc_arr[pos_mask][ord_idx].astype(np.float64)
+            raw_y = df[actual_rate].to_numpy(dtype=np.float64)[pos_mask][ord_idx]
+            is_pct = (len(raw_y) > 0 and np.nanmax(np.abs(raw_y)) > 1.0) if rates_in_percent is None else bool(rates_in_percent)
+            y_arr_v = (raw_y / 100.0) if is_pct else raw_y
+            t_list = t_arr_v.tolist()
+            y_list = y_arr_v.tolist()
+            dc_list = dc_arr_v.tolist()
         else:
             # Já possui prazos em dias (DU, day252, DC, day360)
             col_du = 'DU' if 'DU' in df.columns else ('day252' if 'day252' in df.columns else None)
@@ -389,25 +390,23 @@ class B3CurveBuilder:
                 dc_list = new_dc.tolist()
             else:
                 from scipy.interpolate import PchipInterpolator
-                
-                unique_t = []
-                unique_y = []
+
+                seen_t = {}
                 for t, y in zip(t_list, y_list):
-                    if t not in unique_t:
-                        unique_t.append(t)
-                        unique_y.append(y)
-                        
+                    if t not in seen_t:
+                        seen_t[t] = y
+                unique_t = list(seen_t.keys())
+                unique_y = list(seen_t.values())
+
                 # Utiliza PchipInterpolator para garantir monotonicidade (evita a curva suavizada 'feia' do Spline)
                 spline = PchipInterpolator(unique_t, unique_y)
-                
+
                 # Generate dense grid (daily)
                 max_du = int(max(unique_t))
-                new_t_list = list(range(1, max_du + 1))
-                new_y_list = spline(new_t_list).tolist()
-                
-                t_list = new_t_list
-                y_list = new_y_list
-                dc_list = [max(1.0, round(float(t) * 365.0 / 252.0)) for t in t_list]
+                new_t_arr = np.arange(1, max_du + 1, dtype=np.float64)
+                t_list = new_t_arr.tolist()
+                y_list = np.asarray(spline(new_t_arr), dtype=np.float64).tolist()
+                dc_list = np.maximum(1.0, np.round(new_t_arr * (365.0 / 252.0))).tolist()
                 
             # Adiciona a âncora para forçar o interpolador a fazer o blend da suavizada com a base
             t_list.append(anchor_t)
@@ -491,13 +490,16 @@ class B3CurveBuilder:
             
         config = CURVE_CONFIGS[config_name]
         
-        dataset = df.copy()
-        
+        dataset = df
+
         # Filtro de Liquidez (opcional)
         if config.get("liquidity_filter", False):
-            has_trades = dataset.get('RglrTxsQty', pd.Series(0, index=dataset.index)) > 0
-            has_oi = dataset.get('OpnIntrst', pd.Series(0, index=dataset.index)) > 0
-            dataset = dataset[has_trades | has_oi].copy()
+            has_trades = (dataset['RglrTxsQty'] > 0) if 'RglrTxsQty' in dataset.columns else False
+            has_oi = (dataset['OpnIntrst'] > 0) if 'OpnIntrst' in dataset.columns else False
+            if isinstance(has_trades, pd.Series) or isinstance(has_oi, pd.Series):
+                dataset = dataset[has_trades | has_oi]
+            else:
+                dataset = dataset.iloc[0:0]
 
         final_rd = round_decimals if round_decimals is not None else config.get("round_decimals", -1)
         final_rm = round_mode if round_mode is not None else config.get("round_mode", "round")
@@ -554,27 +556,12 @@ class B3CurveBuilder:
                 if float(lv) > max(t_nodes_list):
                     t_nodes_list.append(float(lv))
         t_nodes = np.array(sorted(t_nodes_list), dtype=np.float64)
-        new_y = []
-        
-        for t in t_nodes:
-            # Pega o valor da curva PRE interpolado no dia t + 21
-            pre_t21 = pre_curve.get_rate(t + 21.0)
-            
-            # Taxa mensal (21 DU) da PRE
-            pre_21_month = ((1.0 + pre_t21) ** (21.0 / 252.0)) - 1.0
-            
-            # Aplica o fator de spread (media_tbf)
-            tbf_month = pre_21_month * media_tbf
-            
-            # Reanualiza para 252
-            tbf_anual = ((1.0 + tbf_month) ** (252.0 / 21.0)) - 1.0
-            
-            if round_decimals >= 0:
-                tbf_anual = round(tbf_anual, round_decimals)
-                
-            new_y.append(tbf_anual)
-            
-        new_y_nodes = np.array(new_y, dtype=np.float64)
+        pre_rates = np.asarray(pre_curve.get_rates(t_nodes + 21.0), dtype=np.float64)
+        pre_21_month = ((1.0 + pre_rates) ** (21.0 / 252.0)) - 1.0
+        tbf_month = pre_21_month * media_tbf
+        new_y_nodes = ((1.0 + tbf_month) ** (252.0 / 21.0)) - 1.0
+        if round_decimals >= 0:
+            new_y_nodes = np.round(new_y_nodes, round_decimals)
         
         # B3 usa FlatForward para curvas derivadas
         interp = FlatForward252Interpolator(0, 1)
@@ -732,16 +719,15 @@ class B3CurveBuilder:
                 dpl_list[idx] = dpl_v1
 
         # Extração da inflação implícita nos vértices base: implicita_{n,t} = (1 + PRE_{n,t}) / (1 + DPL_{n,t}) - 1
-        imp_list = []
-        for du_val, dpl_val in zip(t_list, dpl_list):
-            pre_val = pre_curve.get_rate(float(du_val))
-            imp_val = ((1.0 + pre_val) / (1.0 + dpl_val)) - 1.0
-            imp_list.append(imp_val)
+        t_arr = np.asarray(t_list, dtype=np.float64)
+        dpl_arr = np.asarray(dpl_list, dtype=np.float64)
+        pre_arr = np.asarray(pre_curve.get_rates(t_arr), dtype=np.float64)
+        imp_arr = ((1.0 + pre_arr) / (1.0 + dpl_arr)) - 1.0
 
         # Interpolação Flat Forward 252 sobre a inflação implícita
         imp_curve = SimpleCurve(
-            np.array(t_list, dtype=np.float64),
-            np.array(imp_list, dtype=np.float64),
+            t_arr,
+            imp_arr,
             FlatForward252Interpolator(0, 1),
             round_decimals=-1
         )
@@ -1299,17 +1285,14 @@ class B3CurveBuilder:
         """
         from bz_pricing.core.interpolators import FlatForward252Interpolator
         from bz_pricing.core.curves import SimpleCurve
-        t_nodes = list(pre_curve.t_nodes)
-        y_nodes = []
-        for t in t_nodes:
-            pre_val = pre_curve.get_rate(t)
-            tp_val = tp_curve.get_rate(t)
-            tr_val = ((1.0 + pre_val) / (1.0 + tp_val)) - 1.0
-            if round_decimals >= 0:
-                tr_val = round(tr_val, round_decimals)
-            y_nodes.append(tr_val)
+        t_nodes = np.asarray(pre_curve.t_nodes, dtype=np.float64)
+        pre_vals = np.asarray(pre_curve.get_rates(t_nodes), dtype=np.float64)
+        tp_vals = np.asarray(tp_curve.get_rates(t_nodes), dtype=np.float64)
+        y_nodes = ((1.0 + pre_vals) / (1.0 + tp_vals)) - 1.0
+        if round_decimals >= 0:
+            y_nodes = np.round(y_nodes, round_decimals)
         interp = FlatForward252Interpolator(extrap_left=0, extrap_right=1)
-        return SimpleCurve(np.array(t_nodes, dtype=np.float64), np.array(y_nodes, dtype=np.float64), interp, round_decimals=round_decimals, round_mode=round_mode)
+        return SimpleCurve(t_nodes, y_nodes, interp, round_decimals=round_decimals, round_mode=round_mode)
 
     def build_euc_curve(self, doc_curve: Curve, sde_curve: Curve, round_decimals: int = 6, round_mode: str = 'round') -> Curve:
         """

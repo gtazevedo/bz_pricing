@@ -3,7 +3,7 @@
 # cython: wraparound=False
 # cython: cdivision=True
 
-from libc.math cimport exp, log, pow, round
+from libc.math cimport exp, log, log1p, pow, round
 from libc.stdlib cimport malloc, free
 import numpy as np
 cimport numpy as np
@@ -158,11 +158,16 @@ cpdef tuple price_di1_batch(
     const double[:] rates,
     const int[:] dus,
     const double[:] contracts,
-) :
+    bint calc_dv01=True,
+):
     """Precifica em lote um vetor de contratos DI1 em Cython puro."""
     cdef Py_ssize_t n = rates.shape[0]
-    cdef np.ndarray[np.float64_t, ndim=1] pus = np.zeros(n, dtype=np.float64)
-    cdef np.ndarray[np.float64_t, ndim=1] dv01s = np.zeros(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] pus = np.empty(n, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] dv01s = (
+        np.empty(n, dtype=np.float64) if calc_dv01 else np.empty(0, dtype=np.float64)
+    )
+    cdef double * pus_p = <double *>pus.data if n > 0 else NULL
+    cdef double * dv_p = <double *>dv01s.data if (calc_dv01 and n > 0) else NULL
     cdef Py_ssize_t i
     cdef int du_i
     cdef double r_i, tau, p_raw, p_up
@@ -171,14 +176,16 @@ cpdef tuple price_di1_batch(
             r_i = rates[i]
             du_i = dus[i]
             if du_i <= 0:
-                pus[i] = 100000.0
-                dv01s[i] = 0.0
+                pus_p[i] = 100000.0
+                if calc_dv01:
+                    dv_p[i] = 0.0
             else:
                 tau = du_i / 252.0
-                p_raw = 100000.0 / pow(1.0 + r_i, tau)
-                p_up = 100000.0 / pow(1.0 + r_i + 0.0001, tau)
-                pus[i] = round(p_raw * 100.0) / 100.0
-                dv01s[i] = (p_raw - p_up) * contracts[i]
+                p_raw = 100000.0 * exp(-tau * log1p(r_i)) if 1.0 + r_i > 0.0 else (100000.0 / pow(1.0 + r_i, tau))
+                pus_p[i] = round(p_raw * 100.0) / 100.0
+                if calc_dv01:
+                    p_up = 100000.0 * exp(-tau * log1p(r_i + 0.0001)) if 1.0001 + r_i > 0.0 else (100000.0 / pow(1.0 + r_i + 0.0001, tau))
+                    dv_p[i] = (p_raw - p_up) * contracts[i]
     return pus, dv01s
 
 

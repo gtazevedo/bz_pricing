@@ -6,6 +6,7 @@ import numpy as np
 from bz_pricing.core.options_core import (
     exp_smile_eval as _cy_exp_smile_eval,
     monotone_cubic_eval as _cy_monotone_cubic_eval,
+    monotone_cubic_eval_vec as _cy_monotone_cubic_eval_vec,
     norm_cdf as _cy_norm_cdf,
     norm_ppf as _cy_norm_ppf,
 )
@@ -47,6 +48,20 @@ def monotone_cubic_interp(x_nodes: Sequence[float], y_nodes: Sequence[float], x_
     if len(x) == 0:
         raise ValueError("Nós de interpolação vazios.")
     return float(_cy_monotone_cubic_eval(x, y, float(x_eval)))
+
+
+def monotone_cubic_interp_vec(
+    x_nodes: Sequence[float],
+    y_nodes: Sequence[float],
+    x_eval_arr: Sequence[float],
+) -> np.ndarray:
+    """Versão em lote de `monotone_cubic_interp` pré-calculando tangentes uma única vez em C."""
+    x = np.ascontiguousarray(x_nodes, dtype=np.float64)
+    y = np.ascontiguousarray(y_nodes, dtype=np.float64)
+    if len(x) == 0:
+        raise ValueError("Nós de interpolação vazios.")
+    xq = np.ascontiguousarray(x_eval_arr, dtype=np.float64)
+    return np.asarray(_cy_monotone_cubic_eval_vec(x, y, xq), dtype=np.float64)
 
 
 def exp_smile_interp(x_nodes: Sequence[float], y_nodes: Sequence[float], x_eval: float) -> float:

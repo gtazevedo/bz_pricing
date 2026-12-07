@@ -402,17 +402,14 @@ cdef class SimpleCurve(Curve):
 
     @property
     def t_nodes(self):
-        import numpy as np
         return np.asarray(self._t_nodes)
 
     @property
     def y_nodes(self):
-        import numpy as np
         return np.asarray(self._y_nodes)
 
     @property
     def t_sec_nodes(self):
-        import numpy as np
         if self._t_sec_nodes is None:
             return None
         return np.asarray(self._t_sec_nodes)
@@ -793,49 +790,23 @@ cpdef tuple apply_cython_smoothing(const double[:] t_nodes, const double[:] y_no
     utilizando o UnivariateSpline do SciPy por baixo.
     """
     cdef int n = t_nodes.shape[0]
-    cdef int i, j
-    cdef double current_t, current_y
-    cdef bint found
-    
-    # Pré-aloca os arrays únicos com o tamanho máximo n
-    cdef double[:] unique_t = np.empty(n, dtype=np.float64)
-    cdef double[:] unique_y = np.empty(n, dtype=np.float64)
-    cdef int u_count = 0
-    
-    for i in range(n):
-        current_t = t_nodes[i]
-        current_y = y_nodes[i]
-        
-        found = False
-        for j in range(u_count):
-            if unique_t[j] == current_t:
-                found = True
-                break
-                
-        if not found:
-            unique_t[u_count] = current_t
-            unique_y[u_count] = current_y
-            u_count += 1
-            
-    # Cria views contíguas apenas do tamanho real preenchido
-    cdef object t_np = np.asarray(unique_t[:u_count])
-    cdef object y_np = np.asarray(unique_y[:u_count])
-    
+    if n <= 0:
+        raise ValueError("apply_cython_smoothing requer ao menos um vértice.")
+    cdef np.ndarray[np.float64_t, ndim=1] t_in = np.asarray(t_nodes, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] y_in = np.asarray(y_nodes, dtype=np.float64)
+    _, first_idx = np.unique(t_in, return_index=True)
+    first_idx.sort()
+    cdef object t_np = t_in[first_idx]
+    cdef object y_np = y_in[first_idx]
+
     from scipy.interpolate import UnivariateSpline
     cdef object spline = UnivariateSpline(t_np, y_np, s=smoothing)
-    
-    # Determina o prazo máximo
-    cdef int max_du = 0
-    for j in range(u_count):
-        if unique_t[j] > max_du:
-            max_du = <int>unique_t[j]
-            
-    # Cria o grid diário e evalua o spline
-    cdef double[:] new_t = np.arange(1, max_du + 1, dtype=np.float64)
-    cdef double[:] new_y = spline(np.asarray(new_t))
-    cdef double[:] new_dc = np.maximum(1.0, np.round(np.asarray(new_t) * (365.0 / 252.0)))
-    
-    return (np.asarray(new_t), np.asarray(new_y), np.asarray(new_dc))
+
+    cdef int max_du = int(np.max(t_np))
+    cdef np.ndarray[np.float64_t, ndim=1] new_t = np.arange(1, max_du + 1, dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] new_y = np.asarray(spline(new_t), dtype=np.float64)
+    cdef np.ndarray[np.float64_t, ndim=1] new_dc = np.maximum(1.0, np.round(new_t * (365.0 / 252.0)))
+    return (new_t, new_y, new_dc)
 
 
 cdef inline double _eval_svensson_zero_cont(

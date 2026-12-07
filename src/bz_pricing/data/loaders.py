@@ -1,7 +1,8 @@
 import datetime
 import os
 import re
-from typing import Callable, Optional, Tuple
+import threading
+from typing import Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -58,6 +59,11 @@ class B3DataLoader:
 
         return (eff_path, eff)
         
+    _DERIV_CACHE_LOCK = threading.RLock()
+    _DERIV_CACHE: Dict[Tuple[str, str, int, int], pd.DataFrame] = {}
+    _DERIV_CACHE_ORDER: List[Tuple[str, str, int, int]] = []
+    _IN_COLS_NEEDED = frozenset(("TckrSymb", "XprtnDt", "Asst", "AsstDesc"))
+
     def load_derivatives(self, data: datetime.date, auto_download: bool = True) -> pd.DataFrame:
         """
         Lê os arquivos BVBG_SPRD e BVBG_IN de uma data específica,
@@ -76,37 +82,38 @@ class B3DataLoader:
             raise FileNotFoundError(f"Arquivo de negociação não encontrado: {path_sprd}")
         if not os.path.exists(path_in):
             raise FileNotFoundError(f"Arquivo de cadastro não encontrado: {path_in}")
-            
-        # Lê os CSVs
-        # low_memory=False é usado devido à grande quantidade de colunas no IN
+
+        cache_key = (
+            os.path.abspath(path_sprd),
+            os.path.abspath(path_in),
+            os.stat(path_sprd).st_mtime_ns,
+            os.stat(path_in).st_mtime_ns,
+        )
+        with self._DERIV_CACHE_LOCK:
+            cached = self._DERIV_CACHE.get(cache_key)
+            if cached is not None:
+                return cached.copy(deep=False)
+
         df_sprd = pd.read_csv(path_sprd, sep=';', low_memory=False)
-        df_in = pd.read_csv(path_in, sep=';', low_memory=False)
-        
-        # Filtra apenas as colunas essenciais do cadastro para não poluir
-        # XprtnDt: Data de Vencimento
-        # Asst: Ativo Objeto (ex: DI1, BGI, etc)
-        # Sgnl: Sinal (para identificar se é compra/venda, não tão usado para curva geral)
-        in_cols_to_keep = ['TckrSymb', 'XprtnDt', 'Asst', 'AsstDesc']
-        # Interseção com as colunas que realmente existem no df_in
-        in_cols_to_keep = [c for c in in_cols_to_keep if c in df_in.columns]
-        
-        df_in_sub = df_in[in_cols_to_keep].copy()
-        
-        # Merge (Left Join: mantém todos os preços do SPRD e traz as infos do IN)
+        in_cols = self._IN_COLS_NEEDED
+        df_in_sub = pd.read_csv(path_in, sep=';', usecols=lambda c: c in in_cols, low_memory=False)
         df_merged = pd.merge(df_sprd, df_in_sub, on='TckrSymb', how='left')
-        
-        # Converte a coluna XprtnDt para datetime
+
         if 'XprtnDt' in df_merged.columns:
             df_merged['XprtnDt'] = pd.to_datetime(df_merged['XprtnDt'], errors='coerce')
-            
-        # Limpeza de preços: o formato do XML pode trazer valores nulos ou vazios
-        # O principal campo para curvas geralmente é AdjstdQt (PU de Ajuste) 
-        # ou AdjstdQtTax (Taxa de Ajuste). Vamos garantir que sejam numéricos.
-        for col in ['AdjstdQt', 'AdjstdQtTax', 'LastPric', 'OpnIntrst', 'TradAvrgPric']:
+
+        for col in ('AdjstdQt', 'AdjstdQtTax', 'LastPric', 'OpnIntrst', 'TradAvrgPric'):
             if col in df_merged.columns:
                 df_merged[col] = pd.to_numeric(df_merged[col], errors='coerce')
-                
-        return df_merged
+
+        with self._DERIV_CACHE_LOCK:
+            if len(self._DERIV_CACHE) >= 8 and self._DERIV_CACHE_ORDER:
+                old_k = self._DERIV_CACHE_ORDER.pop(0)
+                self._DERIV_CACHE.pop(old_k, None)
+            self._DERIV_CACHE[cache_key] = df_merged
+            if cache_key not in self._DERIV_CACHE_ORDER:
+                self._DERIV_CACHE_ORDER.append(cache_key)
+        return df_merged.copy(deep=False)
         
     def get_curve_instruments(self, data: datetime.date, asst: str = "DI1") -> pd.DataFrame:
         """

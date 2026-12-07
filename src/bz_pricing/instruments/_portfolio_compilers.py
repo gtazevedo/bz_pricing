@@ -84,6 +84,8 @@ def compute_tabular_times(
 
 def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.date) -> Dict[str, Any]:
     """Compila contratos futuros `DI1Future` em arrays SoA contíguos."""
+    from bz_pricing.core.calendars import bizdays_batch
+
     n = len(items)
     indices = np.empty(n, dtype=np.int32)
     dus = np.empty(n, dtype=np.int32)
@@ -91,14 +93,20 @@ def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.d
     quantities = np.empty(n, dtype=np.float64)
     curve_keys: List[str] = [""] * n
     curve_groups: Dict[int, Tuple[Curve, List[int]]] = {}
+    cal_groups: Dict[int, Tuple[Any, List[datetime.date], List[int]]] = {}
 
     for k, (pos_idx, pos) in enumerate(items):
         fut: DI1Future = pos["instrument"]
-        du_val = int(fut._du(base_dt))
         indices[k] = pos_idx
-        dus[k] = du_val
         quantities[k] = float(pos.get("contracts", pos.get("quantity", 1.0)))
         curve_keys[k] = str(pos.get("curve_key", "default"))
+        cal_id = id(fut.calendar)
+        grp_c = cal_groups.get(cal_id)
+        if grp_c is None:
+            cal_groups[cal_id] = (fut.calendar, [fut.maturity_date], [k])
+        else:
+            grp_c[1].append(fut.maturity_date)
+            grp_c[2].append(k)
         rate_src = pos["rate_or_curve"]
         if isinstance(rate_src, Curve):
             cid = id(rate_src)
@@ -108,9 +116,19 @@ def compile_di1_soa(items: List[Tuple[int, Dict[str, Any]]], base_dt: datetime.d
         else:
             rates[k] = float(rate_src)
 
+    for cal_obj, mat_list, pos_list in cal_groups.values():
+        du_batch = np.maximum(0, bizdays_batch(cal_obj, base_dt, mat_list))
+        if len(pos_list) == n:
+            dus[:] = du_batch
+        else:
+            dus[pos_list] = du_batch
+
     for crv_obj, idxs in curve_groups.values():
-        idx_arr = np.asarray(idxs, dtype=np.intp)
-        rates[idx_arr] = np.asarray(crv_obj.get_rates(dus[idx_arr].astype(np.float64)), dtype=np.float64)
+        if len(idxs) == n:
+            rates[:] = np.asarray(crv_obj.get_rates(dus.astype(np.float64)), dtype=np.float64)
+        else:
+            idx_arr = np.asarray(idxs, dtype=np.intp)
+            rates[idx_arr] = np.asarray(crv_obj.get_rates(dus[idx_arr].astype(np.float64)), dtype=np.float64)
 
     return {
         "indices": indices,
@@ -525,9 +543,9 @@ def compile_vanilla_options_soa(
                 scale_val = 1.0
                 idi_flag = 1
             else:
-                t_exp, fwd, strike_val, scale_val = opt._resolve_di1_params(base_dt, pos["pu_c"], pos["pu_l"])
+                t_exp, fwd, strike_val, scale_val, du_n = opt._resolve_di1_params_with_du(base_dt, pos["pu_c"], pos["pu_l"])
                 r_cont = 0.0
-                vol_val = opt._resolve_vol(pos["vol"], opt.du(base_dt), fwd)
+                vol_val = opt._resolve_vol(pos["vol"], du_n, fwd)
                 spot_idi = 0.0
                 idi_flag = 0
 

@@ -10,8 +10,10 @@ from bz_pricing.core.curves import Curve
 from bz_pricing.core.discount import df_from_zero_rate
 from bz_pricing.core.options_core import (
     asian_price_greeks as _cy_asian_greeks,
+    bachelier_price as _cy_bachelier_price,
     bachelier_price_greeks as _cy_bachelier,
     barrier_bsm_price_greeks as _cy_barrier_bsm_greeks,
+    black76_price as _cy_black76_price,
     black76_price_greeks as _cy_black76,
     bsm_price_greeks as _cy_bsm,
     corrado_su_price_greeks as _cy_corrado_su_greeks,
@@ -21,6 +23,7 @@ from bz_pricing.core.options_core import (
     implied_vol_bachelier as _cy_iv_bachelier,
     implied_vol_black76 as _cy_iv_black76,
     implied_vol_bsm as _cy_iv_bsm,
+    price_bachelier_batch as _cy_price_bac_batch,
     price_black76_batch as _cy_price_b76_batch,
     price_options_batch as _cy_price_batch,
 )
@@ -642,12 +645,12 @@ class DI1Option(_BaseOption):
         self.underlying_maturity_date = self._normalize_date(underlying_maturity_date)
         self.dc_basis = float(dc_basis)
 
-    def _resolve_di1_params(
+    def _resolve_di1_params_with_du(
         self,
         base_date: Union[datetime.date, str],
         pu_c: float,
         pu_l: float,
-    ):
+    ) -> Tuple[float, float, float, float, int]:
         if self.underlying_maturity_date <= self.maturity_date:
             raise ValueError("underlying_maturity_date deve ser estritamente posterior a maturity_date.")
         base_dt = self._normalize_date(base_date)
@@ -664,6 +667,15 @@ class DI1Option(_BaseOption):
         s_prime = ((float(pu_c) / float(pu_l)) - 1.0) / dt_dc
         k_prime = (math.pow(1.0 + self.strike, dt_du) - 1.0) / dt_dc
         delta_annuity = float(pu_l) * dt_dc / (1.0 + k_prime * dt_dc)
+        return t_c_dc, s_prime, k_prime, delta_annuity, du_c
+
+    def _resolve_di1_params(
+        self,
+        base_date: Union[datetime.date, str],
+        pu_c: float,
+        pu_l: float,
+    ):
+        t_c_dc, s_prime, k_prime, delta_annuity, _ = self._resolve_di1_params_with_du(base_date, pu_c, pu_l)
         return t_c_dc, s_prime, k_prime, delta_annuity
 
     def risk_metrics(
@@ -712,7 +724,14 @@ class DI1Option(_BaseOption):
         vol: float,
         model: str = "black76",
     ) -> float:
-        return self.risk_metrics(base_date, pu_c, pu_l, vol, model=model)["price"]
+        t_c_dc, s_prime, k_prime, delta_annuity = self._resolve_di1_params(base_date, pu_c, pu_l)
+        is_call = self.option_type == "CALL"
+        mdl = model.strip().lower()
+        if mdl == "bachelier":
+            return float(delta_annuity * _cy_bachelier_price(s_prime, k_prime, 1.0, t_c_dc, float(vol), is_call))
+        if mdl == "black76":
+            return float(delta_annuity * _cy_black76_price(s_prime, k_prime, 0.0, t_c_dc, float(vol), is_call))
+        raise ValueError(f"Modelo inválido para DI1Option: {model}. Use 'black76' ou 'bachelier'.")
 
     def implied_volatility(
         self,
@@ -823,11 +842,12 @@ def price_options_portfolio(
     n = len(positions)
     bsm_idx: List[int] = []
     b76_idx: List[int] = []
+    bac_idx: List[int] = []
 
-    tickers = []
-    classes = []
-    opt_types = []
-    exercises = []
+    tickers = [None] * n
+    classes = [None] * n
+    opt_types = [None] * n
+    exercises = [None] * n
     qty_arr = np.empty(n, dtype=np.float64)
 
     p_out = np.empty(n, dtype=np.float64)
@@ -837,21 +857,23 @@ def price_options_portfolio(
     t_out = np.empty(n, dtype=np.float64)
     r_out = np.empty(n, dtype=np.float64)
 
-    bsm_params: List[tuple] = []
-    b76_params: List[tuple] = []
+    bsm_ic, bsm_ia, bsm_S, bsm_K, bsm_r, bsm_q, bsm_T, bsm_sg = [], [], [], [], [], [], [], []
+    b76_ic, b76_F, b76_K, b76_r, b76_T, b76_sg, b76_sc = [], [], [], [], [], [], []
+    bac_ic, bac_F, bac_K, bac_T, bac_sg, bac_sc = [], [], [], [], [], []
+    base_dt = pd.to_datetime(base_date).date() if isinstance(base_date, str) else base_date
 
     for i, pos in enumerate(positions):
         opt = pos["instrument"]
-        tickers.append(opt.ticker)
-        classes.append(opt.__class__.__name__)
-        opt_types.append(opt.option_type)
-        exercises.append(opt.exercise)
+        tickers[i] = opt.ticker
+        classes[i] = opt.__class__.__name__
+        opt_types[i] = opt.option_type
+        exercises[i] = opt.exercise
         qty_arr[i] = float(pos.get("quantity", 1.0)) * float(opt.multiplier)
 
         if isinstance(opt, FXOption):
             spot_ptax = float(pos["spot_ptax"])
             du_n, _, t_n, r_c, q_c, sig_eff = opt._resolve_fx_params(
-                base_date,
+                base_dt,
                 pos["pre_rate_or_curve"],
                 pos["cupom_limpo_or_curve"],
                 pos["vol"],
@@ -859,25 +881,56 @@ def price_options_portfolio(
                 spot_ptax=spot_ptax,
             )
             bsm_idx.append(i)
-            bsm_params.append((1 if opt.option_type == "CALL" else 0, 0, spot_ptax, opt.strike, r_c, q_c, t_n, sig_eff))
+            bsm_ic.append(1 if opt.option_type == "CALL" else 0)
+            bsm_ia.append(0)
+            bsm_S.append(spot_ptax)
+            bsm_K.append(float(opt.strike))
+            bsm_r.append(r_c)
+            bsm_q.append(q_c)
+            bsm_T.append(t_n)
+            bsm_sg.append(sig_eff)
         elif isinstance(opt, IDIOption):
-            du_n = opt.du(base_date)
-            dc_n = opt.dc(base_date)
+            du_n = opt.du(base_dt)
+            dc_n = opt.dc(base_dt)
             t_n = du_n / 252.0
             r_c = opt._resolve_cont_rate(pos["pre_rate_or_curve"], du_n, dc_n, default_conv="exp_252")
             fwd = float(pos["idi_spot"]) * math.exp(r_c * t_n)
             sig = opt._resolve_vol(pos["vol"], du_n, fwd)
             b76_idx.append(i)
-            b76_params.append((1 if opt.option_type == "CALL" else 0, fwd, opt.strike, r_c, t_n, sig, 1.0))
+            b76_ic.append(1 if opt.option_type == "CALL" else 0)
+            b76_F.append(fwd)
+            b76_K.append(float(opt.strike))
+            b76_r.append(r_c)
+            b76_T.append(t_n)
+            b76_sg.append(sig)
+            b76_sc.append(1.0)
         elif isinstance(opt, DI1Option):
-            t_c_dc, s_prime, k_prime, delta_ann = opt._resolve_di1_params(base_date, pos["pu_c"], pos["pu_l"])
-            du_n = opt.du(base_date)
+            t_c_dc, s_prime, k_prime, delta_ann, du_n = opt._resolve_di1_params_with_du(base_dt, pos["pu_c"], pos["pu_l"])
             sig = opt._resolve_vol(pos["vol"], du_n, s_prime)
-            b76_idx.append(i)
-            b76_params.append((1 if opt.option_type == "CALL" else 0, s_prime, k_prime, 0.0, t_c_dc, sig, delta_ann))
+            mdl = str(pos.get("model", "black76")).strip().lower()
+            ic_v = 1 if opt.option_type == "CALL" else 0
+            if mdl == "bachelier":
+                bac_idx.append(i)
+                bac_ic.append(ic_v)
+                bac_F.append(s_prime)
+                bac_K.append(k_prime)
+                bac_T.append(t_c_dc)
+                bac_sg.append(sig)
+                bac_sc.append(delta_ann)
+            elif mdl == "black76":
+                b76_idx.append(i)
+                b76_ic.append(ic_v)
+                b76_F.append(s_prime)
+                b76_K.append(k_prime)
+                b76_r.append(0.0)
+                b76_T.append(t_c_dc)
+                b76_sg.append(sig)
+                b76_sc.append(delta_ann)
+            else:
+                raise ValueError(f"Modelo inválido para DI1Option: {mdl}. Use 'black76' ou 'bachelier'.")
         elif isinstance(opt, CorradoSuOption):
             rm_cs = opt.risk_metrics(
-                base_date,
+                base_dt,
                 pos["spot"],
                 pos["pre_rate_or_curve"],
                 pos["vol"],
@@ -893,7 +946,7 @@ def price_options_portfolio(
             r_out[i] = rm_cs["rho"]
         elif isinstance(opt, (BarrierOption, AsianOption)):
             rm_ex = opt.risk_metrics(
-                base_date,
+                base_dt,
                 pos["spot"],
                 pos["pre_rate_or_curve"],
                 pos["vol"],
@@ -914,7 +967,7 @@ def price_options_portfolio(
             )
             if has_pos_div:
                 rm_eq = opt.risk_metrics(
-                    base_date,
+                    base_dt,
                     pos["spot"],
                     pos["pre_rate_or_curve"],
                     pos["vol"],
@@ -930,8 +983,8 @@ def price_options_portfolio(
                 t_out[i] = rm_eq["theta"]
                 r_out[i] = rm_eq["rho"]
             else:
-                du_n = opt.du(base_date)
-                dc_n = opt.dc(base_date)
+                du_n = opt.du(base_dt)
+                dc_n = opt.dc(base_dt)
                 t_n = du_n / 252.0
                 r_c = opt._resolve_cont_rate(pos["pre_rate_or_curve"], du_n, dc_n, default_conv="exp_252")
                 q_c = opt._resolve_cont_rate(pos.get("carry_or_div_yield", 0.0), du_n, dc_n, default_conv="exp_252")
@@ -939,20 +992,29 @@ def price_options_portfolio(
                 fwd_est = S_val * math.exp((r_c - q_c) * t_n)
                 sig = opt._resolve_vol(pos["vol"], du_n, fwd_est)
                 bsm_idx.append(i)
-                bsm_params.append((1 if opt.option_type == "CALL" else 0, 1 if opt.exercise == "AMERICAN" else 0, S_val, opt.strike, r_c, q_c, t_n, sig))
+                bsm_ic.append(1 if opt.option_type == "CALL" else 0)
+                bsm_ia.append(1 if opt.exercise == "AMERICAN" else 0)
+                bsm_S.append(S_val)
+                bsm_K.append(float(opt.strike))
+                bsm_r.append(r_c)
+                bsm_q.append(q_c)
+                bsm_T.append(t_n)
+                bsm_sg.append(sig)
         else:
             raise TypeError(f"Instrumento não suportado em price_options_portfolio: {type(opt)}")
 
     if bsm_idx:
-        ic_a = np.array([x[0] for x in bsm_params], dtype=np.int32)
-        ia_a = np.array([x[1] for x in bsm_params], dtype=np.int32)
-        S_a = np.array([x[2] for x in bsm_params], dtype=np.float64)
-        K_a = np.array([x[3] for x in bsm_params], dtype=np.float64)
-        r_a = np.array([x[4] for x in bsm_params], dtype=np.float64)
-        q_a = np.array([x[5] for x in bsm_params], dtype=np.float64)
-        T_a = np.array([x[6] for x in bsm_params], dtype=np.float64)
-        sg_a = np.array([x[7] for x in bsm_params], dtype=np.float64)
-        pb, db, gb, vb, tb, rb = _cy_price_batch(ic_a, ia_a, S_a, K_a, r_a, q_a, T_a, sg_a, int(crr_steps))
+        pb, db, gb, vb, tb, rb = _cy_price_batch(
+            np.asarray(bsm_ic, dtype=np.int32),
+            np.asarray(bsm_ia, dtype=np.int32),
+            np.asarray(bsm_S, dtype=np.float64),
+            np.asarray(bsm_K, dtype=np.float64),
+            np.asarray(bsm_r, dtype=np.float64),
+            np.asarray(bsm_q, dtype=np.float64),
+            np.asarray(bsm_T, dtype=np.float64),
+            np.asarray(bsm_sg, dtype=np.float64),
+            int(crr_steps),
+        )
         p_out[bsm_idx] = pb
         d_out[bsm_idx] = db
         g_out[bsm_idx] = gb
@@ -961,20 +1023,39 @@ def price_options_portfolio(
         r_out[bsm_idx] = rb
 
     if b76_idx:
-        ic_a = np.array([x[0] for x in b76_params], dtype=np.int32)
-        F_a = np.array([x[1] for x in b76_params], dtype=np.float64)
-        K_a = np.array([x[2] for x in b76_params], dtype=np.float64)
-        r_a = np.array([x[3] for x in b76_params], dtype=np.float64)
-        T_a = np.array([x[4] for x in b76_params], dtype=np.float64)
-        sg_a = np.array([x[5] for x in b76_params], dtype=np.float64)
-        sc_a = np.array([x[6] for x in b76_params], dtype=np.float64)
-        pb, db, gb, vb, tb, rb = _cy_price_b76_batch(ic_a, F_a, K_a, r_a, T_a, sg_a, sc_a)
+        pb, db, gb, vb, tb, rb = _cy_price_b76_batch(
+            np.asarray(b76_ic, dtype=np.int32),
+            np.asarray(b76_F, dtype=np.float64),
+            np.asarray(b76_K, dtype=np.float64),
+            np.asarray(b76_r, dtype=np.float64),
+            np.asarray(b76_T, dtype=np.float64),
+            np.asarray(b76_sg, dtype=np.float64),
+            np.asarray(b76_sc, dtype=np.float64),
+        )
         p_out[b76_idx] = pb
         d_out[b76_idx] = db
         g_out[b76_idx] = gb
         v_out[b76_idx] = vb
         t_out[b76_idx] = tb
         r_out[b76_idx] = rb
+
+    if bac_idx:
+        ones_df = np.ones(len(bac_idx), dtype=np.float64)
+        pb, db, gb, vb, tb = _cy_price_bac_batch(
+            np.asarray(bac_ic, dtype=np.int32),
+            np.asarray(bac_F, dtype=np.float64),
+            np.asarray(bac_K, dtype=np.float64),
+            ones_df,
+            np.asarray(bac_T, dtype=np.float64),
+            np.asarray(bac_sg, dtype=np.float64),
+            np.asarray(bac_sc, dtype=np.float64),
+        )
+        p_out[bac_idx] = pb
+        d_out[bac_idx] = db
+        g_out[bac_idx] = gb
+        v_out[bac_idx] = vb
+        t_out[bac_idx] = tb
+        r_out[bac_idx] = 0.0
 
     return pd.DataFrame({
         "ticker": tickers,

@@ -2,7 +2,7 @@
 # cython: boundscheck=False
 # cython: wraparound=False
 # cython: cdivision=True
-from libc.math cimport pow, log, exp, fabs, sqrt
+from libc.math cimport pow, log, log1p, exp, expm1, fabs, sqrt
 from libc.stdlib cimport malloc, free
 
 from bz_pricing.core.conventions cimport (
@@ -712,12 +712,12 @@ cdef bint _eval_flat_forward_252_batch_c(
         _apply_precision_batch_c(out, n, round_decimals, is_trunc)
         return True
 
-    cdef double stack_ln[64]
-    cdef double stack_a[64]
-    cdef double stack_b[64]
-    cdef double *ln_f = &stack_ln[0] if n_nodes <= 64 else <double *>malloc(n_nodes * sizeof(double))
-    cdef double *a_seg = &stack_a[0] if n_nodes <= 64 else <double *>malloc(n_nodes * sizeof(double))
-    cdef double *b_seg = &stack_b[0] if n_nodes <= 64 else <double *>malloc(n_nodes * sizeof(double))
+    cdef double stack_ln[256]
+    cdef double stack_a[256]
+    cdef double stack_b[256]
+    cdef double *ln_f = &stack_ln[0] if n_nodes <= 256 else <double *>malloc(n_nodes * sizeof(double))
+    cdef double *a_seg = &stack_a[0] if n_nodes <= 256 else <double *>malloc(n_nodes * sizeof(double))
+    cdef double *b_seg = &stack_b[0] if n_nodes <= 256 else <double *>malloc(n_nodes * sizeof(double))
     cdef int i, idx, cur_idx
     cdef double t0, t_last, y0, y_last, dt_s, sl, tv, cur_t0, cur_t1, cur_a, cur_b
     cdef bint all_pos = True
@@ -793,12 +793,12 @@ cdef bint _eval_flat_forward_252_batch_c(
                         idx = _find_interval_branchless(tv, t_nodes, n_nodes - 1)
                         out[k] = y_nodes[idx] if (t_nodes[idx] == t_nodes[idx + 1] or fabs(tv) < 1e-12) else (exp(a_seg[idx] / tv + b_seg[idx]) - 1.0)
 
-            if n_nodes > 64:
+            if n_nodes > 256:
                 free(ln_f); free(a_seg); free(b_seg)
             _apply_precision_batch_c(out, n, round_decimals, is_trunc)
             return True
 
-    if n_nodes > 64:
+    if n_nodes > 256:
         if ln_f != NULL: free(ln_f)
         if a_seg != NULL: free(a_seg)
         if b_seg != NULL: free(b_seg)
@@ -816,11 +816,17 @@ cdef class FlatForward252Interpolator(Interpolator):
         cdef double t2 = t_nodes[i + 1]
         cdef double y1 = y_nodes[i]
         cdef double y2 = y_nodes[i + 1]
+        cdef double ln_f1, ln_f2, ln_f, f1, f2, forward
         if t1 == t2 or fabs(t) < 1e-12:
             return y1
-        cdef double f1 = pow(1.0 + y1, t1 / 252.0)
-        cdef double f2 = pow(1.0 + y2, t2 / 252.0)
-        cdef double forward = f1 * pow(f2 / f1, (t - t1) / (t2 - t1))
+        if 1.0 + y1 > 0.0 and 1.0 + y2 > 0.0:
+            ln_f1 = (t1 / 252.0) * log1p(y1)
+            ln_f2 = (t2 / 252.0) * log1p(y2)
+            ln_f = ln_f1 + (ln_f2 - ln_f1) * ((t - t1) / (t2 - t1))
+            return expm1(ln_f * (252.0 / t))
+        f1 = pow(1.0 + y1, t1 / 252.0)
+        f2 = pow(1.0 + y2, t2 / 252.0)
+        forward = f1 * pow(f2 / f1, (t - t1) / (t2 - t1))
         return pow(forward, 252.0 / t) - 1.0
 
     cdef double interpolate(self, double t, const double *t_nodes, const double *y_nodes, int n_nodes, double t_sec=0.0, const double *t_sec_nodes=NULL) except *:

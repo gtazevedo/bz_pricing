@@ -406,37 +406,62 @@ def price_di1_portfolio(
     if not positions:
         return pd.DataFrame(columns=["ticker", "du", "rate", "contracts", "pu", "dv01"])
 
+    from bz_pricing.core.calendars import bizdays_batch
+
     base_dt = _to_date(base_date)
     n_pos = len(positions)
-    tickers: List[str] = []
+    tickers: List[str] = [None] * n_pos
     dus = np.empty(n_pos, dtype=np.int32)
     rates = np.empty(n_pos, dtype=np.float64)
     contracts = np.empty(n_pos, dtype=np.float64)
-    curve_indices: List[int] = []
-    curve_dus: List[float] = []
     pre_is_curve = isinstance(pre_curve, Curve)
+    curve_groups: Dict[int, Tuple[Curve, List[int]]] = {}
+    cal_groups: Dict[int, Tuple[Any, List[datetime.date], List[int]]] = {}
 
     for idx_p, pos in enumerate(positions):
         inst: DI1Future = pos["instrument"]
-        du = inst._du(base_dt)
-        rc = pos.get("rate", None)
-        tickers.append(inst.ticker)
-        dus[idx_p] = du
+        tickers[idx_p] = inst.ticker
         contracts[idx_p] = float(pos.get("contracts", pos.get("quantity", 1.0)))
+        cal_id = id(inst.calendar)
+        grp_cal = cal_groups.get(cal_id)
+        if grp_cal is None:
+            cal_groups[cal_id] = (inst.calendar, [inst.maturity_date], [idx_p])
+        else:
+            grp_cal[1].append(inst.maturity_date)
+            grp_cal[2].append(idx_p)
+
+        rc = pos.get("rate", None)
         if rc is None:
             if pre_curve is None:
                 raise ValueError(f"Informe 'rate' ou 'pre_curve' para {inst.ticker}.")
             if pre_is_curve:
-                curve_indices.append(idx_p)
-                curve_dus.append(float(du))
+                cid = id(pre_curve)
+                if cid not in curve_groups:
+                    curve_groups[cid] = (pre_curve, [])
+                curve_groups[cid][1].append(idx_p)
             else:
                 rates[idx_p] = float(pre_curve)
+        elif isinstance(rc, Curve):
+            cid = id(rc)
+            if cid not in curve_groups:
+                curve_groups[cid] = (rc, [])
+            curve_groups[cid][1].append(idx_p)
         else:
-            rates[idx_p] = _resolve_rate(rc, du)
+            rates[idx_p] = float(rc)
 
-    if curve_indices:
-        du_query = np.ascontiguousarray(curve_dus, dtype=np.float64)
-        rates[curve_indices] = np.asarray(pre_curve.get_rates(du_query), dtype=np.float64)
+    for cal_obj, mat_list, pos_list in cal_groups.values():
+        du_batch = np.maximum(0, bizdays_batch(cal_obj, base_dt, mat_list))
+        if len(pos_list) == n_pos:
+            dus[:] = du_batch
+        else:
+            dus[pos_list] = du_batch
+
+    for crv_obj, idxs in curve_groups.values():
+        if len(idxs) == n_pos:
+            rates[:] = np.asarray(crv_obj.get_rates(dus.astype(np.float64)), dtype=np.float64)
+        else:
+            idx_arr = np.asarray(idxs, dtype=np.intp)
+            rates[idx_arr] = np.asarray(crv_obj.get_rates(dus[idx_arr].astype(np.float64)), dtype=np.float64)
 
     pus, dv01s = price_di1_batch(rates, dus, contracts)
     return pd.DataFrame({

@@ -306,6 +306,20 @@ cpdef tuple black76_price_greeks(
     return (price, delta, gamma, vega, theta, rho, vanna, volga)
 
 
+cpdef double black76_price(
+    double F,
+    double K,
+    double r,
+    double T,
+    double sigma,
+    bint is_call=True,
+) noexcept nogil:
+    """Preço escalar Black-76 sobre futuro F em C puro sem alocação de gregas."""
+    cdef double df_r = exp(-r * T) if T > 0.0 else 1.0
+    cdef double sqrt_T = sqrt(T) if T > 0.0 else 0.0
+    return _black76_price_only_c(F, K, df_r, T, sqrt_T, sigma, is_call)
+
+
 cdef double _crr_american_core(
     double S,
     double K,
@@ -851,6 +865,58 @@ cpdef double implied_vol_black76(
     return implied_vol_bsm(target_price, F, K, r, r, T, is_call, tol, max_iter)
 
 
+cpdef np.ndarray implied_vol_black76_batch(
+    const double[:] prices,
+    const double[:] F_arr,
+    const double[:] K_arr,
+    const double[:] r_arr,
+    const double[:] T_arr,
+    const int[:] is_call_arr,
+    double tol=1e-9,
+    int max_iter=100,
+):
+    """Inverte volatilidade implícita Black-76 em lote em Cython (`nogil`)."""
+    cdef Py_ssize_t n = prices.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out
+    cdef double[::1] ov = out
+    cdef Py_ssize_t i
+    with nogil:
+        for i in range(n):
+            ov[i] = implied_vol_bsm(
+                prices[i], F_arr[i], K_arr[i], r_arr[i], r_arr[i], T_arr[i],
+                is_call_arr[i] != 0, tol, max_iter,
+            )
+    return out
+
+
+cpdef np.ndarray implied_vol_bachelier_batch(
+    const double[:] prices,
+    const double[:] F_arr,
+    const double[:] K_arr,
+    const double[:] df_arr,
+    const double[:] T_arr,
+    const int[:] is_call_arr,
+    double tol=1e-9,
+    int max_iter=100,
+):
+    """Inverte volatilidade implícita Normal (Bachelier) em lote em Cython (`nogil`)."""
+    cdef Py_ssize_t n = prices.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out
+    cdef double[::1] ov = out
+    cdef Py_ssize_t i
+    with nogil:
+        for i in range(n):
+            ov[i] = implied_vol_bachelier(
+                prices[i], F_arr[i], K_arr[i], df_arr[i], T_arr[i],
+                is_call_arr[i] != 0, tol, max_iter,
+            )
+    return out
+
+
 cpdef double sabr_normal_implied_vol(
     double F,
     double K,
@@ -1252,6 +1318,19 @@ cpdef tuple bachelier_price_greeks(
     return (price, delta, gamma, vega, theta)
 
 
+cpdef double bachelier_price(
+    double F,
+    double K,
+    double df_r,
+    double T,
+    double sigma_n,
+    bint is_call=True,
+) noexcept nogil:
+    """Preço escalar Normal de Bachelier sem cálculo de gregas."""
+    cdef double sqrt_T = sqrt(T) if T > 0.0 else 0.0
+    return df_r * _bachelier_price_only_c(F, K, T, sqrt_T, sigma_n, is_call)
+
+
 cpdef double implied_vol_bachelier(
     double target_price,
     double F,
@@ -1567,6 +1646,34 @@ cpdef tuple price_black76_batch(
     return (out_price, out_delta, out_gamma, out_vega, out_theta, out_rho)
 
 
+cpdef np.ndarray price_black76_only_batch(
+    const int[:] is_call_arr,
+    const double[:] F_arr,
+    const double[:] K_arr,
+    const double[:] r_arr,
+    const double[:] T_arr,
+    const double[:] sigma_arr,
+    const double[:] scale_arr,
+):
+    """Calcula apenas prêmios Black-76 em lote (`nogil`), evitando cálculo de gregas."""
+    cdef Py_ssize_t n = F_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out
+    cdef double[::1] pv = out
+    cdef Py_ssize_t i
+    cdef double tv, df_r
+    with nogil:
+        for i in range(n):
+            tv = T_arr[i]
+            df_r = exp(-r_arr[i] * tv) if tv > 0.0 else 1.0
+            pv[i] = _black76_price_only_c(
+                F_arr[i], K_arr[i], df_r, tv, sqrt(tv) if tv > 0.0 else 0.0,
+                sigma_arr[i], is_call_arr[i] != 0,
+            ) * scale_arr[i]
+    return out
+
+
 cpdef tuple corrado_su_price_greeks(
     double S,
     double K,
@@ -1787,6 +1894,98 @@ cpdef double monotone_cubic_eval(
         free(d)
         free(m)
     return res
+
+
+cpdef np.ndarray monotone_cubic_eval_vec(
+    const double[:] x_nodes,
+    const double[:] y_nodes,
+    const double[:] x_eval_arr,
+):
+    """Avalia spline cúbico monótono de Fritsch-Carlson em lote pré-calculando tangentes uma única vez."""
+    cdef int n = <int>x_nodes.shape[0]
+    cdef Py_ssize_t m_eval = x_eval_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(m_eval, dtype=np.float64)
+    if m_eval == 0:
+        return out
+    cdef double[::1] ov = out
+    cdef int i, lo, hi, mid
+    cdef Py_ssize_t k
+    if n <= 0:
+        for k in range(m_eval):
+            ov[k] = NAN
+        return out
+    if n == 1:
+        for k in range(m_eval):
+            ov[k] = y_nodes[0]
+        return out
+
+    cdef double stack_d[256]
+    cdef double stack_m[256]
+    cdef double *d = &stack_d[0] if n <= 256 else <double *>malloc((n - 1) * sizeof(double))
+    cdef double *m = &stack_m[0] if n <= 256 else <double *>malloc(n * sizeof(double))
+    if d == NULL or m == NULL:
+        if n > 256:
+            free(d); free(m)
+        for k in range(m_eval):
+            ov[k] = NAN
+        return out
+
+    cdef double dx, alpha, beta, tau, denom_fc, x_val, h, t, t2, t3
+    with nogil:
+        for i in range(n - 1):
+            dx = x_nodes[i + 1] - x_nodes[i]
+            d[i] = (y_nodes[i + 1] - y_nodes[i]) / dx if fabs(dx) > 1e-15 else 0.0
+        m[0] = d[0]
+        m[n - 1] = d[n - 2]
+        for i in range(1, n - 1):
+            m[i] = 0.5 * (d[i - 1] + d[i]) if d[i - 1] * d[i] > 0.0 else 0.0
+        for i in range(n - 1):
+            if fabs(d[i]) < 1e-15:
+                m[i] = 0.0
+                m[i + 1] = 0.0
+            else:
+                alpha = m[i] / d[i]
+                beta = m[i + 1] / d[i]
+                denom_fc = 3.0 * (alpha + beta - 2.0)
+                if not (
+                    (alpha + beta - 2.0 <= 0.0)
+                    or (2.0 * alpha + beta - 3.0 <= 0.0)
+                    or (alpha + 2.0 * beta - 3.0 <= 0.0)
+                    or (fabs(denom_fc) > 1e-15 and alpha - ((2.0 * alpha + beta - 3.0) * (2.0 * alpha + beta - 3.0)) / denom_fc >= 0.0)
+                ):
+                    tau = 3.0 / sqrt(alpha * alpha + beta * beta)
+                    m[i] = tau * alpha * d[i]
+                    m[i + 1] = tau * beta * d[i]
+
+        for k in range(m_eval):
+            x_val = x_eval_arr[k]
+            if x_val <= x_nodes[0]:
+                ov[k] = y_nodes[0]
+            elif x_val >= x_nodes[n - 1]:
+                ov[k] = y_nodes[n - 1]
+            else:
+                lo = 0
+                hi = n - 2
+                while lo < hi:
+                    mid = (lo + hi + 1) >> 1
+                    if x_nodes[mid] <= x_val:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                h = x_nodes[lo + 1] - x_nodes[lo]
+                t = (x_val - x_nodes[lo]) / h if fabs(h) > 1e-15 else 0.0
+                t2 = t * t
+                t3 = t2 * t
+                ov[k] = (
+                    y_nodes[lo] * (2.0 * t3 - 3.0 * t2 + 1.0)
+                    + h * m[lo] * (t3 - 2.0 * t2 + t)
+                    + y_nodes[lo + 1] * (-2.0 * t3 + 3.0 * t2)
+                    + h * m[lo + 1] * (t3 - t2)
+                )
+    if n > 256:
+        free(d)
+        free(m)
+    return out
 
 
 cpdef double exp_smile_eval(
@@ -2339,6 +2538,33 @@ cpdef tuple price_bachelier_batch(
             tv[i] = theta * sc
 
     return (out_price, out_delta, out_gamma, out_vega, out_theta)
+
+
+cpdef np.ndarray price_bachelier_only_batch(
+    const int[:] is_call_arr,
+    const double[:] F_arr,
+    const double[:] K_arr,
+    const double[:] df_arr,
+    const double[:] T_arr,
+    const double[:] sigma_n_arr,
+    const double[:] scale_arr,
+):
+    """Calcula apenas prêmios Normal de Bachelier em lote (`nogil`), sem calcular gregas."""
+    cdef Py_ssize_t n = F_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out
+    cdef double[::1] pv = out
+    cdef Py_ssize_t i
+    cdef double tv
+    with nogil:
+        for i in range(n):
+            tv = T_arr[i]
+            pv[i] = df_arr[i] * _bachelier_price_only_c(
+                F_arr[i], K_arr[i], tv, sqrt(tv) if tv > 0.0 else 0.0,
+                sigma_n_arr[i], is_call_arr[i] != 0,
+            ) * scale_arr[i]
+    return out
 
 
 cpdef np.ndarray price_options_scenarios_batch(

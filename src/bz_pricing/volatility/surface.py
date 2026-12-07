@@ -13,6 +13,8 @@ from bz_pricing.core.options_core import (
     implied_vol_black76 as _cy_iv_black76,
     norm_cdf as _cy_norm_cdf,
     norm_ppf as _cy_norm_ppf,
+    price_bachelier_only_batch as _cy_price_bac_only_batch,
+    price_black76_only_batch as _cy_price_b76_only_batch,
     sabr_alpha_from_atm_vol as _cy_sabr_alpha_from_atm,
     sabr_eval_vec as _cy_sabr_eval_vec,
     sabr_implied_vol as _cy_sabr_vol,
@@ -25,6 +27,7 @@ from bz_pricing.volatility._vol_utils import (
     delta_to_strike,
     exp_smile_interp,
     monotone_cubic_interp,
+    monotone_cubic_interp_vec,
     strike_to_delta,
 )
 
@@ -339,6 +342,29 @@ class SABRSlice:
         self.wing_anchors: Optional[Tuple[float, float]] = (
             (float(wing_anchors[0]), float(wing_anchors[1])) if wing_anchors is not None else None
         )
+        self._wing_slope_cache: Optional[Tuple[float, float, float, float]] = None
+
+    def _get_wing_slope_params(self) -> Tuple[float, float, float, float]:
+        if self._wing_slope_cache is not None:
+            return self._wing_slope_cache
+        assert self.wing_anchors is not None
+        k_lo, k_hi = self.wing_anchors
+        t_eff = max(1e-8, self.T)
+        eps = 1e-4
+        v_lo = float(self._raw_eval(k_lo))
+        v_hi = float(self._raw_eval(k_hi))
+        if self.vol_type == "lognormal":
+            v_lo_in = float(self._raw_eval(k_lo * math.exp(eps)))
+            v_hi_in = float(self._raw_eval(k_hi * math.exp(-eps)))
+            slope_l = min(1.999, max(0.0, (v_lo * v_lo - v_lo_in * v_lo_in) * t_eff / eps))
+            slope_r = min(1.999, max(0.0, (v_hi * v_hi - v_hi_in * v_hi_in) * t_eff / eps))
+        else:
+            v_lo_in = float(self._raw_eval(k_lo + eps * self.F))
+            v_hi_in = float(self._raw_eval(k_hi - eps * self.F))
+            slope_l = max(0.0, (v_lo - v_lo_in) / (eps * self.F))
+            slope_r = max(0.0, (v_hi - v_hi_in) / (eps * self.F))
+        self._wing_slope_cache = (v_lo, slope_l, v_hi, slope_r)
+        return self._wing_slope_cache
 
     def _raw_eval(self, K: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
         is_norm = self.vol_type == "normal"
@@ -355,43 +381,41 @@ class SABRSlice:
             return self._raw_eval(K)
 
         k_lo, k_hi = self.wing_anchors
-        scalar = np.isscalar(K)
-        k_arr = np.atleast_1d(np.asarray(K, dtype=np.float64))
-        out = self._raw_eval(k_arr).copy()
+        v_lo, slope_l, v_hi, slope_r = self._get_wing_slope_params()
         t_eff = max(1e-8, self.T)
-        eps = 1e-4
+        if np.isscalar(K):
+            kf = float(K)
+            if kf < k_lo:
+                if self.vol_type == "lognormal":
+                    w_lo = v_lo * v_lo * t_eff
+                    return math.sqrt(max(1e-16, w_lo + slope_l * math.log(k_lo / max(1e-12, kf))) / t_eff)
+                return v_lo + slope_l * (k_lo - kf)
+            if kf > k_hi:
+                if self.vol_type == "lognormal":
+                    w_hi = v_hi * v_hi * t_eff
+                    return math.sqrt(max(1e-16, w_hi + slope_r * math.log(max(1e-12, kf) / k_hi)) / t_eff)
+                return v_hi + slope_r * (kf - k_hi)
+            return float(self._raw_eval(kf))
 
-        if np.any(k_arr < k_lo):
-            v_lo = float(self._raw_eval(k_lo))
+        k_arr = np.asarray(K, dtype=np.float64)
+        out = self._raw_eval(k_arr).copy()
+        mask_l = k_arr < k_lo
+        if np.any(mask_l):
             if self.vol_type == "lognormal":
-                v_lo_in = float(self._raw_eval(k_lo * math.exp(eps)))
                 w_lo = v_lo * v_lo * t_eff
-                slope_l = min(1.999, max(0.0, (w_lo - v_lo_in * v_lo_in * t_eff) / eps))
-                mask_l = k_arr < k_lo
                 dx = np.log(k_lo / np.maximum(1e-12, k_arr[mask_l]))
                 out[mask_l] = np.sqrt(np.maximum(1e-16, w_lo + slope_l * dx) / t_eff)
             else:
-                v_lo_in = float(self._raw_eval(k_lo + eps * self.F))
-                slope_l = max(0.0, (v_lo - v_lo_in) / (eps * self.F))
-                mask_l = k_arr < k_lo
                 out[mask_l] = v_lo + slope_l * (k_lo - k_arr[mask_l])
-
-        if np.any(k_arr > k_hi):
-            v_hi = float(self._raw_eval(k_hi))
+        mask_r = k_arr > k_hi
+        if np.any(mask_r):
             if self.vol_type == "lognormal":
-                v_hi_in = float(self._raw_eval(k_hi * math.exp(-eps)))
                 w_hi = v_hi * v_hi * t_eff
-                slope_r = min(1.999, max(0.0, (w_hi - v_hi_in * v_hi_in * t_eff) / eps))
-                mask_r = k_arr > k_hi
                 dx = np.log(np.maximum(1e-12, k_arr[mask_r]) / k_hi)
                 out[mask_r] = np.sqrt(np.maximum(1e-16, w_hi + slope_r * dx) / t_eff)
             else:
-                v_hi_in = float(self._raw_eval(k_hi - eps * self.F))
-                slope_r = max(0.0, (v_hi - v_hi_in) / (eps * self.F))
-                mask_r = k_arr > k_hi
                 out[mask_r] = v_hi + slope_r * (k_arr[mask_r] - k_hi)
-
-        return float(out[0]) if scalar else out
+        return out
 
     def adjust_wings(
         self,
@@ -410,17 +434,24 @@ class SABRSlice:
         grid_r = np.linspace(1.04 * self.F, k_hi_cand, 17)
 
         def _is_bfly_ok(k_pts: np.ndarray) -> np.ndarray:
-            vols = np.asarray(self._raw_eval(k_pts), dtype=np.float64)
+            vols = np.ascontiguousarray(self._raw_eval(k_pts), dtype=np.float64)
+            n_pts = len(k_pts)
+            is_c = np.ones(n_pts, dtype=np.int32)
+            ones_s = np.ones(n_pts, dtype=np.float64)
+            t_arr = np.full(n_pts, t_eff, dtype=np.float64)
+            f_arr = np.full(n_pts, self.F, dtype=np.float64)
+            k_c = np.ascontiguousarray(k_pts, dtype=np.float64)
             if self.vol_type == "normal":
-                df_r = math.exp(-float(r_cont) * t_eff)
-                calls = np.array([float(_cy_bachelier(self.F, float(k), df_r, t_eff, float(v), True)[0]) for k, v in zip(k_pts, vols)])
+                df_arr = np.full(n_pts, math.exp(-float(r_cont) * t_eff), dtype=np.float64)
+                calls = _cy_price_bac_only_batch(is_c, f_arr, k_c, df_arr, t_arr, vols, ones_s)
             else:
-                calls = np.array([float(_cy_black76(self.F, float(k), float(r_cont), t_eff, float(v), True)[0]) for k, v in zip(k_pts, vols)])
+                r_arr = np.full(n_pts, float(r_cont), dtype=np.float64)
+                calls = _cy_price_b76_only_batch(is_c, f_arr, k_c, r_arr, t_arr, vols, ones_s)
             if len(calls) < 3:
-                return np.ones(len(k_pts), dtype=bool)
+                return np.ones(n_pts, dtype=bool)
             dk = np.maximum(1e-12, np.diff(k_pts))
             sec = np.diff(np.diff(calls) / dk)
-            ok = np.ones(len(k_pts), dtype=bool)
+            ok = np.ones(n_pts, dtype=bool)
             ok[1:-1] = sec >= -1e-10 * max(1.0, self.F)
             return ok
 
@@ -590,6 +621,7 @@ class VolatilitySurface:
         self._slices: Dict[int, object] = {}
         self.slice_forwards: Dict[int, float] = {int(k): float(v) for k, v in slice_forwards.items()} if slice_forwards else {}
         self._bbg_surface = None
+        self._sf_cache: Optional[Tuple[int, List[int], np.ndarray]] = None
 
     def add_slice(self, du: int, slice_obj: object, forward: Optional[float] = None) -> None:
         du_i = int(du)
@@ -598,6 +630,7 @@ class VolatilitySurface:
             self.dus = sorted(self.dus + [du_i])
         if forward is not None:
             self.slice_forwards[du_i] = float(forward)
+            self._sf_cache = None
 
     @classmethod
     def from_svi_slices(
@@ -776,15 +809,97 @@ class VolatilitySurface:
             if du in self.slice_forwards:
                 return float(self.slice_forwards[du])
             if self.slice_forwards:
-                keys = sorted(self.slice_forwards.keys())
+                sf = self.slice_forwards
+                cache = self._sf_cache
+                if cache is None or cache[0] != len(sf):
+                    keys = sorted(sf.keys())
+                    log_vals = np.array([math.log(max(1e-12, float(sf[k]))) for k in keys], dtype=np.float64)
+                    cache = (len(sf), keys, log_vals)
+                    self._sf_cache = cache
+                _, keys, log_vals = cache
                 if du <= keys[0]:
-                    return float(self.slice_forwards[keys[0]])
+                    return float(sf[keys[0]])
                 if du >= keys[-1]:
-                    return float(self.slice_forwards[keys[-1]])
-                vals = [math.log(max(1e-12, float(self.slice_forwards[k]))) for k in keys]
-                return math.exp(float(np.interp(du, keys, vals)))
+                    return float(sf[keys[-1]])
+                return math.exp(float(np.interp(du, keys, log_vals)))
             return None
         return float(forward)
+
+    def _eval_slice_vec(
+        self,
+        du: int,
+        strikes: np.ndarray,
+        forward: Optional[float] = None,
+    ) -> np.ndarray:
+        k_arr = np.ascontiguousarray(strikes, dtype=np.float64)
+        sl = self._slices[du]
+        if self.smile_mode == "svi":
+            if forward is None:
+                raise ValueError("Informe 'forward' para avaliação vetorial de superfície SVI.")
+            return np.asarray(sl.implied_vol(np.log(np.maximum(1e-12, k_arr) / float(forward))), dtype=np.float64)
+        if self.smile_mode == "sabr":
+            return np.asarray(sl.implied_vol(k_arr), dtype=np.float64)
+        if self.smile_mode == "bloomberg_mixture":
+            fwd_use = sl.F if forward is None else float(forward)
+            return np.asarray(sl.implied_vol(k_arr * (sl.F / max(1e-12, fwd_use))), dtype=np.float64)
+        if self.smile_mode == "grid_strike":
+            x_nodes, y_nodes = sl
+            if self.smile_interp != "exponential":
+                return monotone_cubic_interp_vec(x_nodes, y_nodes, k_arr)
+        return np.array([self._eval_slice(du, strike=float(k), forward=forward) for k in k_arr], dtype=np.float64)
+
+    def get_vols(
+        self,
+        du: int,
+        strikes: Sequence[float],
+        forward: Optional[Union[float, Dict[int, float], Callable[[int], float]]] = None,
+    ) -> np.ndarray:
+        """Avalia em lote as volatilidades implícitas para um vetor de strikes no vencimento `du`."""
+        k_arr = np.ascontiguousarray(strikes, dtype=np.float64)
+        if len(k_arr) == 0:
+            return np.empty(0, dtype=np.float64)
+        du_i = int(du)
+        if self.smile_mode == "bloomberg_mixture" and self._bbg_surface is not None:
+            fwd_d = self._resolve_forward_for_du(du_i, forward)
+            bbg = self._bbg_surface
+            if hasattr(bbg, "get_vols"):
+                return np.asarray(bbg.get_vols(du_i, k_arr, forward=fwd_d), dtype=np.float64)
+            if du_i in bbg.slices:
+                sl_b = bbg.slices[du_i]
+                fwd_use = sl_b.F if fwd_d is None else float(fwd_d)
+                return np.asarray(sl_b.implied_vol(k_arr * (sl_b.F / max(1e-12, fwd_use))), dtype=np.float64)
+            return np.array([bbg.get_vol(du_i, strike=float(k), forward=fwd_d) for k in k_arr], dtype=np.float64)
+        if du_i in self._slices:
+            fwd_d = self._resolve_forward_for_du(du_i, forward)
+            return self._eval_slice_vec(du_i, k_arr, forward=fwd_d)
+        if du_i <= self.dus[0]:
+            du_0 = self.dus[0]
+            return self._eval_slice_vec(du_0, k_arr, forward=self._resolve_forward_for_du(du_0, forward))
+        if du_i >= self.dus[-1]:
+            du_n = self.dus[-1]
+            return self._eval_slice_vec(du_n, k_arr, forward=self._resolve_forward_for_du(du_n, forward))
+        if self.time_interp == "monotone_cubic":
+            mat = np.column_stack([
+                self._eval_slice_vec(d, k_arr, forward=self._resolve_forward_for_du(d, forward))
+                for d in self.dus
+            ])
+            dus_arr = np.asarray(self.dus, dtype=np.float64)
+            return np.array([monotone_cubic_interp(dus_arr, mat[j], float(du_i)) for j in range(len(k_arr))], dtype=np.float64)
+
+        idx = int(np.searchsorted(self.dus, du_i, side="right") - 1)
+        du_a = self.dus[idx]
+        du_p = self.dus[idx + 1]
+        fwd_a = self._resolve_forward_for_du(du_a, forward)
+        fwd_p = self._resolve_forward_for_du(du_p, forward)
+        vol_a = self._eval_slice_vec(du_a, k_arr, forward=fwd_a)
+        vol_p = self._eval_slice_vec(du_p, k_arr, forward=fwd_p)
+        t_a = du_a / 252.0
+        t_p = du_p / 252.0
+        t_eval = du_i / 252.0
+        w_a = (vol_a * vol_a) * t_a
+        w_p = (vol_p * vol_p) * t_p
+        w_eval = w_a + ((w_p - w_a) / (t_p - t_a)) * (t_eval - t_a)
+        return np.sqrt(np.maximum(1e-16, w_eval) / t_eval)
 
     def get_vol(
         self,
@@ -932,6 +1047,27 @@ class VolatilitySurface:
             return float(_cy_bachelier(fwd, strike, df_r, t_val, vol, True)[0])
         return float(_cy_black76(fwd, strike, r_c, t_val, vol, True)[0])
 
+    def _call_prices_batch_for_vol(
+        self,
+        fwd: float,
+        strikes: np.ndarray,
+        r_c: float,
+        t_val: float,
+        vols: np.ndarray,
+    ) -> np.ndarray:
+        n_k = len(strikes)
+        is_c = np.ones(n_k, dtype=np.int32)
+        f_arr = np.full(n_k, float(fwd), dtype=np.float64)
+        k_arr = np.ascontiguousarray(strikes, dtype=np.float64)
+        t_arr = np.full(n_k, float(t_val), dtype=np.float64)
+        v_arr = np.ascontiguousarray(vols, dtype=np.float64)
+        ones_s = np.ones(n_k, dtype=np.float64)
+        if self.vol_type == "normal":
+            df_arr = np.full(n_k, math.exp(-float(r_c) * float(t_val)), dtype=np.float64)
+            return _cy_price_bac_only_batch(is_c, f_arr, k_arr, df_arr, t_arr, v_arr, ones_s)
+        r_arr = np.full(n_k, float(r_c), dtype=np.float64)
+        return _cy_price_b76_only_batch(is_c, f_arr, k_arr, r_arr, t_arr, v_arr, ones_s)
+
     def check_no_arbitrage(
         self,
         forward_by_du: Union[float, Dict[int, float], Callable[[int], float]],
@@ -969,8 +1105,8 @@ class VolatilitySurface:
                 k_grid = np.asarray(strikes, dtype=np.float64)
             else:
                 k_grid = np.linspace(0.7 * fwd, 1.3 * fwd, 25)
-            calls = [self._call_price_for_vol(fwd, float(k), r_c, t_val, self.get_vol(du, strike=float(k), forward=fwd)) for k in k_grid]
-            calls_arr = np.asarray(calls, dtype=np.float64)
+            vols_arr = self.get_vols(du, k_grid, forward=fwd)
+            calls_arr = self._call_prices_batch_for_vol(fwd, k_grid, r_c, t_val, vols_arr)
             mono_viol += int(np.sum(np.diff(calls_arr) > price_tol))
             if len(calls_arr) >= 3:
                 dk = np.maximum(1e-12, np.diff(k_grid))
@@ -982,24 +1118,20 @@ class VolatilitySurface:
         if len(self.dus) >= 2:
             if moneyness_grid is not None or strikes is None or isinstance(strikes, dict):
                 m_grid = np.linspace(0.8, 1.2, 13) if moneyness_grid is None else np.asarray(moneyness_grid, dtype=np.float64)
-                for m_val in m_grid:
-                    tot_vars = []
-                    for du in self.dus:
-                        fwd = _resolve(forward_by_du, du)
-                        vol = self.get_vol(du, strike=float(m_val * fwd), forward=fwd)
-                        tot_vars.append(vol * vol * (du / 252.0))
-                    var_tol = tol * max(1e-12, float(np.mean(tot_vars)))
-                    cal_viol += int(np.sum(np.diff(tot_vars) < -var_tol))
+                var_mat = np.empty((len(self.dus), len(m_grid)), dtype=np.float64)
+                for row_i, du in enumerate(self.dus):
+                    fwd = _resolve(forward_by_du, du)
+                    vols_m = self.get_vols(du, m_grid * fwd, forward=fwd)
+                    var_mat[row_i, :] = (vols_m * vols_m) * (du / 252.0)
             else:
                 k_grid = np.asarray(strikes, dtype=np.float64)
-                for k in k_grid:
-                    tot_vars = []
-                    for du in self.dus:
-                        fwd = _resolve(forward_by_du, du)
-                        vol = self.get_vol(du, strike=float(k), forward=fwd)
-                        tot_vars.append(vol * vol * (du / 252.0))
-                    var_tol = tol * max(1e-12, float(np.mean(tot_vars)))
-                    cal_viol += int(np.sum(np.diff(tot_vars) < -var_tol))
+                var_mat = np.empty((len(self.dus), len(k_grid)), dtype=np.float64)
+                for row_i, du in enumerate(self.dus):
+                    fwd = _resolve(forward_by_du, du)
+                    vols_k = self.get_vols(du, k_grid, forward=fwd)
+                    var_mat[row_i, :] = (vols_k * vols_k) * (du / 252.0)
+            var_tol = tol * np.maximum(1e-12, np.mean(var_mat, axis=0))
+            cal_viol += int(np.sum(np.diff(var_mat, axis=0) < -var_tol[None, :]))
 
         return {
             "passed": (mono_viol == 0 and bfly_viol == 0 and cal_viol == 0),
@@ -1168,19 +1300,8 @@ class VolatilitySurface:
             raise ValueError("São necessários ao menos 3 strikes para Breeden-Litzenberger.")
 
         t_val = du / 252.0
-        calls = np.array(
-            [
-                self._call_price_for_vol(
-                    float(forward),
-                    float(k),
-                    float(r_cont),
-                    t_val,
-                    self.get_vol(du, strike=float(k), forward=float(forward)),
-                )
-                for k in k_grid
-            ],
-            dtype=np.float64,
-        )
+        vols_arr = self.get_vols(du, k_grid, forward=float(forward))
+        calls = self._call_prices_batch_for_vol(float(forward), k_grid, float(r_cont), t_val, vols_arr)
         dk = np.diff(k_grid)
         dk_mid = 0.5 * (dk[:-1] + dk[1:])
         d2c = (
@@ -1270,46 +1391,37 @@ class VolatilitySurface:
             fwd_minus = _resolve_fwd_step(du_minus)
             fwd_plus = _resolve_fwd_step(du_plus)
 
-            for j, k in enumerate(k_grid):
-                k_f = float(k)
-                y = math.log(k_f / fwd)
+            y_arr = np.log(k_grid / fwd)
+            sig_c = self.get_vols(du, k_grid, forward=fwd)
+            w_c = sig_c * sig_c * t_val
+            sig_up = self.get_vols(du, fwd * np.exp(y_arr + dy), forward=fwd)
+            sig_dn = self.get_vols(du, fwd * np.exp(y_arr - dy), forward=fwd)
+            w_up = sig_up * sig_up * t_val
+            w_dn = sig_dn * sig_dn * t_val
 
-                sig_c = self.get_vol(du, strike=k_f, forward=fwd)
-                w_c = sig_c * sig_c * t_val
+            dw_dy = (w_up - w_dn) / (2.0 * dy)
+            d2w_dy2 = (w_up - 2.0 * w_c + w_dn) / (dy * dy)
 
-                k_up = fwd * math.exp(y + dy)
-                k_dn = fwd * math.exp(y - dy)
-                sig_up = self.get_vol(du, strike=k_up, forward=fwd)
-                sig_dn = self.get_vol(du, strike=k_dn, forward=fwd)
-                w_up = sig_up * sig_up * t_val
-                w_dn = sig_dn * sig_dn * t_val
+            # Derivada temporal dw/dT a log-moneyness y = ln(K/F(T)) constante (equação de Gatheral)
+            exp_y = np.exp(y_arr)
+            sig_tp = self.get_vols(du_plus, fwd_plus * exp_y, forward=fwd_plus)
+            sig_tm = self.get_vols(du_minus, fwd_minus * exp_y, forward=fwd_minus)
+            w_tp = sig_tp * sig_tp * (du_plus / 252.0)
+            w_tm = sig_tm * sig_tm * (du_minus / 252.0)
+            dw_dt = (w_tp - w_tm) / dt
 
-                dw_dy = (w_up - w_dn) / (2.0 * dy)
-                d2w_dy2 = (w_up - 2.0 * w_c + w_dn) / (dy * dy)
-
-                # Derivada temporal dw/dT a log-moneyness y = ln(K/F(T)) constante (equação de Gatheral)
-                k_tp = fwd_plus * math.exp(y)
-                k_tm = fwd_minus * math.exp(y)
-                sig_tp = self.get_vol(du_plus, strike=k_tp, forward=fwd_plus)
-                sig_tm = self.get_vol(du_minus, strike=k_tm, forward=fwd_minus)
-                w_tp = sig_tp * sig_tp * (du_plus / 252.0)
-                w_tm = sig_tm * sig_tm * (du_minus / 252.0)
-                dw_dt = (w_tp - w_tm) / dt
-
-                denom = (
-                    1.0
-                    - (y / max(1e-12, w_c)) * dw_dy
-                    + 0.25 * (-0.25 - 1.0 / max(1e-12, w_c) + (y * y) / max(1e-12, w_c * w_c)) * (dw_dy * dw_dy)
-                    + 0.5 * d2w_dy2
-                )
-                if denom <= 1e-12 or dw_dt <= 0.0:
-                    var_loc = dw_dt / denom if abs(denom) > 1e-12 else -1.0
-                    neg_nodes += 1
-                    min_var = min(min_var, var_loc)
-                else:
-                    var_loc = dw_dt / denom
-                    min_var = min(min_var, var_loc)
-                    local_vol[i, j] = math.sqrt(var_loc)
+            w_safe = np.maximum(1e-12, w_c)
+            denom = (
+                1.0
+                - (y_arr / w_safe) * dw_dy
+                + 0.25 * (-0.25 - 1.0 / w_safe + (y_arr * y_arr) / np.maximum(1e-12, w_c * w_c)) * (dw_dy * dw_dy)
+                + 0.5 * d2w_dy2
+            )
+            valid = (denom > 1e-12) & (dw_dt > 0.0)
+            var_loc = np.where(np.abs(denom) > 1e-12, dw_dt / denom, -1.0)
+            min_var = min(min_var, float(np.min(var_loc)))
+            neg_nodes += int(np.sum(~valid))
+            local_vol[i, valid] = np.sqrt(var_loc[valid])
 
         return {
             "dus": np.asarray(eval_dus, dtype=int),
