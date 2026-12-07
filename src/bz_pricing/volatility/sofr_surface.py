@@ -15,7 +15,7 @@ from bz_pricing.core.options_core import (
     sofr_caplet_effective_time as _cy_sofr_eff_time,
 )
 from bz_pricing.core.parallel import mp_pandas_obj, resolve_num_threads
-from bz_pricing.volatility.surface import _normalize_vol_type, monotone_cubic_interp
+from bz_pricing.volatility._vol_utils import _normalize_vol_type, monotone_cubic_interp
 
 
 class ShiftedSABRSlice:

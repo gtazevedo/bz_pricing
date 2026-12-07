@@ -565,11 +565,123 @@ class LFT(TituloPublico):
         return bond_c.dv01(agio_curve, vna_val)
 
 
-class NTNB(TituloPublico):
+class _IndexedCouponBond(TituloPublico):
+    """Base comum para títulos indexados à inflação com cupons semestrais (NTN-B e NTN-C)."""
+
+    _coupon_day: int = 15
+    _c_bond_cls: type = _NTNB_C
+
+    def get_coupon_dates(self, base_date: Union[datetime.date, str]) -> List[datetime.date]:
+        base_date = self._normalize_date(base_date)
+        dates = []
+        m1 = self.nominal_maturity_date.month
+        m2 = (m1 + 6) if m1 <= 6 else (m1 - 6)
+        curr_year = base_date.year
+        c_day = self._coupon_day
+
+        while curr_year <= self.nominal_maturity_date.year:
+            for m in sorted([m1, m2]):
+                d = self.calendar.following(datetime.date(curr_year, m, c_day))
+                if base_date < d <= self.maturity_date:
+                    if d not in dates:
+                        dates.append(d)
+            curr_year += 1
+
+        mat_adj = self.maturity_date
+        if mat_adj not in dates and mat_adj > base_date:
+            dates.append(mat_adj)
+
+        return sorted(dates)
+
+    def cotacao(self, base_date: Union[datetime.date, str], real_curve: Curve) -> float:
+        base_date = self._normalize_date(base_date)
+        if base_date >= self.maturity_date:
+            return 100.0
+        coupon_dates = self.get_coupon_dates(base_date)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._c_bond_cls(dus, self.coupon_rate).cotacao(real_curve)
+
+    def duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
+        base_date = self._normalize_date(base_date)
+        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
+        if cf is not None:
+            return self._custom_metrics(base_date, real_curve, cf, vna=100.0)["duration"]
+        if base_date >= self.maturity_date:
+            return 0.0
+        coupon_dates = self.get_coupon_dates(base_date)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._c_bond_cls(dus, self.coupon_rate).duration(real_curve)
+
+    def modified_duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
+        base_date = self._normalize_date(base_date)
+        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
+        if cf is not None:
+            return self._custom_metrics(base_date, real_curve, cf, vna=100.0)["modified_duration"]
+        if base_date >= self.maturity_date:
+            return 0.0
+        coupon_dates = self.get_coupon_dates(base_date)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._c_bond_cls(dus, self.coupon_rate).modified_duration(real_curve)
+
+    def _indexed_cashflow_table(
+        self,
+        base_date: datetime.date,
+        real_curve: Curve,
+        vna_val: float,
+        custom_cashflows: Any = None,
+    ) -> pd.DataFrame:
+        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
+        if cf is not None:
+            return self._evaluate_custom_cashflows(base_date, real_curve, cf, vna=vna_val, rate_col_name='taxa_real')
+        coupon_dates = self.get_coupon_dates(base_date)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._df_from_indexed_coupon_bond(self._c_bond_cls(dus, self.coupon_rate), real_curve, vna_val, coupon_dates)
+
+    def _indexed_present_value(
+        self,
+        base_date: datetime.date,
+        real_curve: Curve,
+        vna_val: float,
+        return_cashflows: bool = False,
+        custom_cashflows: Any = None,
+    ) -> Union[float, Tuple[float, pd.DataFrame]]:
+        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
+        if cf is not None:
+            res = self._custom_metrics(base_date, real_curve, cf, vna=vna_val)
+            return (res["pu"], res["df"]) if return_cashflows else res["pu"]
+        coupon_dates = self.get_coupon_dates(base_date)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        bond_c = self._c_bond_cls(dus, self.coupon_rate)
+        pu = bond_c.present_value(real_curve, vna=vna_val)
+        if return_cashflows:
+            return pu, self._df_from_indexed_coupon_bond(bond_c, real_curve, vna_val, coupon_dates)
+        return pu
+
+    def _indexed_dv01(
+        self,
+        base_date: datetime.date,
+        real_curve: Curve,
+        vna_val: float,
+        custom_cashflows: Any = None,
+    ) -> float:
+        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
+        if cf is not None:
+            return self._custom_metrics(base_date, real_curve, cf, vna=vna_val)["dv01"]
+        if base_date >= self.maturity_date:
+            return 0.0
+        coupon_dates = self.get_coupon_dates(base_date)
+        dus = self._dus_for_dates(base_date, coupon_dates)
+        return self._c_bond_cls(dus, self.coupon_rate).dv01(real_curve, vna=vna_val)
+
+
+class NTNB(_IndexedCouponBond):
     """
     Nota do Tesouro Nacional - Série B (título indexado ao IPCA com cupons semestrais).
     Taxa de cupom editalícia de 6,00% a.a. aplicada sobre o Valor Nominal Atualizado (VNA).
     """
+    _coupon_day = 15
+    _c_bond_cls = _NTNB_C
+
     def __init__(self, maturity_date: Optional[Union[datetime.date, str]] = None, coupon_rate: float = 0.06,
                  calendar_name: str = 'B3', custom_cashflows: Any = None, holidays: Any = None):
         super().__init__(maturity_date, calendar_name, custom_cashflows=custom_cashflows, holidays=holidays)
@@ -601,27 +713,6 @@ class NTNB(TituloPublico):
             ipca_projections=ipca_projections,
         )
 
-    def get_coupon_dates(self, base_date: Union[datetime.date, str]) -> List[datetime.date]:
-        base_date = self._normalize_date(base_date)
-        dates = []
-        m1 = self.nominal_maturity_date.month
-        m2 = (m1 + 6) if m1 <= 6 else (m1 - 6)
-        curr_year = base_date.year
-
-        while curr_year <= self.nominal_maturity_date.year:
-            for m in sorted([m1, m2]):
-                d = self.calendar.following(datetime.date(curr_year, m, 15))
-                if base_date < d <= self.maturity_date:
-                    if d not in dates:
-                        dates.append(d)
-            curr_year += 1
-
-        mat_adj = self.maturity_date
-        if mat_adj not in dates and mat_adj > base_date:
-            dates.append(mat_adj)
-
-        return sorted(dates)
-
     def cashflow_table(self, base_date: Union[datetime.date, str], real_curve: Curve, vna: float = None,
                        inflation_curve: Curve = None, base_vna: float = None, base_vna_date: Union[datetime.date, str] = None,
                        ipca_proj: Optional[float] = None, vna_engine: Optional[VNAEngine] = None,
@@ -633,22 +724,7 @@ class NTNB(TituloPublico):
             base_vna_date=base_vna_date, ipca_proj=ipca_proj, vna_engine=vna_engine,
             allow_download=allow_download, ipca_history=ipca_history, ipca_projections=ipca_projections,
         )
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._evaluate_custom_cashflows(base_date, real_curve, cf, vna=vna_val, rate_col_name='taxa_real')
-
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        return self._df_from_indexed_coupon_bond(_NTNB_C(dus, self.coupon_rate), real_curve, vna_val, coupon_dates)
-
-    def cotacao(self, base_date: Union[datetime.date, str], real_curve: Curve) -> float:
-        base_date = self._normalize_date(base_date)
-        if base_date >= self.maturity_date:
-            return 100.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNB_C(dus, self.coupon_rate)
-        return bond_c.cotacao(real_curve)
+        return self._indexed_cashflow_table(base_date, real_curve, vna_val, custom_cashflows=custom_cashflows)
 
     def present_value(self, base_date: Union[datetime.date, str], real_curve: Curve, vna: float = None,
                       inflation_curve: Curve = None, base_vna: float = None, base_vna_date: Union[datetime.date, str] = None,
@@ -662,43 +738,9 @@ class NTNB(TituloPublico):
             base_vna_date=base_vna_date, ipca_proj=ipca_proj, vna_engine=vna_engine,
             allow_download=allow_download, ipca_history=ipca_history, ipca_projections=ipca_projections,
         )
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            res = self._custom_metrics(base_date, real_curve, cf, vna=vna_val)
-            return (res["pu"], res["df"]) if return_cashflows else res["pu"]
-
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNB_C(dus, self.coupon_rate)
-
-        pu = bond_c.present_value(real_curve, vna=vna_val)
-        if return_cashflows:
-            return pu, self._df_from_indexed_coupon_bond(bond_c, real_curve, vna_val, coupon_dates)
-        return pu
-
-    def duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
-        base_date = self._normalize_date(base_date)
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._custom_metrics(base_date, real_curve, cf, vna=100.0)["duration"]
-        if base_date >= self.maturity_date:
-            return 0.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNB_C(dus, self.coupon_rate)
-        return bond_c.duration(real_curve)
-
-    def modified_duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
-        base_date = self._normalize_date(base_date)
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._custom_metrics(base_date, real_curve, cf, vna=100.0)["modified_duration"]
-        if base_date >= self.maturity_date:
-            return 0.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNB_C(dus, self.coupon_rate)
-        return bond_c.modified_duration(real_curve)
+        return self._indexed_present_value(
+            base_date, real_curve, vna_val, return_cashflows=return_cashflows, custom_cashflows=custom_cashflows
+        )
 
     def dv01(self, base_date: Union[datetime.date, str], real_curve: Curve, vna: float = None,
              ipca_proj: Optional[float] = None, vna_engine: Optional[VNAEngine] = None,
@@ -709,15 +751,7 @@ class NTNB(TituloPublico):
             base_date, vna=vna, ipca_proj=ipca_proj, vna_engine=vna_engine,
             allow_download=allow_download, ipca_history=ipca_history, ipca_projections=ipca_projections,
         )
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._custom_metrics(base_date, real_curve, cf, vna=vna_val)["dv01"]
-        if base_date >= self.maturity_date:
-            return 0.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNB_C(dus, self.coupon_rate)
-        return bond_c.dv01(real_curve, vna=vna_val)
+        return self._indexed_dv01(base_date, real_curve, vna_val, custom_cashflows=custom_cashflows)
 
 
 class NTNBPrincipal(TituloPublico):
@@ -857,11 +891,14 @@ class NTNBPrincipal(TituloPublico):
         return bond_c.dv01(real_curve, vna=vna_val)
 
 
-class NTNC(TituloPublico):
+class NTNC(_IndexedCouponBond):
     """
     Nota do Tesouro Nacional - Série C (título indexado ao IGP-M com cupons semestrais).
     Taxa de cupom editalícia de 6,00% ou 12,00% a.a. (padrão 12% para série 2031) aplicada sobre o VNA do IGP-M.
     """
+    _coupon_day = 1
+    _c_bond_cls = _NTNC_C
+
     def __init__(self, maturity_date: Optional[Union[datetime.date, str]] = None, coupon_rate: Optional[float] = None,
                  calendar_name: str = 'B3', custom_cashflows: Any = None, holidays: Any = None):
         super().__init__(maturity_date, calendar_name, custom_cashflows=custom_cashflows, holidays=holidays)
@@ -872,27 +909,6 @@ class NTNC(TituloPublico):
                 self.coupon_rate = 0.06
         else:
             self.coupon_rate = float(coupon_rate)
-
-    def get_coupon_dates(self, base_date: Union[datetime.date, str]) -> List[datetime.date]:
-        base_date = self._normalize_date(base_date)
-        dates = []
-        m1 = self.nominal_maturity_date.month
-        m2 = (m1 + 6) if m1 <= 6 else (m1 - 6)
-        curr_year = base_date.year
-
-        while curr_year <= self.nominal_maturity_date.year:
-            for m in sorted([m1, m2]):
-                d = self.calendar.following(datetime.date(curr_year, m, 1))
-                if base_date < d <= self.maturity_date:
-                    if d not in dates:
-                        dates.append(d)
-            curr_year += 1
-
-        mat_adj = self.maturity_date
-        if mat_adj not in dates and mat_adj > base_date:
-            dates.append(mat_adj)
-
-        return sorted(dates)
 
     def calculate_vna(
         self,
@@ -956,22 +972,7 @@ class NTNC(TituloPublico):
                 base_index=base_index,
                 current_index=current_index,
             )
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._evaluate_custom_cashflows(base_date, real_curve, cf, vna=vna_val, rate_col_name='taxa_real')
-
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        return self._df_from_indexed_coupon_bond(_NTNC_C(dus, self.coupon_rate), real_curve, vna_val, coupon_dates)
-
-    def cotacao(self, base_date: Union[datetime.date, str], real_curve: Curve) -> float:
-        base_date = self._normalize_date(base_date)
-        if base_date >= self.maturity_date:
-            return 100.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNC_C(dus, self.coupon_rate)
-        return bond_c.cotacao(real_curve)
+        return self._indexed_cashflow_table(base_date, real_curve, vna_val, custom_cashflows=custom_cashflows)
 
     def present_value(self, base_date: Union[datetime.date, str], real_curve: Curve, vna: float = None,
                       inflation_curve: Curve = None, base_vna: float = None, base_vna_date: Union[datetime.date, str] = None,
@@ -998,42 +999,9 @@ class NTNC(TituloPublico):
                 current_index=current_index,
             )
         )
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            res = self._custom_metrics(base_date, real_curve, cf, vna=vna_val)
-            return (res["pu"], res["df"]) if return_cashflows else res["pu"]
-
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNC_C(dus, self.coupon_rate)
-        pu = bond_c.present_value(real_curve, vna=vna_val)
-        if return_cashflows:
-            return pu, self._df_from_indexed_coupon_bond(bond_c, real_curve, vna_val, coupon_dates)
-        return pu
-
-    def duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
-        base_date = self._normalize_date(base_date)
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._custom_metrics(base_date, real_curve, cf, vna=100.0)["duration"]
-        if base_date >= self.maturity_date:
-            return 0.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNC_C(dus, self.coupon_rate)
-        return bond_c.duration(real_curve)
-
-    def modified_duration(self, base_date: Union[datetime.date, str], real_curve: Curve, custom_cashflows: Any = None) -> float:
-        base_date = self._normalize_date(base_date)
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._custom_metrics(base_date, real_curve, cf, vna=100.0)["modified_duration"]
-        if base_date >= self.maturity_date:
-            return 0.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNC_C(dus, self.coupon_rate)
-        return bond_c.modified_duration(real_curve)
+        return self._indexed_present_value(
+            base_date, real_curve, vna_val, return_cashflows=return_cashflows, custom_cashflows=custom_cashflows
+        )
 
     def dv01(self, base_date: Union[datetime.date, str], real_curve: Curve, vna: float = None,
              igpm_proj: Optional[float] = None, vna_engine: Optional[VNAEngine] = None,
@@ -1055,12 +1023,4 @@ class NTNC(TituloPublico):
                 current_index=current_index,
             )
         )
-        cf = custom_cashflows if custom_cashflows is not None else self.custom_cashflows
-        if cf is not None:
-            return self._custom_metrics(base_date, real_curve, cf, vna=vna_val)["dv01"]
-        if base_date >= self.maturity_date:
-            return 0.0
-        coupon_dates = self.get_coupon_dates(base_date)
-        dus = self._dus_for_dates(base_date, coupon_dates)
-        bond_c = _NTNC_C(dus, self.coupon_rate)
-        return bond_c.dv01(real_curve, vna=vna_val)
+        return self._indexed_dv01(base_date, real_curve, vna_val, custom_cashflows=custom_cashflows)

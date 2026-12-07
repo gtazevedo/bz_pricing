@@ -179,6 +179,43 @@ def process_jobs_(jobs: Sequence[Dict[str, Any]]) -> List[Any]:
     return [expand_call(job) for job in jobs]
 
 
+def _run_pool_jobs(
+    job_list: Sequence[Dict[str, Any]],
+    bk: str,
+    n_workers: int,
+    task_label: str,
+    progress: bool,
+    on_result: Callable[[int, Any], None],
+) -> None:
+    """Submete tarefas em pool compartilhado de threads ou pool dedicado e encaminha resultados."""
+    total = len(job_list)
+    t0 = time.perf_counter()
+    use_shared_pool = (bk == "thread") and not getattr(_THREAD_LOCAL, "in_shared_pool", False)
+    if use_shared_pool:
+        pool = _get_shared_thread_pool(min(n_workers, total))
+        future_map = {
+            pool.submit(_run_in_shared_pool, job): idx for idx, job in enumerate(job_list)
+        }
+        for completed, fut in enumerate(as_completed(future_map), start=1):
+            on_result(future_map[fut], fut.result())
+            if progress:
+                _log_progress(completed, total, t0, task_label)
+        return
+
+    pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
+    pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, total)}
+    if bk == "process":
+        pool_kwargs["initializer"] = _init_worker_process
+    with pool_cls(**pool_kwargs) as pool:
+        future_map = {
+            pool.submit(expand_call, job): idx for idx, job in enumerate(job_list)
+        }
+        for completed, fut in enumerate(as_completed(future_map), start=1):
+            on_result(future_map[fut], fut.result())
+            if progress:
+                _log_progress(completed, total, t0, task_label)
+
+
 def process_jobs(
     jobs: Sequence[Dict[str, Any]],
     task: Optional[str] = None,
@@ -203,40 +240,12 @@ def process_jobs(
         return process_jobs_(job_list)
 
     task_label = task or getattr(job_list[0].get("func"), "__name__", "process_jobs")
-    t0 = time.perf_counter()
     results: List[Any] = [None] * len(job_list)
-    total = len(job_list)
-    use_shared_pool = (bk == "thread") and not getattr(_THREAD_LOCAL, "in_shared_pool", False)
 
-    if use_shared_pool:
-        pool = _get_shared_thread_pool(min(n_workers, total))
-        future_map = {
-            pool.submit(_run_in_shared_pool, job): idx for idx, job in enumerate(job_list)
-        }
-        completed = 0
-        for fut in as_completed(future_map):
-            idx = future_map[fut]
-            results[idx] = fut.result()
-            completed += 1
-            if progress:
-                _log_progress(completed, total, t0, task_label)
-    else:
-        pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
-        pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, total)}
-        if bk == "process":
-            pool_kwargs["initializer"] = _init_worker_process
-        with pool_cls(**pool_kwargs) as pool:
-            future_map = {
-                pool.submit(expand_call, job): idx for idx, job in enumerate(job_list)
-            }
-            completed = 0
-            for fut in as_completed(future_map):
-                idx = future_map[fut]
-                results[idx] = fut.result()
-                completed += 1
-                if progress:
-                    _log_progress(completed, total, t0, task_label)
+    def _collect(idx: int, item: Any) -> None:
+        results[idx] = item
 
+    _run_pool_jobs(job_list, bk, n_workers, task_label, progress, _collect)
     return results
 
 
@@ -270,31 +279,12 @@ def process_jobs_redux(
         return acc
 
     task_label = task or getattr(job_list[0].get("func"), "__name__", "process_jobs_redux")
-    t0 = time.perf_counter()
-    total = len(job_list)
-    use_shared_pool = (bk == "thread") and not getattr(_THREAD_LOCAL, "in_shared_pool", False)
 
-    if use_shared_pool:
-        pool = _get_shared_thread_pool(min(n_workers, total))
-        futures = [pool.submit(_run_in_shared_pool, job) for job in job_list]
-        for completed, fut in enumerate(as_completed(futures), start=1):
-            item = fut.result()
-            acc = item if acc is None else redux(acc, item)
-            if progress:
-                _log_progress(completed, total, t0, task_label)
-    else:
-        pool_cls = ThreadPoolExecutor if bk == "thread" else ProcessPoolExecutor
-        pool_kwargs: Dict[str, Any] = {"max_workers": min(n_workers, total)}
-        if bk == "process":
-            pool_kwargs["initializer"] = _init_worker_process
-        with pool_cls(**pool_kwargs) as pool:
-            futures = [pool.submit(expand_call, job) for job in job_list]
-            for completed, fut in enumerate(as_completed(futures), start=1):
-                item = fut.result()
-                acc = item if acc is None else redux(acc, item)
-                if progress:
-                    _log_progress(completed, total, t0, task_label)
+    def _reduce(_idx: int, item: Any) -> None:
+        nonlocal acc
+        acc = item if acc is None else redux(acc, item)
 
+    _run_pool_jobs(job_list, bk, n_workers, task_label, progress, _reduce)
     return acc
 
 

@@ -916,6 +916,84 @@ def _design_matrix_ns_sv(taus, lam1, lam2=None):
     return np.column_stack(cols)
 
 
+cdef np.ndarray _svensson_rates_batch_c(
+    const double[:] t_arr,
+    double b0,
+    double b1,
+    double b2,
+    double b3,
+    double l1,
+    double l2,
+    double day_count_basis,
+    int comp,
+    int freq,
+    int rd,
+    bint is_tr,
+):
+    cdef Py_ssize_t n = t_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out
+    cdef const double[::1] t_c
+    cdef const double * q_ptr
+    if t_arr.strides[0] == sizeof(double) or n == 1:
+        q_ptr = &t_arr[0]
+    else:
+        t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        q_ptr = &t_c[0]
+    cdef double[::1] out_v = out
+    cdef double * out_ptr = &out_v[0]
+    cdef double inv_basis = 1.0 / day_count_basis
+    cdef Py_ssize_t i
+    cdef double tv, tau, z_c, rate
+    with nogil:
+        for i in range(n):
+            tv = q_ptr[i]
+            tau = (tv if tv > 1e-8 else 1e-8) * inv_basis
+            z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
+            rate = _cont_to_target_rate(z_c, tau, comp, freq)
+            out_ptr[i] = apply_precision_inline_c(rate, rd, is_tr) if rd >= 0 else rate
+    return out
+
+
+cdef np.ndarray _svensson_dfs_batch_c(
+    const double[:] t_arr,
+    double b0,
+    double b1,
+    double b2,
+    double b3,
+    double l1,
+    double l2,
+    double day_count_basis,
+):
+    cdef Py_ssize_t n = t_arr.shape[0]
+    cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out
+    cdef const double[::1] t_c
+    cdef const double * q_ptr
+    if t_arr.strides[0] == sizeof(double) or n == 1:
+        q_ptr = &t_arr[0]
+    else:
+        t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
+        q_ptr = &t_c[0]
+    cdef double[::1] out_v = out
+    cdef double * out_ptr = &out_v[0]
+    cdef double inv_basis = 1.0 / day_count_basis
+    cdef Py_ssize_t i
+    cdef double tv, tau, z_c
+    with nogil:
+        for i in range(n):
+            tv = q_ptr[i]
+            if tv <= 0.0:
+                out_ptr[i] = 1.0
+            else:
+                tau = tv * inv_basis
+                z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
+                out_ptr[i] = exp(-z_c * tau)
+    return out
+
+
 cdef class NelsonSiegelCurve(Curve):
     """Curva paramétrica de Nelson-Siegel (1987) para estrutura a termo de taxas de juros."""
 
@@ -961,62 +1039,32 @@ cdef class NelsonSiegelCurve(Curve):
         return exp(-z_c * tau)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
-        cdef Py_ssize_t n = t_arr.shape[0]
-        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
-        if n == 0:
-            return out
-        cdef const double[::1] t_c
-        cdef const double * q_ptr
-        if t_arr.strides[0] == sizeof(double) or n == 1:
-            q_ptr = &t_arr[0]
-        else:
-            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
-            q_ptr = &t_c[0]
-        cdef double[::1] out_v = out
-        cdef double * out_ptr = &out_v[0]
-        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, l1 = self._lambda1
-        cdef double inv_basis = 1.0 / self._day_count_basis
-        cdef int comp = self._compounding, freq = self._freq, rd = self._round_decimals
-        cdef bint is_tr = self._is_trunc
-        cdef Py_ssize_t i
-        cdef double tv, tau, z_c, rate
-        with nogil:
-            for i in range(n):
-                tv = q_ptr[i]
-                tau = (tv if tv > 1e-8 else 1e-8) * inv_basis
-                z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, 0.0, l1, 1.0)
-                rate = _cont_to_target_rate(z_c, tau, comp, freq)
-                out_ptr[i] = apply_precision_inline_c(rate, rd, is_tr) if rd >= 0 else rate
-        return out
+        return _svensson_rates_batch_c(
+            t_arr,
+            self._beta0,
+            self._beta1,
+            self._beta2,
+            0.0,
+            self._lambda1,
+            1.0,
+            self._day_count_basis,
+            self._compounding,
+            self._freq,
+            self._round_decimals,
+            self._is_trunc,
+        )
 
     cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
-        cdef Py_ssize_t n = t_arr.shape[0]
-        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
-        if n == 0:
-            return out
-        cdef const double[::1] t_c
-        cdef const double * q_ptr
-        if t_arr.strides[0] == sizeof(double) or n == 1:
-            q_ptr = &t_arr[0]
-        else:
-            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
-            q_ptr = &t_c[0]
-        cdef double[::1] out_v = out
-        cdef double * out_ptr = &out_v[0]
-        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, l1 = self._lambda1
-        cdef double inv_basis = 1.0 / self._day_count_basis
-        cdef Py_ssize_t i
-        cdef double tv, tau, z_c
-        with nogil:
-            for i in range(n):
-                tv = q_ptr[i]
-                if tv <= 0.0:
-                    out_ptr[i] = 1.0
-                else:
-                    tau = tv * inv_basis
-                    z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, 0.0, l1, 1.0)
-                    out_ptr[i] = exp(-z_c * tau)
-        return out
+        return _svensson_dfs_batch_c(
+            t_arr,
+            self._beta0,
+            self._beta1,
+            self._beta2,
+            0.0,
+            self._lambda1,
+            1.0,
+            self._day_count_basis,
+        )
 
     @classmethod
     def fit(
@@ -1128,64 +1176,32 @@ cdef class SvenssonCurve(Curve):
         return exp(-z_c * tau)
 
     cpdef get_rates(self, const double[:] t_arr, const double[:] t_sec_arr=None):
-        cdef Py_ssize_t n = t_arr.shape[0]
-        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
-        if n == 0:
-            return out
-        cdef const double[::1] t_c
-        cdef const double * q_ptr
-        if t_arr.strides[0] == sizeof(double) or n == 1:
-            q_ptr = &t_arr[0]
-        else:
-            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
-            q_ptr = &t_c[0]
-        cdef double[::1] out_v = out
-        cdef double * out_ptr = &out_v[0]
-        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, b3 = self._beta3
-        cdef double l1 = self._lambda1, l2 = self._lambda2
-        cdef double inv_basis = 1.0 / self._day_count_basis
-        cdef int comp = self._compounding, freq = self._freq, rd = self._round_decimals
-        cdef bint is_tr = self._is_trunc
-        cdef Py_ssize_t i
-        cdef double tv, tau, z_c, rate
-        with nogil:
-            for i in range(n):
-                tv = q_ptr[i]
-                tau = (tv if tv > 1e-8 else 1e-8) * inv_basis
-                z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
-                rate = _cont_to_target_rate(z_c, tau, comp, freq)
-                out_ptr[i] = apply_precision_inline_c(rate, rd, is_tr) if rd >= 0 else rate
-        return out
+        return _svensson_rates_batch_c(
+            t_arr,
+            self._beta0,
+            self._beta1,
+            self._beta2,
+            self._beta3,
+            self._lambda1,
+            self._lambda2,
+            self._day_count_basis,
+            self._compounding,
+            self._freq,
+            self._round_decimals,
+            self._is_trunc,
+        )
 
     cpdef discount_factors(self, const double[:] t_arr, const double[:] t_sec_arr=None):
-        cdef Py_ssize_t n = t_arr.shape[0]
-        cdef np.ndarray[np.float64_t, ndim=1] out = np.empty(n, dtype=np.float64)
-        if n == 0:
-            return out
-        cdef const double[::1] t_c
-        cdef const double * q_ptr
-        if t_arr.strides[0] == sizeof(double) or n == 1:
-            q_ptr = &t_arr[0]
-        else:
-            t_c = np.ascontiguousarray(t_arr, dtype=np.float64)
-            q_ptr = &t_c[0]
-        cdef double[::1] out_v = out
-        cdef double * out_ptr = &out_v[0]
-        cdef double b0 = self._beta0, b1 = self._beta1, b2 = self._beta2, b3 = self._beta3
-        cdef double l1 = self._lambda1, l2 = self._lambda2
-        cdef double inv_basis = 1.0 / self._day_count_basis
-        cdef Py_ssize_t i
-        cdef double tv, tau, z_c
-        with nogil:
-            for i in range(n):
-                tv = q_ptr[i]
-                if tv <= 0.0:
-                    out_ptr[i] = 1.0
-                else:
-                    tau = tv * inv_basis
-                    z_c = _eval_svensson_zero_cont(tau, b0, b1, b2, b3, l1, l2)
-                    out_ptr[i] = exp(-z_c * tau)
-        return out
+        return _svensson_dfs_batch_c(
+            t_arr,
+            self._beta0,
+            self._beta1,
+            self._beta2,
+            self._beta3,
+            self._lambda1,
+            self._lambda2,
+            self._day_count_basis,
+        )
 
     @classmethod
     def fit(

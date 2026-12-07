@@ -60,19 +60,12 @@ cpdef double dv01_ddi(double rate, int dc) noexcept nogil:
 
 cpdef double pu_dap(double rate, int du, bint round_2=True) noexcept nogil:
     """PU teórico do futuro de Cupom de IPCA DAP (base 252 DU exponencial, face 100.000)."""
-    if du <= 0:
-        return 100000.0
-    cdef double pu = 100000.0 / pow(1.0 + rate, du / 252.0)
-    if round_2:
-        return round(pu * 100.0) / 100.0
-    return pu
+    return pu_di1(rate, du, round_2)
 
 
 cpdef double dv01_dap(double rate, int du) noexcept nogil:
     """DV01 unitário (em pontos de VNA) do contrato DAP para +1 bp."""
-    if du <= 0:
-        return 0.0
-    return pu_dap(rate, du, False) - pu_dap(rate + 0.0001, du, False)
+    return dv01_di1(rate, du)
 
 
 cpdef double fair_dol(

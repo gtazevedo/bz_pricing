@@ -16,7 +16,7 @@ from bz_pricing.core.options_core import (
     implied_vol_black76 as _cy_iv_black76,
     longest_monotonic_subsequence as _cy_lms,
 )
-from bz_pricing.volatility.surface import monotone_cubic_interp
+from bz_pricing.volatility._vol_utils import monotone_cubic_interp
 
 
 def _longest_monotonic_indices(values: Sequence[float], non_increasing: bool = True) -> List[int]:

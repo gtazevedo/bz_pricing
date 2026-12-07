@@ -886,3 +886,171 @@ def test_batch_utils_validation_and_non_contiguous_views():
     np.testing.assert_allclose(buf_fi_str, buf_fi_ref, rtol=0.0, atol=1e-12)
     np.testing.assert_allclose(tot_fi_str, tot_fi_ref, rtol=0.0, atol=1e-12)
     np.testing.assert_allclose(tot_fi_str, buf_fi_str.sum(axis=1), rtol=0.0, atol=1e-12)
+
+
+def test_calendar_o1_fast_paths_and_coerce_date_parity():
+    import bizdays
+    from bz_pricing.core.calendars import coerce_date, get_calendar
+
+    cal = get_calendar("B3")
+    ref = bizdays.Calendar(
+        holidays=cal.holidays,
+        weekdays=list(cal.weekdays),
+        name="B3_REF",
+        startdate=cal.startdate,
+        enddate=cal.enddate,
+    )
+
+    probes = [
+        datetime.date(2026, 5, 1),   # Dia do Trabalho (feriado)
+        datetime.date(2026, 5, 2),   # Sábado
+        datetime.date(2026, 5, 3),   # Domingo
+        datetime.date(2026, 5, 4),   # Dia útil
+        datetime.date(2026, 5, 29),  # Fim de mês
+        datetime.date(2026, 5, 30),  # Sábado fim de mês (modified_following recua)
+        datetime.date(2026, 11, 2),  # Finados
+        datetime.date(2027, 1, 1),   # Confraternização Universal
+    ]
+    d0 = datetime.date(2026, 5, 4)
+    for dt in probes:
+        assert bool(cal.isbizday(dt)) == bool(ref.isbizday(dt))
+        assert cal.following(dt) == ref.following(dt).date() if isinstance(ref.following(dt), datetime.datetime) else cal.following(dt) == ref.following(dt)
+        assert cal.preceding(dt) == (ref.preceding(dt).date() if isinstance(ref.preceding(dt), datetime.datetime) else ref.preceding(dt))
+        assert cal.modified_following(dt) == (ref.modified_following(dt).date() if isinstance(ref.modified_following(dt), datetime.datetime) else ref.modified_following(dt))
+        assert cal.modified_preceding(dt) == (ref.modified_preceding(dt).date() if isinstance(ref.modified_preceding(dt), datetime.datetime) else ref.modified_preceding(dt))
+        assert cal.bizdays(d0, dt) == int(ref.bizdays(d0, dt))
+        assert cal.bizdays(dt, d0) == int(ref.bizdays(dt, d0))
+        assert cal.bizdays(dt, dt) == 0
+
+    # Inclui início em dia útil e em fim de semana/feriado para validar o fallback
+    for base in (datetime.date(2026, 5, 4), datetime.date(2026, 5, 2)):
+        for k in (-15, -1, 0, 1, 21):
+            got = cal.offset(base, k)
+            exp = ref.offset(base, k)
+            if isinstance(exp, datetime.datetime):
+                exp = exp.date()
+            assert got == exp
+
+    assert coerce_date("2026-05-04") == datetime.date(2026, 5, 4)
+    assert coerce_date("04/05/2026") == datetime.date(2026, 5, 4)
+    assert coerce_date(cal._holidays[0]) == cal._holidays[0].date
+
+
+def test_composite_curve_fingerprint_and_cached_rates():
+    from bz_pricing.core.cache import cached_curve_rates
+    from bz_pricing.curves.builder import CrossCouponCurve, CurrencyForwardCurve
+
+    tn = np.array([30.0, 180.0, 360.0], dtype=np.float64)
+    c_off = SimpleCurve(tn, np.array([0.04, 0.042, 0.044]), Linear360Interpolator())
+    c_fx = SimpleCurve(tn, np.array([0.005, 0.006, 0.007]), Linear360Interpolator())
+    xc = CrossCouponCurve(c_off, c_fx)
+
+    c_dom = SimpleCurve(np.array([21.0, 126.0, 252.0]), np.array([0.11, 0.115, 0.12]), FlatForward252Interpolator())
+    c_for = SimpleCurve(tn, np.array([0.045, 0.044, 0.043]), Linear360Interpolator())
+    cf_c = CurrencyForwardCurve(c_dom, c_for, 5.40, 5.42)
+
+    fp_xc1 = curve_fingerprint(xc)
+    fp_xc2 = curve_fingerprint(xc)
+    assert fp_xc1 == fp_xc2 and fp_xc1 is not None
+
+    fp_cf1 = curve_fingerprint(cf_c)
+    assert fp_cf1 is not None
+
+    clear_caches()
+    t_q = np.array([60.0, 180.0, 300.0], dtype=np.float64)
+    r_xc1 = cached_curve_rates(xc, t_q, use_cache=True)
+    r_xc2 = cached_curve_rates(xc, t_q, use_cache=True)
+    np.testing.assert_allclose(r_xc1, r_xc2, atol=0.0, rtol=0.0)
+
+    r_cf1 = cached_curve_rates(cf_c, t_q, use_cache=True)
+    r_cf2 = cached_curve_rates(cf_c, t_q, use_cache=True)
+    np.testing.assert_allclose(r_cf1, r_cf2, atol=0.0, rtol=0.0)
+
+    # Mutação de atributo da curva composta deve invalidar a assinatura e atualizar o valor
+    cf_c.spot_ref = 5.65
+    fp_cf_mut = curve_fingerprint(cf_c)
+    assert fp_cf_mut != fp_cf1
+    r_cf3 = cached_curve_rates(cf_c, t_q, use_cache=True)
+    assert not np.allclose(r_cf3, r_cf1)
+
+
+def test_scenarios_sliding_window_mc_and_sparse_cvar():
+    import pandas as pd
+    from bz_pricing.instruments.scenarios import ScenarioSet, compute_var_metrics
+
+    rng = np.random.default_rng(7)
+    n_days = 40
+    spots = 100.0 * np.exp(np.cumsum(rng.normal(0.0, 0.01, n_days)))
+    df_hist = pd.DataFrame({
+        "rate_shift": 0.11 + np.cumsum(rng.normal(0.0, 0.001, n_days)),
+        "spot_shock:PETR4": spots,
+    })
+    s_h1 = ScenarioSet.from_historical_returns(
+        df_hist, horizon_days=1, compute_changes=True, factor_kinds={"spot_shock:PETR4": "log_return"}
+    )
+    s_h5 = ScenarioSet.from_historical_returns(
+        df_hist, horizon_days=5, compute_changes=True, factor_kinds={"spot_shock:PETR4": "log_return"}
+    )
+    assert s_h1.n_scenarios == n_days - 1
+    assert s_h5.n_scenarios == n_days - 5
+    expected_h5_0 = float(spots[5] / spots[0] - 1.0)
+    np.testing.assert_allclose(s_h5.spot_shocks["PETR4"][0], expected_h5_0, atol=1e-12, rtol=1e-12)
+    assert np.all(np.isfinite(s_h5.spot_shocks["PETR4"]))
+
+    mc_cov = np.array([[1e-5, 5e-6], [5e-6, 1e-5]], dtype=np.float64)
+    mc1 = ScenarioSet.from_parametric_mc(["rate_shift", "curve_shift:PRE"], mc_cov, n_scenarios=50, mean=np.array([0.0, 0.0]), seed=123)
+    mc2 = ScenarioSet.from_parametric_mc(["rate_shift", "curve_shift:PRE"], mc_cov, n_scenarios=50, mean=np.array([0.0, 0.0]), seed=123)
+    np.testing.assert_allclose(mc1.rate_shift, mc2.rate_shift, atol=0.0, rtol=0.0)
+    np.testing.assert_allclose(mc1.curve_shifts["PRE"], mc2.curve_shifts["PRE"], atol=0.0, rtol=0.0)
+
+    pnl = np.column_stack([rng.normal(-10.0, 120.0, 80), rng.normal(5.0, 80.0, 80)])
+    var_res = compute_var_metrics(
+        pnl,
+        base_pv=10000.0,
+        confidence_levels=(0.95, 0.99),
+        scenario_names=[f"SC_{i}" for i in range(80)],
+        tickers=["A1", "A2"],
+        classes=["Bond", "Bond"],
+    )
+    assert len(var_res["worst_scenarios"]) == 10
+    assert var_res["cvar"][0.99] >= var_res["cvar"][0.95] - 1e-12
+    assert np.isclose(var_res["component_cvar"][0.99]["cvar_contribution"].sum(), var_res["cvar"][0.99], atol=1e-9)
+
+
+def test_portfolio_modular_facade_and_raw_shocks_pv_only_parity():
+    import bz_pricing.instruments.portfolio as port_facade
+    from bz_pricing.instruments import CompiledFixedIncomePortfolio, CompiledPortfolio, PortfolioPricer
+    from bz_pricing.instruments.derivatives import DI1Future
+    from bz_pricing.instruments.scenarios import MarketShock, ScenarioSet
+    from bz_pricing.instruments.tpf import LTN, NTNB
+
+    assert port_facade.CompiledFixedIncomePortfolio is CompiledFixedIncomePortfolio
+    assert port_facade.CompiledPortfolio is CompiledPortfolio
+    assert port_facade.PortfolioPricer is PortfolioPricer
+
+    base_dt = datetime.date(2026, 5, 4)
+    crv = SimpleCurve(np.array([21.0, 126.0, 252.0, 504.0]), np.array([0.11, 0.115, 0.12, 0.125]), FlatForward252Interpolator())
+    crv_real = SimpleCurve(np.array([21.0, 126.0, 252.0, 504.0]), np.array([0.06, 0.062, 0.063, 0.064]), FlatForward252Interpolator())
+
+    positions = [
+        {"ticker": "LTN_1", "instrument": LTN("2028-01-03"), "discount_curve": crv, "quantity": 10.0, "curve_key": "PRE"},
+        {"ticker": "NTNB_1", "instrument": NTNB("2028-08-15"), "discount_curve": crv_real, "vna": 4200.0, "quantity": 5.0, "curve_key": "IPCA"},
+        {"ticker": "DI1_1", "instrument": DI1Future("DI1N27", "2027-07-01"), "rate_or_curve": crv, "contracts": 3, "curve_key": "PRE"},
+    ]
+    cp = PortfolioPricer.compile(positions, base_dt)
+    raw = [
+        MarketShock(name="SH1", rate_shift=0.002, curve_shifts={"PRE": SimpleCurve(np.array([21.0, 252.0, 504.0]), np.array([0.112, 0.122, 0.127]), FlatForward252Interpolator())}),
+        MarketShock(name="SH2", rate_shift=-0.003, curve_shifts={"IPCA": -0.001}),
+        MarketShock(name="SH3", curve_shifts={"PRE": 0.004, "IPCA": 0.002}),
+        MarketShock(name="SH4", rate_shift=0.0),
+    ] * 3
+    scen_raw = ScenarioSet.from_shocks(raw)
+
+    res_1 = cp.stress_scenarios(scen_raw, n_jobs=1)
+    res_4 = cp.stress_scenarios(scen_raw, n_jobs=4)
+    np.testing.assert_allclose(res_1["pv_matrix"], res_4["pv_matrix"], atol=1e-12, rtol=1e-12)
+
+    for s_idx, sh in enumerate(raw[:4]):
+        p_df = cp.price(shock=sh)
+        np.testing.assert_allclose(res_1["pv_matrix"][s_idx, :], p_df["pv_total"].to_numpy(dtype=np.float64), atol=1e-12, rtol=1e-12)
+
